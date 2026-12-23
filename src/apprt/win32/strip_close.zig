@@ -24,6 +24,10 @@
 //! the button the same way (`lay`) - its glyph and hover fill drawn once by
 //! `chrome_button_paint.coverage` and blended in the component's own colours
 //! for the strip's face. Neither path picks a colour, a radius or a size.
+//!
+//! It rides the strip's FACE too (T4538): a card folding into its strip, or
+//! a strip moving on a face, carries the button with its name (`paintFace`,
+//! `layFace`), so it comes in with the name rather than at the landing.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -40,6 +44,7 @@ const window_gutters_strips = @import("window_gutters_strips.zig");
 const strip_uia = @import("strip_uia.zig");
 
 const TuckedStrip = window_gutters_strips.TuckedStrip;
+const Direction = @import("pane_stack_layout.zig").Direction;
 const Rgb = color_math.Rgb;
 const log = std.log.scoped(.win32_strip_close);
 
@@ -58,6 +63,10 @@ pub const State = struct {
     /// pane, so a repaint that moves nothing logs nothing.
     logged: [16]Logged = [_]Logged{.{}} ** 16,
     logged_next: usize = 0,
+    /// The panes whose faces have logged their button (`noteFace`) since
+    /// their strip last logged it at rest, by address.
+    face_logged: [8]usize = [_]usize{0} ** 8,
+    face_next: usize = 0,
 
     pub fn deinit(self: *State, alloc: std.mem.Allocator) void {
         if (self.glyph.len > 0) alloc.free(self.glyph);
@@ -165,6 +174,55 @@ pub fn paintGdi(win: *Window, hdc: w32.HDC, s: TuckedStrip, base: Rgb) void {
     });
 }
 
+/// The button on a strip's FACE (T4538, Mac `PaneStackTabFace` `closeFrame`):
+/// while a card folds into its strip, or a strip moves on a face, the button
+/// rides the face with the strip's name - laid at the face's own close end, as
+/// the name is laid in the face's span (`paintStripLabel`) - so it comes in
+/// with the name instead of appearing when the glide lands. `face` is the
+/// rect the name is laid over, in the DC's pixels; `base` the face's band.
+/// The stepped face's path: painted straight onto the face's DC.
+pub fn paintFace(win: *Window, hdc: w32.HDC, view: *PaneView, face: pane_stack_strip.Rect, axis: Direction, base: Rgb) void {
+    const r = pane_stack_strip.closeRect(face, axis, win.scale) orelse return;
+    noteFace(win, view, axis, r);
+    chrome_button_paint.paint(hdc, win.scale, toIcon(r), .close, .{
+        .state = if (win.strip_close.hover == view) .hover else .normal,
+        .surface = .{ .color = base },
+    });
+}
+
+/// `paintFace` for a face declared to the compositor: the button laid over
+/// its name picture `pic` (`w` x `h`, rows `stride` apart, premultiplied and
+/// clear where there is no name - after `strip_face.inkFromCoverage`), in the shared button's
+/// colours for the band `base` it will be composited over.
+pub fn layFace(win: *Window, view: *PaneView, pic: []u32, stride: i32, w: i32, h: i32, axis: Direction, base: Rgb) void {
+    const r = pane_stack_strip.closeRect(.{ .left = 0, .top = 0, .right = w, .bottom = h }, axis, win.scale) orelse return;
+    const side = r.right - r.left;
+    if (!ensureCoverage(win, side)) return;
+    noteFace(win, view, axis, r);
+    const st = &win.strip_close;
+    const state: chrome_button.State = if (st.hover == view) .hover else .normal;
+    if (icon_button.lightsFill(.close)) {
+        if (chrome_button.fillColor(base, state)) |fill|
+            strip_label.layOver(pic, stride, h, st.fill, side, side, r.left, r.top, fill);
+    }
+    strip_label.layOver(pic, stride, h, st.glyph, side, side, r.left, r.top, chrome_button.inkOn(base));
+}
+
+/// The acceptance oracle for a face's button (`strip-close.ps1`): logged
+/// once per glide for each pane - again once its strip has logged at rest
+/// (`noteLaid`) - so a face stepped on every tick logs one line. Debug
+/// builds only.
+fn noteFace(win: *Window, view: *PaneView, axis: Direction, r: pane_stack_strip.Rect) void {
+    if (comptime builtin.mode != .Debug) return;
+    const st = &win.strip_close;
+    const addr = @intFromPtr(view);
+    for (st.face_logged) |v| if (v == addr) return;
+    st.face_logged[st.face_next] = addr;
+    st.face_next = (st.face_next + 1) % st.face_logged.len;
+    const hwnd: usize = if (view.hwnd()) |h| @intFromPtr(h) else 0;
+    log.info("strip close button on face hwnd={x} axis={s} side={d}", .{ hwnd, @tagName(axis), r.right - r.left });
+}
+
 fn toIcon(r: pane_stack_strip.Rect) icon_button.Rect {
     return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
 }
@@ -253,6 +311,10 @@ fn noteLaid(win: *Window, s: TuckedStrip, r: pane_stack_strip.Rect) void {
     if (comptime builtin.mode != .Debug) return;
     const st = &win.strip_close;
     const view = @intFromPtr(s.view);
+    // At rest again: its next glide's face logs anew.
+    for (&st.face_logged) |*v| if (v.* == view) {
+        v.* = 0;
+    };
     var key: u64 = 0;
     inline for (.{ r.left, r.top, r.right, r.bottom }) |v| key = key *% 1_000_003 +% @as(u64, @bitCast(@as(i64, v)));
     const seen = for (&st.logged) |*e| {

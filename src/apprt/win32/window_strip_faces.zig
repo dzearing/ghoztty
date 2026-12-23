@@ -12,6 +12,7 @@ const pane_stack_layout = @import("pane_stack_layout.zig");
 const pane_stack_strip = @import("pane_stack_strip.zig");
 const pane_stack_slide = @import("pane_stack_slide.zig");
 const strip_face = @import("strip_face.zig");
+const strip_close = @import("strip_close.zig");
 const StripFace = @import("StripFace.zig").StripFace;
 const strip_face_popup = @import("StripFace.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
@@ -390,6 +391,8 @@ pub fn paintStripFace(self: *Window, view: *PaneView) bool {
         const ink = pane_stack_strip.inkRgb(strip_rgb, color_math.isLight(bg), false);
         self.paintStripLabel(painting.dc, view, .{ .left = 0, .top = 0, .right = w, .bottom = ht }, axis, font, ink);
     }
+    // Its close button rides the face with the name (T4538).
+    strip_close.paintFace(self, painting.dc, view, .{ .left = 0, .top = 0, .right = w, .bottom = ht }, axis, strip_rgb);
     // At full strength the face is the strip about to take over (T2301).
     if (!opening and alpha == 255) {
         const fl: f32 = @floatFromInt(vis.left);
@@ -720,6 +723,8 @@ pub fn declareStripFace(
         _ = w32.GdiFlush();
         const ink = pane_stack_strip.inkRgb(strip_rgb, color_math.isLight(bg), false);
         for (0..p.frame.h) |y| strip_face.inkFromCoverage(p.frame.row(y), ink);
+        // Its close button rides the face with the name (T4538).
+        strip_close.layFace(self, view, p.frame.pixels, @intCast(p.frame.stride), nw, nh, axis, strip_rgb);
         name_pic = .{ .px = p.frame.pixels, .stride = @intCast(p.frame.stride), .w = nw, .h = nh };
     }
 
@@ -907,6 +912,8 @@ pub fn declareMovingStrip(self: *Window, view: *PaneView) bool {
         _ = w32.GdiFlush();
         const ink = pane_stack_strip.inkRgb(strip_rgb, color_math.isLight(bg), hovered);
         for (0..pt.frame.h) |y| strip_face.inkFromCoverage(pt.frame.row(y), ink);
+        // Its close button rides the face with the name (T4538).
+        strip_close.layFace(self, view, pt.frame.pixels, @intCast(pt.frame.stride), nw, nh, axis, strip_rgb);
         name_pic = .{ .px = pt.frame.pixels, .stride = @intCast(pt.frame.stride), .w = nw, .h = nh };
     }
 

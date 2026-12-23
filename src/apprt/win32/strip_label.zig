@@ -281,3 +281,71 @@ test "blend: a translucent pixel keeps its alpha and stays premultiplied" {
     // Alpha zero is an opaque picture's pixel: mixed as opaque, alpha kept.
     try std.testing.expectEqual(@as(u32, 0x00FFFFFF), dst[1]);
 }
+
+/// Lay `pic` (coverage, `pic_w` x `pic_h`) over `dst` (`dst_w` x `dst_h`,
+/// premultiplied BGRA that may be CLEAR) with its top-left at (`at_x`,
+/// `at_y`), in `ink` - a picture that is composited over something else
+/// later, such as a strip face's name (T4538): a pixel's alpha grows to the
+/// coverage laid on it, where `blend` keeps it. Coverage is the strongest
+/// channel's, as `strip_face.inkFromCoverage` reads it.
+pub fn layOver(
+    dst: []u32,
+    dst_w: i32,
+    dst_h: i32,
+    pic: []const u32,
+    pic_w: i32,
+    pic_h: i32,
+    at_x: i32,
+    at_y: i32,
+    ink: Rgb,
+) void {
+    if (pic_w <= 0 or pic_h <= 0 or dst_w <= 0 or dst_h <= 0) return;
+    const l = @max(at_x, 0);
+    const t = @max(at_y, 0);
+    const r = @min(at_x + pic_w, dst_w);
+    const b = @min(at_y + pic_h, dst_h);
+    if (r <= l or b <= t) return;
+    const stride: usize = @intCast(dst_w);
+    const pstride: usize = @intCast(pic_w);
+    const inks = [3]u32{ ink.r, ink.g, ink.b };
+    var y = t;
+    while (y < b) : (y += 1) {
+        const drow = dst[@as(usize, @intCast(y)) * stride ..];
+        const prow = pic[@as(usize, @intCast(y - at_y)) * pstride ..];
+        var x = l;
+        while (x < r) : (x += 1) {
+            const v = prow[@intCast(x - at_x)];
+            const c: u32 = @max(@max((v >> 16) & 0xFF, (v >> 8) & 0xFF), v & 0xFF);
+            if (c == 0) continue;
+            const d = &drow[@intCast(x)];
+            const a = d.* >> 24;
+            var out: u32 = (c + (a * (255 - c) + 127) / 255) << 24;
+            inline for (.{ 16, 8, 0 }, 0..) |sh, i| {
+                const under = (d.* >> sh) & 0xFF;
+                out |= ((inks[i] * c + under * (255 - c) + 127) / 255) << sh;
+            }
+            d.* = out;
+        }
+    }
+}
+
+test "layOver: full coverage on clear is the opaque ink; none leaves it clear; a part is premultiplied" {
+    var dst = [_]u32{ 0, 0, 0 };
+    const pic = [_]u32{ 0xFFFFFF, 0x000000, 0x808080 };
+    layOver(&dst, 3, 1, &pic, 3, 1, 0, 0, .{ .r = 0xF0, .g = 0xE0, .b = 0xD0 });
+    try std.testing.expectEqual(@as(u32, 0xFFF0E0D0), dst[0]);
+    try std.testing.expectEqual(@as(u32, 0), dst[1]);
+    try std.testing.expectEqual(@as(u32, 0x80787068), dst[2]);
+}
+
+test "layOver: an inked pixel underneath is covered in proportion, and nothing lands outside the buffer" {
+    var dst = [_]u32{ 0xFF000000, 0 };
+    const pic = [_]u32{ 0x808080, 0xFFFFFF, 0xFFFFFF };
+    layOver(&dst, 2, 1, &pic, 3, 1, 0, 0, .{ .r = 255, .g = 255, .b = 255 });
+    // Half white over opaque black: opaque, half grey.
+    try std.testing.expectEqual(@as(u32, 0xFF808080), dst[0]);
+    try std.testing.expectEqual(@as(u32, 0xFFFFFFFF), dst[1]);
+    var one = [_]u32{0};
+    layOver(&one, 1, 1, &pic, 3, 1, -1, 0, .{ .r = 255, .g = 255, .b = 255 });
+    try std.testing.expectEqual(@as(u32, 0xFFFFFFFF), one[0]);
+}

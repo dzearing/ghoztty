@@ -22,6 +22,23 @@
 #   B3) the positive control for the routing: a press on the other strip
 #       AWAY from its button brings that pane on show and focuses it, as
 #       before - so B2's close was the button's, not any click on a strip
+#   B4) (T4538, Mac PaneStackTabFace) B3 folded a pane on show into a strip:
+#       that card's face, and the face of the card coming out, laid the
+#       button as they went (`strip close button on face`), and the strip it
+#       landed as lays it at rest
+#
+# Then, in fresh apps (T4538; Mac BladeCloseButtonTests):
+#   H1) a column of four at 900 x 380 DIP: a tucked pane's strip is a
+#       horizontal strip, its button the header's square at the RIGHT end of
+#       the column (the name stopping before it is pane_stack_strip's
+#       labelSpan/labelRoom unit test)
+#   T)  withTabsItClosesTheTabOnShow: t1 joins a tucked place as a tab behind
+#       it; the strip's button closes the tab on show and only it, the place
+#       stays a strip, and that strip - now t1's - lays t1's button
+#   R)  aRunningProcessIsConfirmedFirst: with every close confirmed
+#       (--confirm-close-surface=always) and a long ping running in a tucked
+#       pane, its button puts "Close Terminal?" up, nothing closes while it
+#       asks, and Cancel keeps the pane, still a strip
 #
 # -NegativeControl presses B2 at the strip's middle instead of its button,
 # which brings the pane out rather than closing it, and MUST fail.
@@ -126,6 +143,23 @@ function Get-LeafNames {
     }
     return @($acc)
 }
+# The selected tab's leaf named $name, as +list's terminal object; null when
+# there is none.
+function Get-Leaf([string]$name) {
+    $j = List-Json
+    foreach ($tab in @($j.data.windows[0].tabs | ForEach-Object { $_ })) {
+        if (-not $tab.selected) { continue }
+        return (Find-Leaf $tab.splits $name)
+    }
+    return $null
+}
+function Find-Leaf($node, [string]$name) {
+    if ($null -eq $node) { return $null }
+    if ($node.type -eq 'leaf') { if ([string]$node.terminal.name -eq $name) { return $node.terminal }; return $null }
+    $l = Find-Leaf $node.left $name
+    if ($null -ne $l) { return $l }
+    return Find-Leaf $node.right $name
+}
 function Add-Leaves($node, $acc) {
     if ($null -eq $node) { return }
     if ($node.type -eq 'leaf') { [void]$acc.Add([string]$node.terminal.name); return }
@@ -148,6 +182,85 @@ function Get-CloseButton([string]$log, [IntPtr]$hwnd, $origin) {
         Right = [int]$m.Groups[4].Value + $origin.Left
         Bottom = [int]$m.Groups[5].Value + $origin.Top
     }
+}
+
+# Did the window lay pane window $hwnd's close button on a FACE - a card
+# folding into its strip, or one coming out of it (T4538)?
+function Test-FaceButton([string]$log, [IntPtr]$hwnd) {
+    if (-not (Test-Path $log)) { return $false }
+    $hex = '{0:x}' -f [int64]$hwnd
+    return (@(Select-String -Path $log -Pattern "strip close button on face hwnd=$hex axis=\w+ side=\d+").Count -gt 0)
+}
+
+# A fresh app with four panes split $dir ('right': a row, 'down': a column),
+# resized to $wDip x $hDip so some of them tuck into strips. The panes sorted
+# along the stack, named P (the unnamed first), s1, s2, s3; null when the
+# layout never settles with a pane tucked.
+function Start-StripLayout([string[]]$launchArgs, [string]$dir, [int]$wDip, [int]$hDip) {
+    # Every caller's args already say it; the launch says it too.
+    $a = Start-OnTestDesktop -Exe $exe -Arguments (@('--session-persistence=false') + $launchArgs)
+    $t = Wait-TestWindow -ProcessId $a.Pid -Class 'GhozttyWindow'
+    if ($t -eq [IntPtr]::Zero) { return $null }
+    $d = [int](Get-TestWindowDpi -Window $t)
+    for ($i = 0; $i -lt 10; $i++) {
+        Start-Sleep -Milliseconds 400
+        $again = [int](Get-TestWindowDpi -Window $t)
+        if ($again -eq $d) { break }
+        $d = $again
+    }
+    if ($d -le 0) { $d = 96 }
+    $script:scale = $d / 96.0
+    [void](Set-TestWindowPos -Window $t -X 0 -Y 0 -Width (Get-TestChromeDip -Dip 1500 -Scale $script:scale) -Height (Get-TestChromeDip -Dip 900 -Scale $script:scale))
+    $prev = $null
+    foreach ($n in @('s1', 's2', 's3')) {
+        if ($prev) { & $exe +split --pane=$prev --direction=$dir --name=$n | Out-Null }
+        else { & $exe +split --direction=$dir --name=$n | Out-Null }
+        $want = @('s1', 's2', 's3').IndexOf($n) + 2
+        [void](Wait-Until { @(Get-Panes $t).Count -ge $want })
+        $prev = $n
+    }
+    if (@(Wait-Shown $t 4).Count -ne 4) { return $null }
+    [void](Set-TestWindowPos -Window $t -X 200 -Y 60 -Width (Get-TestChromeDip -Dip $wDip -Scale $script:scale) -Height (Get-TestChromeDip -Dip $hDip -Scale $script:scale))
+    # Settled: the same panes hidden on two looks in a row, at least one.
+    $last = ''
+    $deadline = (Get-Date).AddSeconds(15)
+    $all = @()
+    do {
+        Start-Sleep -Milliseconds 500
+        $key = if ($dir -eq 'down') { 'Top' } else { 'Left' }
+        $all = @(Get-Panes $t | Sort-Object $key)
+        $sig = (($all | ForEach-Object { "$($_.Hwnd):$($_.Visible)" }) -join ',')
+        $hid = @($all | Where-Object { -not $_.Visible }).Count
+        if ($sig -eq $last -and $hid -gt 0 -and $all.Count -eq 4) { break }
+        $last = $sig
+    } while ((Get-Date) -lt $deadline)
+    $names = @('P', 's1', 's2', 's3')
+    $tk = @()
+    for ($i = 0; $i -lt $all.Count; $i++) {
+        if (-not $all[$i].Visible) { $tk += [pscustomobject]@{ Pane = $all[$i]; Name = $names[$i] } }
+    }
+    Say ("      {0} DIP x {1} DIP, dpi {2}; panes: {3}" -f $wDip, $hDip, $d, (Format-Cols $all))
+    if ($tk.Count -eq 0) { return $null }
+    return [pscustomobject]@{ Pid = $a.Pid; Top = $t; All = $all; Tucked = $tk; Origin = (Get-TestWindowRect -Window $t -Client) }
+}
+
+# The close button pane window $hwnd's strip logged, waited for.
+function Wait-CloseButton([IntPtr]$hwnd, $origin, [int]$sec = 8) {
+    $deadline = (Get-Date).AddSeconds($sec)
+    do {
+        $b = Get-CloseButton $appLog $hwnd $origin
+        if ($null -ne $b) { return $b }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $null
+}
+
+function Click-DialogButton([IntPtr]$dlg, [string]$label) {
+    $btn = @(Get-TestChildWindows -Window $dlg -Class 'Button') |
+        Where-Object { (Get-TestControlText -Control ([IntPtr]$_.Hwnd)) -eq $label } | Select-Object -First 1
+    if (-not $btn) { return $false }
+    Send-TestControlClick -Control ([IntPtr]$btn.Hwnd) | Out-Null
+    return $true
 }
 
 # -----------------------------------------------------------------------------
@@ -296,8 +409,114 @@ try {
         Assert ($leaves3.Count -eq 3) "B3: nothing closed ($($leaves3.Count) panes in the tree)"
         $f = Focused-Pane-Name
         Assert ($f -eq $other.Name) "B3: $($other.Name) has the caret (+list says '$f')"
+
+        # ---- B4: the button rides the face of a card folding into its strip ---
+        # Bringing $other out folded one of the two on show into a strip: its
+        # card went in on a face, and that face carried the button (T4538).
+        Say '== B4: the close button rides a folding card''s face'
+        $folded = @($now | Where-Object { -not $_.Visible -and $shownAfter -contains [int64]$_.Hwnd })
+        if ($folded.Count -ge 1) {
+            $fd = $folded[0]
+            Assert (Test-FaceButton $appLog $fd.Hwnd) "B4: the folding card's face laid its close button (hwnd $('{0:x}' -f [int64]$fd.Hwnd))"
+            Assert (Test-FaceButton $appLog $other.Pane.Hwnd) "B4: so did the face of $($other.Name)'s card coming out"
+            Assert ($null -ne (Wait-CloseButton $fd.Hwnd $origin)) 'B4: and the strip it landed as lays the button at rest'
+        } else {
+            Assert $false "B4: a pane on show folded into a strip when $($other.Name) came out (panes: $(Format-Cols $now))"
+        }
     } else {
         Assert $false "B3: $($other.Name)'s strip is still there to press"
+    }
+
+    # ---- H: a horizontal strip (a column's stack) ---------------------------
+    Say '== H: a horizontal strip, in a column'
+    Stop-RepoInstances
+    $col = Start-StripLayout $appArgs 'down' 900 380
+    if ($null -eq $col) {
+        Assert $false 'H: a column of four tucked a pane into a strip'
+    } else {
+        $ht = $col.Tucked[0]
+        $hb = Wait-CloseButton $ht.Pane.Hwnd $col.Origin
+        if ($null -eq $hb) { Assert $false "H1: $($ht.Name)'s strip logged a close button" }
+        else {
+            $w = $hb.Right - $hb.Left
+            $h = $hb.Bottom - $hb.Top
+            Say ("      {0}: button {1},{2}-{3},{4} ({5}); pane window {6}-{7} x {8}-{9}" -f $ht.Name, $hb.Left, $hb.Top, $hb.Right, $hb.Bottom, $hb.Axis, $ht.Pane.Left, $ht.Pane.Right, $ht.Pane.Top, $ht.Pane.Bottom)
+            Assert ($hb.Axis -eq 'vertical') "H1: $($ht.Name)'s strip is a horizontal strip (axis $($hb.Axis))"
+            Assert ($w -eq $h -and $w -le $btnPx -and $w -ge ($btnPx - 4)) "H1: its button is the header's ${btnPx}px square (${w}x${h})"
+            # The column is where its pane on show stands; a tucked pane's own
+            # window keeps whatever size it was parked at.
+            $onCol = @($col.All | Where-Object Visible)
+            $colL = ($onCol | Measure-Object -Property Left -Minimum).Minimum
+            $colR = ($onCol | Measure-Object -Property Right -Maximum).Maximum
+            $mid = $colL + [int](($colR - $colL) / 2)
+            Assert ($hb.Left -gt $mid -and $hb.Right -le ($colR + 2) -and $hb.Right -ge ($colR - 2 * $peekPx)) "H1: it is at the strip's right end (button $($hb.Left)-$($hb.Right), column $colL-$colR)"
+        }
+
+        # ---- T: a minimized place holding pane tabs ---------------------------
+        Say '== T: the button of a place holding pane tabs closes the tab on show'
+        $tt = @($col.Tucked | Where-Object { $_.Name -ne 'P' }) | Select-Object -First 1
+        if ($null -eq $tt) {
+            Assert $false 'T: a named pane is tucked to add a tab to'
+        } else {
+            $before = @(Get-Panes $col.Top | ForEach-Object { [int64]$_.Hwnd })
+            & $exe +split --tab --pane=$($tt.Name) --name=t1 | Out-Null
+            [void](Wait-Until { @(Get-LeafNames) -contains 't1' })
+            [void](Wait-Until { @(Get-Panes $col.Top).Count -gt $before.Count })
+            $tab = @(Get-Panes $col.Top | Where-Object { $before -notcontains [int64]$_.Hwnd }) | Select-Object -First 1
+            $leaves0 = @(Get-LeafNames)
+            $g1 = Get-Leaf 't1'
+            $g0 = Get-Leaf $tt.Name
+            Assert ($null -ne $g1 -and $null -ne $g0 -and $null -ne $g0.tab_group -and $g0.tab_group -eq $g1.tab_group -and $g0.tab_active -and -not $g1.tab_active) "T setup: t1 joined $($tt.Name)'s place as a tab behind it ($($leaves0 -join ', '))"
+            $me = @(Get-Panes $col.Top | Where-Object { [int64]$_.Hwnd -eq [int64]$tt.Pane.Hwnd })
+            Assert ($me.Count -eq 1 -and -not $me[0].Visible) "T setup: $($tt.Name)'s place is still a strip"
+            $tb = Wait-CloseButton $tt.Pane.Hwnd $col.Origin
+            if ($null -eq $tb -or $null -eq $tab) {
+                Assert $false "T: $($tt.Name)'s strip has a button to press and t1 a window"
+            } else {
+                [void](Send-TestMouse -Window $col.Top -X ([int](($tb.Left + $tb.Right) / 2)) -Y ([int](($tb.Top + $tb.Bottom) / 2)))
+                [void](Wait-Until { @(Get-LeafNames) -notcontains $tt.Name })
+                Say ("      t1 is window {0:x}; panes: {1}" -f [int64]$tab.Hwnd, ((@(Get-Panes $col.Top) | ForEach-Object { '{0:x}{1}' -f [int64]$_.Hwnd, $(if ($_.Visible) { '' } else { '(hidden)' }) }) -join ' | '))
+                $leaves1 = @(Get-LeafNames)
+                Say ("      tree: {0}" -f (($leaves1 | ForEach-Object { if ($_) { $_ } else { '(unnamed)' } }) -join ', '))
+                Assert ($leaves1 -notcontains $tt.Name -and $leaves1 -contains 't1' -and $leaves1.Count -eq ($leaves0.Count - 1)) "T1: the press closed $($tt.Name), the tab on show, and only it"
+                $tw = @(Get-Panes $col.Top | Where-Object { [int64]$_.Hwnd -eq [int64]$tab.Hwnd })
+                Assert ($tw.Count -eq 1 -and -not $tw[0].Visible) 'T2: the place is still a strip, now t1''s'
+                Assert ($null -ne (Wait-CloseButton $tab.Hwnd $col.Origin)) 'T3: the strip, named by t1 now, lays t1''s close button'
+            }
+        }
+    }
+
+    # ---- R: a running process is confirmed first ------------------------------
+    Say '== R: a running process asks "Close Terminal?" and Cancel keeps it'
+    Stop-RepoInstances
+    # Every close asks here, so the press is seen to go the header's way: its
+    # confirmation, not a close behind it. The pane runs a long command too.
+    $rArgs = @('--config-default-files=false', '--session-persistence=false', '--confirm-close-surface=always')
+    $row = Start-StripLayout $rArgs 'right' 760 700
+    if ($null -eq $row) {
+        Assert $false 'R: a row of four tucked a pane into a strip'
+    } else {
+        $rt = @($row.Tucked | Where-Object { $_.Name -ne 'P' }) | Select-Object -First 1
+        if ($null -eq $rt) { $rt = $row.Tucked[0] }
+        if ($rt.Name -ne 'P') { & $exe +send-keys --target=$($rt.Name) --enter 'ping -n 600 127.0.0.1' | Out-Null }
+        $leavesR = @(Get-LeafNames)
+        $rb = Wait-CloseButton $rt.Pane.Hwnd $row.Origin
+        if ($null -eq $rb) {
+            Assert $false "R: $($rt.Name)'s strip logged a close button"
+        } else {
+            [void](Send-TestMouse -Window $row.Top -X ([int](($rb.Left + $rb.Right) / 2)) -Y ([int](($rb.Top + $rb.Bottom) / 2)))
+            $dlg = Wait-TestWindow -ProcessId $row.Pid -Class 'GhozttyConfirmDialog' -TimeoutMs 5000
+            Assert ($dlg -ne [IntPtr]::Zero) "R1: the press on $($rt.Name)'s button put the close confirmation up"
+            Assert (@(Get-LeafNames).Count -eq $leavesR.Count) 'R1: nothing closed while it asks'
+            if ($dlg -ne [IntPtr]::Zero) {
+                Assert (Click-DialogButton $dlg 'Cancel') 'R2: Cancel was pressed'
+                Assert (Wait-Until { (Get-TestWindow -ProcessId $row.Pid -Class 'GhozttyConfirmDialog') -eq [IntPtr]::Zero } 5000) 'R2: the confirmation is gone'
+            }
+            $leavesR2 = @(Get-LeafNames)
+            Assert ($leavesR2.Count -eq $leavesR.Count) "R3: Cancel kept the pane ($($leavesR2.Count) of $($leavesR.Count) in the tree)"
+            $rw = @(Get-Panes $row.Top | Where-Object { [int64]$_.Hwnd -eq [int64]$rt.Pane.Hwnd })
+            Assert ($rw.Count -eq 1 -and -not $rw[0].Visible) "R3: $($rt.Name) is still a strip"
+        }
     }
 
     Complete-TestBody

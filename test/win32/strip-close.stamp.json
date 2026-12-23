@@ -1,18 +1,19 @@
 {
     "guard":  "strip-close",
     "script":  "test/win32/strip-close.ps1",
-    "generated":  "2026-12-23T03:13:35-08:00",
-    "commit":  "29d4c5f082",
+    "generated":  "2026-12-23T05:14:59-08:00",
+    "commit":  "cd3d4d92ff",
     "uncommitted":  [
-                        "src/apprt/win32/strip_close.zig"
+                        "src/apprt/win32/strip_close.zig",
+                        "test/win32/strip-close.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_strip.zig":  "9319c5f195954af8eb274291b00cf621fa5957d5221e72516c23efa78e8c76a5",
-                  "src/apprt/win32/strip_close.zig":  "a94e6206b4226ac44b3b41e3922c7b4ad004fbbee1065dffbfadaf0a1dff7a9e",
+                  "src/apprt/win32/strip_close.zig":  "4ced7df923a6874f7e78e3e7bf37f12527a145d388c8b1422ff35ea33730b996",
                   "src/apprt/win32/window_tab_close.zig":  "337be84dc67b8dbcb7c57532c0e28d1c025a130522617e677d42397a1fb7399e",
-                  "test/win32/strip-close.ps1":  "c71f417df42111efabb788a8ca2757965dc99f042db06a560b38987c0cb75e67"
+                  "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a"
               },
     "code":  {
-                 "test/win32/strip-close.ps1":  "code1:e82850adff637ac81676caa2e6b1d828b7e2a185018de47eb50cd163f4d3da38"
+                 "test/win32/strip-close.ps1":  "code1:faa92e993f23163c83ab4bdb17c9f2bf6112e8cebcfa86c0d44ce336d1eecae8"
              }
 }
