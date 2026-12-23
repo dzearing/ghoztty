@@ -368,7 +368,8 @@ pub fn logOutline(self: *PaneSidebar) void {
         w.print("g{d}{c}@{d},{d};", .{ e.group, sec, l.items[i].centerX(), l.items[i].centerY() }) catch break;
     }
     const rules = l.rule_count + @intFromBool(l.section_rule != null);
-    w.print(" rules={d} scope={d},{d}", .{ rules, l.scope.centerX(), l.scope.centerY() }) catch {};
+    w.print(" rules={d}", .{rules}) catch {};
+    logScope(w, &l);
     // The rail of windows (T2445): how many of the items above are window
     // tiles, and which of them is drawn selected.
     var wt: usize = 0;
@@ -442,6 +443,16 @@ pub fn logOutline(self: *PaneSidebar) void {
 /// rail button).
 pub fn logToggle(self: *const PaneSidebar, w: anytype, l: *const pane_sidebar.Layout) void {
     w.print(" toggle={d},{d} can={d}", .{ l.toggle.centerX(), l.toggle.centerY(), @intFromBool(self.can_expand) }) catch {};
+}
+
+/// The all-windows button on a geometry line: its center, or `-` where the
+/// expanded header does not offer it (single-window mode, T4554). The rail
+/// has no header buttons and keeps its historical `0,0`, which the scripts'
+/// line parsers expect.
+pub fn logScope(w: anytype, l: *const pane_sidebar.Layout) void {
+    if (l.scope.width() > 0 or l.mode != .expanded) {
+        w.print(" scope={d},{d}", .{ l.scope.centerX(), l.scope.centerY() }) catch {};
+    } else w.writeAll(" scope=-") catch {};
 }
 
 /// The scroll state (T1878) at the end of a geometry line: the offset of
@@ -532,7 +543,9 @@ pub fn logRows(self: *PaneSidebar) void {
         w.print("g0{c}@{d},{d}#{s};", .{ sec, l.items[i].centerX(), l.items[i].centerY(), e.pane.paneId() }) catch break;
     }
     const rules = l.rule_count + @intFromBool(l.section_rule != null);
-    w.print(" rules={d} scope={d},{d} add={d},{d}", .{ rules, l.scope.centerX(), l.scope.centerY(), l.add.centerX(), l.add.centerY() }) catch {};
+    w.print(" rules={d}", .{rules}) catch {};
+    logScope(w, &l);
+    w.print(" add={d},{d}", .{ l.add.centerX(), l.add.centerY() }) catch {};
     // The header's chevron, hover x and hover + (panel), and the rail's +
     // in its slot (`-` where there is none).
     // The window's header's, and its group header's as `p...` (T2350).

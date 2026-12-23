@@ -7649,6 +7649,19 @@ $GuardTable = @(
             'test\win32\sidebar-button.ps1'
         )
     },
+    # T4554: single-window mode offers no "only this window" scope button -
+    # the list is always every workspace's and the + takes the button's slot -
+    # and separate mode still has it.
+    [pscustomobject]@{
+        Name   = 'sidebar-single-scope'
+        Script = 'test\win32\sidebar-single-scope.ps1'
+        Stamp  = 'test\win32\sidebar-single-scope.stamp.json'
+        Covers = @(
+            'src\apprt\win32\pane_sidebar_scope.zig',
+            'src\apprt\win32\sidebar_lifecycle.zig',
+            'test\win32\sidebar-single-scope.ps1'
+        )
+    },
     # T4551: the pane header's (i), ..., maximize and close are the shared
     # button - no fill at rest, one hover step, rounded and inset, the compact
     # size, and the (i) in its neighbours' grey - GDI and composited chrome at

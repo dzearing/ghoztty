@@ -417,7 +417,7 @@ pub fn syncTips(self: *PaneSidebar) void {
         addTool(tip, hwnd, tool_toggle, l.toggle, self.toggleTipText());
         const rows = l.mode == .expanded;
         if (rows) {
-            addTool(tip, hwnd, tool_scope, l.scope, if (self.all_windows) tip_scope_off else tip_scope_on);
+            if (l.scope.width() > 0) addTool(tip, hwnd, tool_scope, l.scope, if (self.all_windows) tip_scope_off else tip_scope_on) else delTool(tip, hwnd, tool_scope);
             addTool(tip, hwnd, tool_add, l.add, tip_add);
         } else {
             delTool(tip, hwnd, tool_scope);

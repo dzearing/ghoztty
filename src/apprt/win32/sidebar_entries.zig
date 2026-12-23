@@ -394,6 +394,8 @@ pub fn rawLayout(self: *PaneSidebar) pane_sidebar.Layout {
     const lines: ?[]const pane_sidebar.Line = if (self.all_windows) self.lines.items else null;
     const insets = self.window.paneSidebarInsets();
     var l = pane_sidebar.layoutIn(self.mode, r.right - r.left, r.bottom - r.top, items[0..n], lines, self.metrics, self.scale, insets);
+    // One window holds everything: no other window to show (T4554).
+    if (@import("window_mode.zig").isSingle()) @import("pane_sidebar_scope.zig").dropScope(&l);
     // This window's header over its panes, or the rail's + in its slot
     // (T2324) - before the tray, which follows the rows it moves.
     if (lines == null and self.groups.items.len > 0) {

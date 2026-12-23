@@ -145,8 +145,10 @@ pub fn loadRemembered(alloc: std.mem.Allocator, start: configpkg.Config.MacPaneS
     _ = applyStart(start);
     // The scope (T2564, Mac 8aefd0c91): all windows unless the user last left
     // it off - every window folded, no search, as turning it on does.
-    PaneSidebar.shared.launchScope(PaneSidebar.remembered.all_windows);
-    log.info("pane sidebar scope at launch all_windows={}", .{PaneSidebar.remembered.all_windows});
+    // Single-window mode always lists every workspace (T4554).
+    const launch_all = @import("pane_sidebar_scope.zig").shownScope(PaneSidebar.remembered.all_windows, @import("window_mode.zig").isSingle());
+    PaneSidebar.shared.launchScope(launch_all);
+    log.info("pane sidebar scope at launch all_windows={}", .{launch_all});
     // The all-windows list's order (T2337), kept with the PaneSidebar.shared state.
     if (window_order.load(alloc)) |text| {
         defer alloc.free(text);
@@ -251,7 +253,8 @@ pub fn create(alloc: Allocator, window: *Window, parent: w32.HWND) ?*PaneSidebar
 
 /// Draw the PaneSidebar.shared state from now on: copy it into this sidebar.
 pub fn takeShared(self: *PaneSidebar) void {
-    self.all_windows = PaneSidebar.shared.all_windows;
+    // Always every workspace in single-window mode, which has no scope button (T4554).
+    self.all_windows = @import("pane_sidebar_scope.zig").shownScope(PaneSidebar.shared.all_windows, @import("window_mode.zig").isSingle());
     self.search = PaneSidebar.shared.search;
     shared_mod.copySet(self.alloc, &self.unfolded, &PaneSidebar.shared.unfolded);
     shared_mod.copySet(self.alloc, &self.folded_this, &PaneSidebar.shared.folded_this);

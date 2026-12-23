@@ -1,0 +1,19 @@
+{
+    "guard":  "sidebar-single-scope",
+    "script":  "test/win32/sidebar-single-scope.ps1",
+    "generated":  "2026-12-22T20:17:39-08:00",
+    "commit":  "545e688c24",
+    "uncommitted":  [
+                        "src/apprt/win32/pane_sidebar_scope.zig",
+                        "src/apprt/win32/sidebar_lifecycle.zig",
+                        "test/win32/sidebar-single-scope.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/pane_sidebar_scope.zig":  "007c391ed832b443a13f7dba7300ae55b5d58af8f70faf79bedb55b84523efd1",
+                  "src/apprt/win32/sidebar_lifecycle.zig":  "f1346f4bfa95410b2ec35783aab146c31454672480d77b458a98070734095f8d",
+                  "test/win32/sidebar-single-scope.ps1":  "fd269dcc29067162ae5f0fc0343c6ef3b9f52b69751dbfa076cfeb5cd367308d"
+              },
+    "code":  {
+                 "test/win32/sidebar-single-scope.ps1":  "code1:c1f9a6284a114753d608950102a28aebc5fe23ac676ab6572e301f06939cef94"
+             }
+}

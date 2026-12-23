@@ -179,6 +179,7 @@ test {
     // Imports only pane_sidebar.zig. Every lane.
     _ = @import("win32/pane_sidebar_menu.zig");
     _ = @import("win32/pane_sidebar_add.zig");
+    _ = @import("win32/pane_sidebar_scope.zig");
     _ = @import("win32/pane_sidebar_rename.zig");
 
     // Pure win32 window-title ownership (T2404): a user's title outranks a
