@@ -1,0 +1,9 @@
+{
+  "version": "1.59.7",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Single-window mode drops the sidebar's \"only this window\" button and always lists every workspace." }
+      ] }
+  ]
+}
