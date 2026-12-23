@@ -64,14 +64,18 @@ function Resolve-NightWindow {
         [string]$Display = 'unknown',
         [int]$MinutesNeeded = 15,
         [bool]$Locked = $false,
-        [string]$GpuBusy = ''
+        [string]$GpuBusy = '',
+        # T4567: present on recent input alone while the input clock was not
+        # running, so the input may have been a program's keep-awake nudge.
+        [bool]$PresenceUnverified = $false
     )
     $start = $Now.Date.AddHours($script:NightWindowStartHour)
     $end = $Now.Date.AddHours($script:NightWindowEndHour)
     $opensAt = if ($Now -lt $start) { $start } elseif ($Now -lt $end) { $start } else { $start.AddDays(1) }
     $left = [math]::Floor(($end - $Now).TotalMinutes)
     # Kind (T4178) is the reason in one word, so a night's record can be
-    # tallied: open | lane | hours | too-late | present | locked | gpu | display;
+    # tallied: open | lane | hours | too-late | present | present-unverified
+    # (T4567) | locked | gpu | display;
     # Get-NightWindow -Wake adds woke (open) and wake-failed (T4204).
     $mk = {
         param($o, $k, $r)
@@ -89,6 +93,11 @@ function Resolve-NightWindow {
     }
     if ($Present) {
         $why = if ($PresenceReason) { $PresenceReason } else { 'somebody is using this box' }
+        # A separate kind, so a night lost to it is not "the window working"
+        # (Get-NightWindowSummary flags every kind but present and gpu).
+        if ($PresenceUnverified) {
+            return & $mk $false 'present-unverified' ("inside D104's window, and input says present, but nothing could tell a person from a program: {0}" -f $why)
+        }
         return & $mk $false 'present' ("inside D104's window, but the user is present: {0}" -f $why)
     }
     if ($Locked) {
@@ -146,7 +155,7 @@ function Get-NightWindow {
             $g = Get-GpuBusy
             if ($g.Busy) { $gpu = $g.Reason }
         }
-        $w = Resolve-NightWindow -Now $now -Lane $Lane -Present ([bool]$p.Present) -PresenceReason $p.Reason -Display $display -MinutesNeeded $MinutesNeeded -Locked $locked -GpuBusy $gpu
+        $w = Resolve-NightWindow -Now $now -Lane $Lane -Present ([bool]$p.Present) -PresenceReason $p.Reason -Display $display -MinutesNeeded $MinutesNeeded -Locked $locked -GpuBusy $gpu -PresenceUnverified ([bool]$p.Unverified)
         # T4204: at night the monitor is asleep, so `display` closed every
         # check of 2026-12-07 and -08. D104 already lets the loop open windows
         # and move the pointer in this slot, which wakes a monitor anyway, so

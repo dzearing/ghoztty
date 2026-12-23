@@ -1,10 +1,12 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-23T05:32:47-08:00",
-    "commit":  "cd3d4d92ff",
+    "generated":  "2026-12-23T07:36:13-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "test/win32/strip-close.ps1"
+                        "test/win32/input-clock.ps1",
+                        "test/win32/lib/TestDesktop.ps1",
+                        "test/win32/test-desktop-harness.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -248,6 +250,7 @@
                   "test/win32/hover-activation.ps1":  "bb05aede45eac954fb2a52a056aca5ae63ef6cbb99af5c7080dbde0db3986545",
                   "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
+                  "test/win32/input-clock.ps1":  "249f75d0780a304efc2eeee8690747a778eeacc5865385beb8d6ced14a3403eb",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
                   "test/win32/install-maintenance.ps1":  "970f5c4215b9ccf60fb000324d66f5197527cdbb72c2bbb7d6815601791afb7b",
@@ -291,7 +294,7 @@
                   "test/win32/layout-capture-cost.ps1":  "223c3d0529a18e550d6fed15de16af8bc7c2ee12d43ca0f4a240784921928ba4",
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/PaintWait.ps1":  "7c00206e9d8fe2caae3804e3e33102fefc2d1cd9e4907e0b52b5683a6eab406e",
-                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
+                  "test/win32/lib/TestDesktop.ps1":  "32c50e8772d7a6df3ca958bf55545c4ae46789c492fab590a701c4ec5838b9fe",
                   "test/win32/link-hover-cost.ps1":  "db1db6119de6a629a5654597d17485c4fa6bb34d43172f5eaaa6a30ac307ccc1",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
@@ -547,7 +550,7 @@
                   "test/win32/terminal-link-paths.ps1":  "6fd5a42894831216f8371205fb6ab089201ddbdfda7aace1ee4cf2b42eec67f3",
                   "test/win32/test-binary-soak.ps1":  "e9c98bf87a0216e367b8bdde320fc7c01253286b7f6be286914ec378bb016a16",
                   "test/win32/test-client-build.ps1":  "d827e9b68c6124ad3ce866640b212afa5dcd311813cc8bff5f9a1da5c5195ca1",
-                  "test/win32/test-desktop-harness.ps1":  "15124d0580aedb5cc2aa7b233cfbcc57b857abf165397b2a43804002a83d4925",
+                  "test/win32/test-desktop-harness.ps1":  "acd96dff91186e69451ae0c33ec28d8e4e9682634fc435fe0314be82b1f42b05",
                   "test/win32/test-desktop-spike.ps1":  "cb0cea6c903e7aefa74c909908d3d6375c15dc1aa8de2d599ad60ea4818ee62a",
                   "test/win32/test-filter-guard.ps1":  "8804ee177e925a2cdfbc14a75f80ec01b217378a80025b55c80d7831c2beec00",
                   "test/win32/test-reach-audit.ps1":  "a7881ca22ad27300fab2af130c191a89d443460ec4d55fb51964e9929a27ff92",

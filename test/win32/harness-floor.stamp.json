@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-23T05:15:59-08:00",
-    "commit":  "cd3d4d92ff",
+    "generated":  "2026-12-23T06:02:59-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "test/win32/strip-close.ps1"
+                        "test/win32/input-clock.ps1",
+                        "test/win32/lib/InputClock.ps1",
+                        "test/win32/lib/UserPresence.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -251,6 +253,7 @@
                   "test/win32/hover-activation.ps1":  "bb05aede45eac954fb2a52a056aca5ae63ef6cbb99af5c7080dbde0db3986545",
                   "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
+                  "test/win32/input-clock.ps1":  "6751f1986426bae8a162091101576cf15253f4c3ffc169c0341b0bc65485c883",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
                   "test/win32/install-maintenance.ps1":  "970f5c4215b9ccf60fb000324d66f5197527cdbb72c2bbb7d6815601791afb7b",
@@ -345,6 +348,7 @@
                   "test/win32/lib/HarnessLeak.ps1":  "68a65ded02a866891bb0e9c0745a6996bca0b99c5805f4a3206ada6f4e9d1ccd",
                   "test/win32/lib/HarnessScope.ps1":  "d3fde09c67a200a4d66feef4d1f2a58a691fb46b740781b320574625c6e230bf",
                   "test/win32/lib/HoverCapture.ps1":  "fdb63098ca016597beab9d7dcf5214b0623e4c9190cd42af9735e7c34ed86ded",
+                  "test/win32/lib/InputClock.ps1":  "c2db41a65a1965773da80f9f631afb310b57b90bf54117d2023b26f572f7f853",
                   "test/win32/lib/Isolation.ps1":  "eee67ba3782e551404b498bbc97457777d93a5cf48728cd2ab056f30cdbdb8f7",
                   "test/win32/lib/JobTeardown.ps1":  "ec74ad279d45e4bf1f7cdb463bc19433734767f3f7f0907deccf410fe94f053a",
                   "test/win32/lib/lab-card.ps1":  "14b5944f80ebcd6e447fe1906c920e861c44c22a1af1c242a3151afeddbb5d1a",
@@ -396,7 +400,7 @@
                   "test/win32/lib/UnrollCountAudit.ps1":  "966bbf5a3b5e2e6fba3d0f651a722f8930a1b3611c7a2c018ac4f90a9dd9d798",
                   "test/win32/lib/UnwiredHookAudit.ps1":  "4a0600ed0088b093dddebaab1adfbbf2fffe4c572a49948a89cd58ec94acc28c",
                   "test/win32/lib/UserInstallSentinel.ps1":  "e8e4fb160ba7370674c1b595c129a17200347056287c078e6074a04f5751c4b0",
-                  "test/win32/lib/UserPresence.ps1":  "df4cf4de2d55ac2c741fe3a0b03342c47e3cee4fbf5f1a973aef86fdee563c65",
+                  "test/win32/lib/UserPresence.ps1":  "6a6254499a0bb81c1aaab02a506729c7138368effd39201ee846f85b7dca57be",
                   "test/win32/lib/VerdictExitAudit.ps1":  "c983509be9ffbdfe9c86d9624a4a2b70fceba52e44b9da03fbe5b1db97e4f176",
                   "test/win32/lib/ViewerExtTableAudit.ps1":  "a3793d62d765dfd146e7b2cf1f3ac3c2607ec7dd719ffac0ee596d1f6d6a76fe",
                   "test/win32/lib/VtText.ps1":  "e9a099093c681d1bbef2c78055e1ed4b29daf9b0d020a3e4c454509c9ee28f9a",

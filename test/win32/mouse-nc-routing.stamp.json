@@ -1,19 +1,19 @@
 {
     "guard":  "mouse-nc-routing",
     "script":  "test/win32/mouse-nc-routing.ps1",
-    "generated":  "2026-12-22T23:34:50-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-23T09:32:13-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "src/apprt/win32/window_caption.zig"
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
                   "src/apprt/win32/window_caption.zig":  "2a67b5f0f0bfcc58a36add2606974b3598be214fd26d4bf702c1e70607ad3c6f",
-                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
+                  "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
                   "test/win32/mouse-nc-routing.ps1":  "3db56b4cbf515ec3000fc54f8bc6b3536f7ec26b6146528a112b9567890319eb"
               },
     "code":  {
-                 "test/win32/lib/TestDesktop.ps1":  "code1:5831a3be28e99cc3ef9adba2de09c1ee1c8a1bcfa16284e08728abce3f4c457b",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:e779b1188279890a049a56ab05668f9387dd42dfaeaad2d8154e0f29b8ae77a4",
                  "test/win32/mouse-nc-routing.ps1":  "code1:8c6017a9e1bc4ebd199dfe5f96d89b49af3db259e89c04f46d89acb24c8b4cc3"
              }
 }

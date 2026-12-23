@@ -1,10 +1,10 @@
 {
     "guard":  "go-loop",
     "script":  "test/win32/go-loop-guard.ps1",
-    "generated":  "2026-12-22T22:19:49-08:00",
-    "commit":  "cc561c45c6",
+    "generated":  "2026-12-23T06:28:41-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "test/win32/go-loop-guard.ps1"
+                        "scripts/go-loop-watchdog.ps1"
                     ],
     "files":  {
                   "scripts/git-commit-guard.ps1":  "660a817d1bbff02cda21fe2f9127501d8eeba339b39780d8faf0d793e32a169d",
@@ -15,7 +15,7 @@
                   "scripts/go-loop-health.ps1":  "d3a3e45b1c83133b4770c1fef4210c480875e242905a2158437f6e71b89ab3bb",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
-                  "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
+                  "scripts/go-loop-watchdog.ps1":  "6c9d33dbfb1ae4108284d22a1074bd65a72411ff844ce75f8db5a082fdd5cb50",
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
                   "scripts/lib/LoopMark.ps1":  "c43ed69bcfaec131c5f59aa0f570f9ecdf7cecc7b21027686ae86ff68843d71e",

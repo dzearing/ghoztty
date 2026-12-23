@@ -420,7 +420,10 @@ $env:GHOZTTY_TEST_OWN_INPUT_LEDGER = Join-Path $env:TEMP ("ghoztty-own-input-led
 Remove-Item -LiteralPath $env:GHOZTTY_TEST_OWN_INPUT_LEDGER -Force -ErrorAction SilentlyContinue
 $before = Get-CarriedHumanIdle
 Start-OwnInputClock
-$realIdle = [GhozttyUserPresence]::IdleMs() / 1000.0
+# The PERSON's idle (T4567): a program's zero-distance nudge (Unreal Editor's,
+# every 50 s) is discounted by the input clock, and so is the ledger's carry.
+$gT = [GhozttyUserPresence]::LastInputTick(); $nT = [GhozttyUserPresence]::TickNow()
+$realIdle = (Get-TickDelta $nT (Get-HumanInputTick -LastInputTick $gT -NowTick $nT).Tick) / 1000.0
 Save-OwnInputLedger
 $after = Get-CarriedHumanIdle
 Assert ($before -eq -1 -and (Test-Path -LiteralPath $env:GHOZTTY_TEST_OWN_INPUT_LEDGER)) "no ledger file reads no carry, and Save-OwnInputLedger writes one (before=$before)"

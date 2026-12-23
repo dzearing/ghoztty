@@ -1,10 +1,12 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-23T01:00:23-08:00",
-    "commit":  "2fa9d32562",
+    "generated":  "2026-12-23T07:39:00-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "scripts/lib/ButtonPaintAudit.ps1"
+                        "scripts/go-loop-watchdog.ps1",
+                        "scripts/guard-due.ps1",
+                        "scripts/lib/NightWindow.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -57,8 +59,8 @@
                   "scripts/go-loop-health.ps1":  "d3a3e45b1c83133b4770c1fef4210c480875e242905a2158437f6e71b89ab3bb",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
-                  "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "5b14c724abe836f2f4d6e790f8e245086722805c07467a7bc6d8ec8e6e7432e5",
+                  "scripts/go-loop-watchdog.ps1":  "6c9d33dbfb1ae4108284d22a1074bd65a72411ff844ce75f8db5a082fdd5cb50",
+                  "scripts/guard-due.ps1":  "ec4e221af258553b8c2a11be210a4518430bd9a57313903abb35cfa343718933",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -102,7 +104,7 @@
                   "scripts/lib/MachineLock.ps1":  "d93564f42dc6473c661ffceffba4f0165c2468b4fca64e9f78a082d2d8307c51",
                   "scripts/lib/ManualChecks.ps1":  "c13b824504fd874e258e5042e3eb33ed0ebdcdfb56e2671aa911160d2aeabfd4",
                   "scripts/lib/NativeArgv.ps1":  "49faad6cbe0907079281ac45a3e96f140fd6162f4c1729e82b145105137933b5",
-                  "scripts/lib/NightWindow.ps1":  "09d8cf0d64d983f5fef8f73bae78541ff94c4f672f16f23b298443bbd4887828",
+                  "scripts/lib/NightWindow.ps1":  "d8c23c7a444c5e4c2612729ca247d235430cfb5409e5854b9056a5edf2830675",
                   "scripts/lib/PerfCounters.ps1":  "776bdcfcec720e1ce874081222d787397e91aad8b494656317a0a8adf80063e9",
                   "scripts/lib/PerfRunSummary.ps1":  "047218b37312b3d03a1b67aaffcc9a0fceb534f42cddcb175a2a18202b1a8016",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",

@@ -1,21 +1,23 @@
 {
     "guard":  "test-desktop",
     "script":  "test/win32/test-desktop-harness.ps1",
-    "generated":  "2026-12-19T17:31:44-08:00",
-    "commit":  "98fe1c1cab",
+    "generated":  "2026-12-23T07:29:01-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "test/win32/lib/TestDesktop.ps1"
+                        "test/win32/lib/TestDesktop.ps1",
+                        "test/win32/lib/UserPresence.ps1",
+                        "test/win32/test-desktop-harness.ps1"
                     ],
     "files":  {
                   "test/win32/lib/DesktopCapability.ps1":  "a6b397f7651c086fcebb3f1f6e0630ab90b5dd94ee1ee1cfcfde3df2301963a2",
-                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
-                  "test/win32/lib/UserPresence.ps1":  "df4cf4de2d55ac2c741fe3a0b03342c47e3cee4fbf5f1a973aef86fdee563c65",
-                  "test/win32/test-desktop-harness.ps1":  "15124d0580aedb5cc2aa7b233cfbcc57b857abf165397b2a43804002a83d4925"
+                  "test/win32/lib/TestDesktop.ps1":  "32c50e8772d7a6df3ca958bf55545c4ae46789c492fab590a701c4ec5838b9fe",
+                  "test/win32/lib/UserPresence.ps1":  "6a6254499a0bb81c1aaab02a506729c7138368effd39201ee846f85b7dca57be",
+                  "test/win32/test-desktop-harness.ps1":  "acd96dff91186e69451ae0c33ec28d8e4e9682634fc435fe0314be82b1f42b05"
               },
     "code":  {
                  "test/win32/lib/DesktopCapability.ps1":  "code1:d67b759c902166916d843b08ac01200ead1de142307be5b4333305dfa1463c53",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:5831a3be28e99cc3ef9adba2de09c1ee1c8a1bcfa16284e08728abce3f4c457b",
-                 "test/win32/lib/UserPresence.ps1":  "code1:d6bc143087ebab232be675ff4efd47d17555b374d3ddc13d5131142808fc503b",
-                 "test/win32/test-desktop-harness.ps1":  "code1:78d7a29adeebca0336bddf58bd8f6a82ec284eabdf7452ef64e138a4a705d428"
+                 "test/win32/lib/TestDesktop.ps1":  "code1:6ff855e28202fec730a0373434e8bfb61b4f9c34eb45a53f4449577c3cad2785",
+                 "test/win32/lib/UserPresence.ps1":  "code1:27c249e7d2ce23dcae2e894f500216e7a5a3a86db7b29eb6c9dc7dbdd7ad74e1",
+                 "test/win32/test-desktop-harness.ps1":  "code1:1663cc553b983e2b0205bb2376c0269017aa5e2dc5a757663c3879d41f6bf2f6"
              }
 }

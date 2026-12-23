@@ -1464,7 +1464,10 @@ Log "=== go-loop watchdog start lane=$Lane (poll=${PollSeconds}s, stale=${StaleM
 Write-Health 'start'
 $ScriptStamp = Get-ScriptStamp
 Log "  watching own source ($($WatchedScripts.Count) files) for changes"
+# T4567: host the human-input clock UserPresence reads (idempotent each tick; one host per session).
+try { . (Join-Path $PSScriptRoot '..\test\win32\lib\InputClock.ps1'); Log "  input clock: $(Start-InputClock)" } catch { Log "  input clock failed: $_" }
 while ($true) {
+    try { $null = Start-InputClock } catch { }
     $now = Get-ScriptStamp
     if ($now -ne $ScriptStamp) {
         if (Restart-Self -Why 'own source changed on disk') { exit 0 }

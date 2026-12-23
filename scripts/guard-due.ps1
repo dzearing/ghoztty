@@ -8521,6 +8521,37 @@ $GuardTable = @(
             'scripts\soak-daemon.ps1'
         )
     },
+    # The human-input clock (T4567): a program's zero-distance keep-awake nudge
+    # (Unreal Editor's) must not read as a person, or D104's night window never
+    # opens. The default run is pure (classification, tick resolution, verdicts)
+    # and runs anywhere; its -Live injector section is the advisory row below.
+    [pscustomobject]@{
+        Name   = 'input-clock'
+        Script = 'test\win32\input-clock.ps1'
+        Stamp  = 'test\win32\input-clock.stamp.json'
+        Covers = @(
+            'test\win32\input-clock.ps1',
+            'test\win32\lib\InputClock.ps1',
+            'test\win32\lib\UserPresence.ps1',
+            'scripts\lib\NightWindow.ps1'
+        )
+    },
+    # Its -Live section sends a zero move and a 1 px move on the input desktop,
+    # so only a person or a night-window turn runs it: ADVISORY, like
+    # fullscreen-guard above.
+    [pscustomobject]@{
+        Name     = 'input-clock-live'
+        Script   = 'test\win32\input-clock.ps1'
+        RunArgs  = '-Live'
+        Stamp    = 'test\win32\input-clock-live.stamp.json'
+        Advisory = $true
+        Covers   = @(
+            'test\win32\input-clock.ps1',
+            'test\win32\lib\InputClock.ps1',
+            'test\win32\lib\UserPresence.ps1',
+            'scripts\lib\NightWindow.ps1'
+        )
+    },
     # The T2373 frame lab's input driver (T2384). Input-to-photon lag and the
     # reversal check are measured against its stamps, and it moves the user's
     # real pointer: a timer that drifts, a gate that lets it inject under the

@@ -19,6 +19,10 @@
 #   recent input     GetLastInputInfo: keyboard or mouse input within the last
 #                    GHOZTTY_TEST_PRESENCE_IDLE_SECONDS (default 300). It does
 #                    NOT see a gamepad, which is why the next two exist.
+#                    It DOES see a program's zero-distance keep-awake nudge
+#                    (Unreal Editor, every 50 s), so lib\InputClock.ps1 labels
+#                    those ticks and they are discounted (T4567); a present
+#                    verdict on input with no running clock is `Unverified`.
 #   busy shell state SHQueryUserNotificationState - the shell's own "do not
 #                    disturb this user" answer: a fullscreen app (BUSY), an
 #                    exclusive Direct3D game (RUNNING_D3D_FULL_SCREEN),
@@ -144,6 +148,10 @@ public class GhozttyUserPresence {
 '@
 }
 
+# T4567: GetLastInputInfo counts a program's zero-distance keep-awake nudge as
+# a person; the input clock labels those ticks so they can be discounted.
+. (Join-Path $PSScriptRoot 'InputClock.ps1')
+
 # Window classes that cover a monitor without being an app in use: the
 # desktop itself and the taskbar.
 $script:GhozttyPresenceShellClasses = @('Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd')
@@ -176,29 +184,30 @@ function Resolve-UserPresence {
         [bool]$ForegroundOurs = $false,
         [string]$ForegroundDescription = ''
     )
-    $mk = { param($p, $r) [pscustomobject]@{ Present = $p; Reason = $r } }
+    # Signal (T4567) names which signal decided: session | shell | fullscreen | input | none.
+    $mk = { param($p, $r, $s) [pscustomobject]@{ Present = $p; Reason = $r; Signal = $s } }
 
     # Exclusive D3D and presentation mode are about the session, not one
     # window, so they count even when our own window is in front.
     switch ($NotificationState) {
-        3 { return & $mk $true 'a fullscreen Direct3D app (a game) owns the display' }
-        4 { return & $mk $true 'the box is in presentation mode' }
+        3 { return & $mk $true 'a fullscreen Direct3D app (a game) owns the display' 'session' }
+        4 { return & $mk $true 'the box is in presentation mode' 'session' }
     }
     if (-not $ForegroundOurs) {
         switch ($NotificationState) {
-            2 { return & $mk $true 'the shell reports a fullscreen app in use' }
-            7 { return & $mk $true 'the shell reports a fullscreen store app in use' }
+            2 { return & $mk $true 'the shell reports a fullscreen app in use' 'shell' }
+            7 { return & $mk $true 'the shell reports a fullscreen store app in use' 'shell' }
         }
         if ($ForegroundFullscreen) {
             $what = if ($ForegroundDescription) { " ($ForegroundDescription)" } else { '' }
-            return & $mk $true "the foreground window covers its whole monitor$what"
+            return & $mk $true "the foreground window covers its whole monitor$what" 'fullscreen'
         }
     }
     if ($IdleSeconds -ge 0 -and $IdleSeconds -lt $IdleThreshold) {
-        return & $mk $true ("keyboard/mouse input {0:N0}s ago (threshold {1}s)" -f $IdleSeconds, $IdleThreshold)
+        return & $mk $true ("keyboard/mouse input {0:N0}s ago (threshold {1}s)" -f $IdleSeconds, $IdleThreshold) 'input'
     }
     $idleText = if ($IdleSeconds -ge 0) { '{0:N0}s' -f $IdleSeconds } else { 'unknown' }
-    return & $mk $false "no recent input (idle $idleText), no fullscreen app in the foreground"
+    return & $mk $false "no recent input (idle $idleText), no fullscreen app in the foreground" 'none'
 }
 
 # The repo root, so a test build in the foreground is recognised as ours.
@@ -224,12 +233,16 @@ function Get-UserPresence {
         return [pscustomobject]@{ Present = $false; Reason = 'forced absent by GHOZTTY_TEST_FORCE_USER_PRESENCE'; Forced = $true }
     }
 
-    $idleMs = [GhozttyUserPresence]::IdleMs()
-    $idle = if ($idleMs -ge 0) { $idleMs / 1000.0 } else { -1 }
+    # T4567: the last input a PERSON made. Equal to GetLastInputInfo's unless
+    # the input clock labelled that very tick a program's zero-distance nudge.
+    $glii = [GhozttyUserPresence]::LastInputTick()
+    $nowTick = [GhozttyUserPresence]::TickNow()
+    $hc = Get-HumanInputTick -LastInputTick $glii -NowTick $nowTick
+    $idle = if ($glii -ne 0) { (Get-TickDelta $nowTick $hc.Tick) / 1000.0 } else { -1 }
     if ($IdleSecondsOverride -ge 0) { $idle = $IdleSecondsOverride }
     $carried = $false
     if ($CarryOwnInput -and $IdleSecondsOverride -lt 0) {
-        $c = Get-CarriedHumanIdle
+        $c = Get-CarriedHumanIdle -LastInputTick $hc.Tick
         if ($c -ge 0) { $idle = $c; $carried = $true }
     }
     $quns = [GhozttyUserPresence]::NotificationState()
@@ -258,7 +271,17 @@ function Get-UserPresence {
     $r = Resolve-UserPresence -IdleSeconds $idle -IdleThreshold (Get-UserPresenceIdleThreshold) `
         -NotificationState $quns -ForegroundFullscreen $full -ForegroundOurs $ours -ForegroundDescription $desc
     $reason = $(if ($carried) { "$($r.Reason) (the last input was a previous test run's own injected input)" } else { $r.Reason })
-    return [pscustomobject]@{ Present = $r.Present; Reason = $reason; Forced = $false }
+    # The record names what was ignored, so a night's line says why (T4567).
+    $machineInput = ''
+    if ($hc.Machine) {
+        $machineInput = "{0}, {1:N0}s ago ({2} since the input clock started)" -f $hc.Shape, $hc.MachineAgo, $hc.MachineCount
+        $reason = "$reason; ignored machine input: $machineInput"
+    }
+    # Present on the input signal alone, with no running clock to tell a
+    # program's nudge from a person: the verdict may be a program (T4567).
+    $unverified = ($r.Present -and $r.Signal -eq 'input' -and $IdleSecondsOverride -lt 0 -and -not $carried -and $hc.State -ne 'running')
+    if ($unverified) { $reason = "$reason; the input clock is $($hc.State), so a program's input cannot be told from a person" }
+    return [pscustomobject]@{ Present = $r.Present; Reason = $reason; Forced = $false; Signal = $r.Signal; Clock = $hc.State; MachineInput = $machineInput; Unverified = $unverified }
 }
 
 # ---- the own-input ledger (T2633) --------------------------------------------
@@ -320,9 +343,14 @@ function Read-OwnInputLedger {
     try { return (Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json) } catch { return $null }
 }
 
+# -LastInputTick defaults to the input clock's human tick (T4567), so a
+# program's nudge after a run's own input does not void the ledger.
 function Get-CarriedHumanIdle {
-    return (Resolve-CarriedHumanIdle -Ledger (Read-OwnInputLedger) -LastInputTick ([GhozttyUserPresence]::LastInputTick()) `
-        -NowTick ([GhozttyUserPresence]::TickNow()) -NowUtc ([datetime]::UtcNow))
+    param([uint32]$LastInputTick = 0)
+    $now = [GhozttyUserPresence]::TickNow()
+    if ($LastInputTick -eq 0) { $LastInputTick = (Get-HumanInputTick -LastInputTick ([GhozttyUserPresence]::LastInputTick()) -NowTick $now).Tick }
+    return (Resolve-CarriedHumanIdle -Ledger (Read-OwnInputLedger) -LastInputTick $LastInputTick `
+        -NowTick $now -NowUtc ([datetime]::UtcNow))
 }
 
 $script:OwnInputHumanTick = $null
@@ -331,8 +359,8 @@ $script:OwnInputHumanTick = $null
 function Start-OwnInputClock {
     $idle = Get-CarriedHumanIdle
     if ($idle -lt 0) {
-        $ms = [GhozttyUserPresence]::IdleMs()
-        $idle = $(if ($ms -ge 0) { $ms / 1000.0 } else { -1 })
+        $g = [GhozttyUserPresence]::LastInputTick(); $n = [GhozttyUserPresence]::TickNow()
+        $idle = $(if ($g -ne 0) { (Get-TickDelta $n (Get-HumanInputTick -LastInputTick $g -NowTick $n).Tick) / 1000.0 } else { -1 })
     }
     if ($idle -lt 0) { $script:OwnInputHumanTick = $null; return }
     $script:OwnInputHumanTick = [uint32](([int64][GhozttyUserPresence]::TickNow() - [int64][math]::Round($idle * 1000) + 4294967296) % 4294967296)

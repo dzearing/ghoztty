@@ -1,17 +1,17 @@
 {
     "guard":  "probe-topmost-restore",
     "script":  "test/win32/probe-topmost-restore.ps1",
-    "generated":  "2026-12-19T17:21:55-08:00",
-    "commit":  "98fe1c1cab",
+    "generated":  "2026-12-23T07:27:14-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
                         "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
-                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
+                  "test/win32/lib/TestDesktop.ps1":  "32c50e8772d7a6df3ca958bf55545c4ae46789c492fab590a701c4ec5838b9fe",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a"
               },
     "code":  {
-                 "test/win32/lib/TestDesktop.ps1":  "code1:5831a3be28e99cc3ef9adba2de09c1ee1c8a1bcfa16284e08728abce3f4c457b",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:6ff855e28202fec730a0373434e8bfb61b4f9c34eb45a53f4449577c3cad2785",
                  "test/win32/probe-topmost-restore.ps1":  "code1:c3bdb916408df420ecae27e96329e9069e38509a94c38c9de350934384d21cc8"
              }
 }

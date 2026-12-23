@@ -1,15 +1,15 @@
 {
     "guard":  "parity-tasks",
     "script":  "test/win32/parity-tasks-seat.ps1",
-    "generated":  "2026-12-22T18:01:01-08:00",
-    "commit":  "b7d15514a3",
+    "generated":  "2026-12-23T06:59:35-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
-                        "scripts/parity-tasks.ps1"
+                        "scripts/lib/NightWindow.ps1"
                     ],
     "files":  {
                   "scripts/lib/CardRot.ps1":  "c0ee5e1d432d4ad22f7a5020db60edae29b5cc3f4271f1ce9c8627490b6f3a74",
                   "scripts/lib/GpuBusy.ps1":  "51757160b73e61d92dd81d23c7ebb9864a4c7269953551532a402146a287f0dc",
-                  "scripts/lib/NightWindow.ps1":  "09d8cf0d64d983f5fef8f73bae78541ff94c4f672f16f23b298443bbd4887828",
+                  "scripts/lib/NightWindow.ps1":  "d8c23c7a444c5e4c2612729ca247d235430cfb5409e5854b9056a5edf2830675",
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
                   "scripts/night-window.ps1":  "14ee616d2ecfb36800910b0746ad8d6e36f89c90b9bdb6c15092333b8bf91635",
                   "scripts/night-window-hold.ps1":  "7054a05a67c1f83d2da635dd6fadcc69b55786e1930b1b4e7bf2450bbe181123",
@@ -19,7 +19,7 @@
     "code":  {
                  "scripts/lib/CardRot.ps1":  "code1:ad0e609eb162a2144be17ed7f7a29a0e14a3621af864cda33e4dd8b586c5bb5a",
                  "scripts/lib/GpuBusy.ps1":  "code1:bcf54fef969b282806e175fbf14ef0d6d4682d8a1e14873b90bd8d6787714a01",
-                 "scripts/lib/NightWindow.ps1":  "code1:60fbccf3607936cba222eb7ee1fba09a942e93bfb1175de62c4b63306782405d",
+                 "scripts/lib/NightWindow.ps1":  "code1:4298dd0ca9a966c80b1c11f86ec627328a7b35ad9c6818780172e02959405e22",
                  "scripts/lib/TaskVerify.ps1":  "code1:08435acdddd505dd40e04ee3b55ea179024b36d93c7352e1e17525d62315649a",
                  "scripts/night-window.ps1":  "code1:2c62d2a3df6936f36a1bac8ae7eee402b7d46975dc32603d710aef37262ba84e",
                  "scripts/night-window-hold.ps1":  "code1:ec52ec107f76f5c9ada3cdf57beb9eb2a76460ce49d2125fdc59499b6534158d",

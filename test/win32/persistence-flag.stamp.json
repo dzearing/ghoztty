@@ -1,21 +1,21 @@
 {
     "guard":  "persistence-flag",
     "script":  "test/win32/persistence-flag.ps1",
-    "generated":  "2026-12-19T17:31:25-08:00",
-    "commit":  "98fe1c1cab",
+    "generated":  "2026-12-23T07:27:57-08:00",
+    "commit":  "bccfe7f0dd",
     "uncommitted":  [
                         "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "test/win32/lib/HarnessScope.ps1":  "d3fde09c67a200a4d66feef4d1f2a58a691fb46b740781b320574625c6e230bf",
                   "test/win32/lib/PersistenceSweep.ps1":  "913e1694b52e58aae0cfc4b449683b978a7ca1f7a2185ce64ac53d69142206f7",
-                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
+                  "test/win32/lib/TestDesktop.ps1":  "32c50e8772d7a6df3ca958bf55545c4ae46789c492fab590a701c4ec5838b9fe",
                   "test/win32/persistence-flag.ps1":  "5546742819ff4ac654a77cdeda8413c2490ae73292f969adeaa2278f49f8d90f"
               },
     "code":  {
                  "test/win32/lib/HarnessScope.ps1":  "code1:01632df0c006fb3987ae845a2acbafb09a23869437cb2dc452be7f75da784ae5",
                  "test/win32/lib/PersistenceSweep.ps1":  "code1:d78429a75cc1ac51aabdaeef4b25e51fd9a212b21ddeb1ed6aaea2bbaf3b5f32",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:5831a3be28e99cc3ef9adba2de09c1ee1c8a1bcfa16284e08728abce3f4c457b",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:6ff855e28202fec730a0373434e8bfb61b4f9c34eb45a53f4449577c3cad2785",
                  "test/win32/persistence-flag.ps1":  "code1:a274069186108d99becdd0da3bd6a68a6c5d8d06b30205d17b67c3b48ce2dafb"
              }
 }
