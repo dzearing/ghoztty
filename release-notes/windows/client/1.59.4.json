@@ -1,0 +1,9 @@
+{
+  "version": "1.59.4",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The sidebar's buttons are now the same button as the tab strip's: grey marks, no circles, one rounded hover." }
+      ] }
+  ]
+}
