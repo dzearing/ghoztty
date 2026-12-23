@@ -147,6 +147,53 @@ final class SessionLayoutRelaunchTests {
         }
     }
 
+    /// Blades the user left in the middle of a row come back there with a
+    /// relaunch, in either window mode: `a |b|c| d e` — b and c blades
+    /// between a and d — and `a b |c| d |e|`.
+    @Test(arguments: [Ghostty.Config.MacOSWindowMode.separate, .single])
+    func aRestoredRowKeepsItsMidRowBlades(mode: Ghostty.Config.MacOSWindowMode) async throws {
+        WindowMode.overrideForTesting = mode
+        let frame = SessionLayoutManifest.Frame(NSRect(x: 80, y: 80, width: 1400, height: 700))
+        // (run start, count, tucked, blades, focus history), by leaf position.
+        let shapes: [(start: Int, count: Int, tucked: [Int], blades: [Int], recency: [Int])] = [
+            (0, 5, [1, 2], [1, 2], [3, 0, 4, 1, 2]),
+            (0, 4, [2], [2, 4], [0, 1, 3, 2, 4]),
+        ]
+        for shape in shapes {
+            var other = SessionLayoutManifest.Entry(id: UUID())
+            other.tree = .leaf(Self.leaf())
+            other.frame = frame
+            var entry = SessionLayoutManifest.Entry(id: UUID())
+            entry.tree = Self.row((0..<5).map { _ in Self.leaf() })
+            entry.frame = frame
+            entry.frontmost = true
+            entry.paneStack = .init(
+                rows: [.init(leaves: [0, 1, 2, 3, 4], start: shape.start, count: shape.count, shares: nil,
+                             tucked: shape.tucked)],
+                recency: shape.recency)
+            // Through JSON, as the manifest file is.
+            let decoded = try JSONDecoder().decode(
+                SessionLayoutManifest.Entry.self, from: JSONEncoder().encode(entry))
+
+            let restored = try restore([other, decoded])
+            let front = try #require(restored.last)
+            _ = try await window(of: front)
+            let ids = front.surfaceTree.root?.leaves().map(\.id) ?? []
+            try #require(ids.count == 5)
+            let blades = Set(shape.blades.map { ids[$0] })
+            #expect(await poll(timeout: 5) { self.strips(front) == blades })
+            await settle(1.5)
+            #expect(strips(front) == blades,
+                    "\(mode) \(shape.tucked): blades \(strips(front).compactMap(ids.firstIndex))")
+            #expect(front.persistedPaneStack?.rows.first?.tucked == shape.tucked, "still saved")
+            #expect(front.surfaceTree.first { $0.holdsKeyboardFocus }?.id == ids[shape.recency[0]],
+                    "the caret is in the pane focused last")
+            for controller in restored.reversed() { controller.forceCloseWindow() }
+            WorkspaceHost.shared.resetForTesting()
+            await settle(0.3)
+        }
+    }
+
     // MARK: Everything else
 
     /// Every attribute a window saves comes back with a relaunch, and is

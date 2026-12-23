@@ -17,13 +17,16 @@ import AppKit
 ///   layout the user made.
 /// - **A row that cannot fit even at the minimum becomes a stack.** As many
 ///   panes as fit stay side by side (the visible RUN); the rest are cards
-///   tucked behind them on the side they live on, each showing a `peek`-wide
+///   tucked behind them at the row's edges, each showing a `peek`-wide
 ///   sliver of its leading edge. The run's slots are equal until the user
 ///   resizes them, and a tucked card is the size of the slot it would come
 ///   forward into, so with equal slots changing which panes are in the run
 ///   moves cards but never resizes one.
 /// - **The user can collapse a row by hand** (`Pin`): dragging a divider past
-///   a pane's minimum tucks that side's outermost pane behind the rest.
+///   a pane's minimum tucks that side's outermost pane behind the rest, and
+///   minimizing a pane makes it a blade where it stands — between two panes
+///   on show, too. A blade the user made stays one until the user brings
+///   that pane out.
 ///
 /// Paint order is `Leaf.elevation`: the run is highest, and tucked cards sit
 /// lower the farther they are from it, on both sides — so the run casts its
@@ -149,9 +152,12 @@ enum PaneLayout {
     struct Row<ID: Hashable>: Equatable {
         /// The items' leaf ids, in order.
         let items: [[ID]]
-        /// The items on show: all of them for a row side by side.
+        /// The stretch from the first item on show to the last (all of them
+        /// for a row side by side): the run's hull.
         let run: ClosedRange<Int>
-        /// The extent of each item on show, in order (`run.count` of them).
+        /// The items inside `run` that are blades, between items on show.
+        var tucked: Set<Int> = []
+        /// The extent of each item on show, in order (`shown.count` of them).
         var sizes: [CGFloat] = []
         /// Where the row starts along its direction, in the grid's points,
         /// and how long it is: what a drag's pointer is measured against.
@@ -166,6 +172,12 @@ enum PaneLayout {
         /// What names the row in `PaneStackState`: its panes, in any order, so
         /// swapping two of them keeps the row what it was.
         var key: Set<ID> { Set(items.joined()) }
+
+        /// The items on show, in order.
+        var shown: [Int] { run.filter { !tucked.contains($0) } }
+
+        /// Every item is on show: a row side by side.
+        var showsAll: Bool { run.count == items.count && tucked.isEmpty }
     }
 
     /// How a gesture changes which items of a row are on show.
@@ -174,35 +186,150 @@ enum PaneLayout {
         case collapse(Side)
         /// One more: the nearest item tucked on that side comes back out.
         case expand(Side)
+        /// Item `index`, on show, becomes a blade where it stands (a header
+        /// double-click, ⋯ Minimize): at the row's edge when it is at an end
+        /// of the run, in the middle of the row when it is not.
+        case minimize(Int)
     }
 
-    /// A row the user collapsed (`Restack`): `count` of its items on show,
-    /// from `start` — whether or not the row would fit side by side. Bringing
-    /// a tucked card forward restores it (`restoring`): the run grows to take
-    /// it in where there is room, and slides to it where there is not.
+    /// A row the user collapsed: which of its items are on show, whether or
+    /// not the row would fit side by side. `start..<start + count` is the
+    /// stretch from the first item on show to the last (the run's HULL); the
+    /// items before and after it are strips at the row's edges, and `tucked`
+    /// are the ones inside it the user collapsed too — blades in the middle of
+    /// the row, between panes on show, in tree order. Normalized: the hull's
+    /// ends are always on show, so `tucked` lies strictly inside it.
+    ///
+    /// Bringing a tucked card forward restores it (`restoring`) and nothing
+    /// else: a strip the user made stays a strip until the user brings THAT
+    /// pane out. (A run used to be contiguous, so bringing out the farthest of
+    /// several blades brought out every blade between it and the run.)
     struct Pin: Equatable {
         var start: Int
         var count: Int
+        /// Items inside the hull that are blades.
+        var tucked: Set<Int> = []
 
-        /// Bring item `index` on show: the run grows to take it in, and when
-        /// more than `fits` would then be on show, the items at the far end
-        /// from it give way. Nil when that shows all `n` items.
-        func restoring(_ index: Int, fits: Int, of n: Int) -> Pin? {
-            var lower = Swift.min(start, index)
-            var upper = Swift.max(start + count - 1, index)
+        init(start: Int, count: Int, tucked: Set<Int> = []) {
+            self.start = start
+            self.count = count
+            self.tucked = tucked.filter { $0 > start && $0 < start + count - 1 }
+        }
+
+        /// The pin that shows exactly `shown` (item indices) of a row; nil
+        /// when that is nothing at all.
+        init?(shown: some Sequence<Int>) {
+            let set = Set(shown)
+            guard let lower = set.min(), let upper = set.max() else { return nil }
+            self.init(start: lower, count: upper - lower + 1,
+                      tucked: Set(lower...upper).subtracting(set))
+        }
+
+        /// The hull, as a range.
+        var hull: ClosedRange<Int> { start...(start + count - 1) }
+
+        /// Whether item `index` is on show.
+        func shows(_ index: Int) -> Bool {
+            index >= start && index < start + count && !tucked.contains(index)
+        }
+
+        /// The items on show, in order.
+        var shown: [Int] { hull.filter { !tucked.contains($0) } }
+
+        /// Whether it shows every one of a row of `n` items: no collapse at all.
+        func showsAll(of n: Int) -> Bool { start <= 0 && start + count >= n && tucked.isEmpty }
+
+        /// The item on show nearest `index` — itself when it is — the earlier
+        /// one on a tie.
+        func nearestShown(to index: Int) -> Int {
+            shown.min { abs($0 - index) < abs($1 - index) } ?? start
+        }
+
+        /// Bring item `index` on show, and no other: a strip beyond the hull
+        /// takes the hull out to it, the strips between staying blades, now in
+        /// the middle of the row; a blade inside it comes out where it is.
+        /// When the row then has no room (`fits`), the item on show used
+        /// least recently (`rank`: 0 the focused one, nil never) gives way,
+        /// and the next, until it fits (`makingRoom`). Nil when that shows
+        /// all `n` items. The items that gave way are blades where they stood:
+        /// `PaneStackState` sweeps them to the row's edge (`sweeping`).
+        func restoring(
+            _ index: Int, of n: Int, fits: (Pin) -> Bool, rank: (Int) -> Int? = { _ in nil }
+        ) -> Pin? {
+            restoringGivingWay(index, of: n, fits: fits, rank: rank).pin
+        }
+
+        /// `restoring`, and the items that gave way to make room, in the
+        /// order they did.
+        func restoringGivingWay(
+            _ index: Int, of n: Int, fits: (Pin) -> Bool, rank: (Int) -> Int? = { _ in nil }
+        ) -> (pin: Pin?, gaveWay: [Int]) {
+            guard !shows(index) else { return (self, []) }
+            let made = Pin.makingRoom(on: Set(shown).union([index]), keep: [index], fits: fits, rank: rank)
+            let pin = Pin(shown: made.on)
+            return (pin.map { $0.showsAll(of: n) ? nil : $0 } ?? nil, made.gaveWay)
+        }
+
+        /// `restoring`, with room for `fits` items on show.
+        func restoring(_ index: Int, fits: Int, of n: Int, rank: (Int) -> Int? = { _ in nil }) -> Pin? {
             let most = Swift.max(1, fits)
-            if upper - lower + 1 > most {
-                if index < start { upper = lower + most - 1 } else { lower = upper - most + 1 }
+            return restoring(index, of: n, fits: { $0.shown.count <= most }, rank: rank)
+        }
+
+        /// Room for what the user asked for (`keep`: a pane brought out, a
+        /// new pane): while the items `on` show do not fit, the one of them
+        /// used least recently gives way — by `rank`, nil (never focused)
+        /// first; on a tie the one nearest what is kept. Never one of `keep`,
+        /// and never the last item on show.
+        static func makingRoom(
+            on: Set<Int>, keep: Set<Int>, fits: (Pin) -> Bool, rank: (Int) -> Int?
+        ) -> (on: Set<Int>, gaveWay: [Int]) {
+            var on = on, gaveWay: [Int] = []
+            func distance(_ i: Int) -> Int { keep.map { abs($0 - i) }.min() ?? 0 }
+            while on.count > 1, let pin = Pin(shown: on), !fits(pin) {
+                let candidates = on.subtracting(keep)
+                guard let lru = candidates.max(by: { a, b in
+                    let ra = rank(a) ?? .max, rb = rank(b) ?? .max
+                    return ra != rb ? ra < rb : (distance(a), b) > (distance(b), a)
+                }) else { break }
+                on.remove(lru)
+                gaveWay.append(lru)
             }
-            let pin = Pin(start: lower, count: upper - lower + 1)
-            return pin.count >= n ? nil : pin
+            return (on, gaveWay)
+        }
+
+        /// Where the items that gave way to make room go (`makingRoom`):
+        /// SWEPT to the row's edge, each beside the items on show — the
+        /// innermost of that edge's strips — grouped with the strips already
+        /// there: to the edge that has strips, or, when both or neither do,
+        /// the edge nearer the item. One already past the panes on show, at
+        /// an edge, stays where it is. Only room-making sweeps; a blade the user
+        /// made stays where they left it. The row's new order, as old
+        /// indices (`order[new] == old`), and what shows in it.
+        static func sweeping(_ gaveWay: [Int], on: Set<Int>, of n: Int) -> (order: [Int], on: Set<Int>) {
+            var order = Array(0..<n)
+            for item in gaveWay where !on.contains(item) {
+                guard let at = order.firstIndex(of: item),
+                      let first = order.firstIndex(where: on.contains),
+                      let last = order.lastIndex(where: on.contains)
+                else { continue }
+                // Already out at an edge, past the panes on show: it stays.
+                guard at > first, at < last else { continue }
+                order.remove(at: at)
+                let lower = order.firstIndex(where: on.contains)!
+                let upper = order.lastIndex(where: on.contains)!
+                let leadingStrips = lower > 0, trailingStrips = upper < order.count - 1
+                let leading = leadingStrips != trailingStrips ? leadingStrips : at < n - 1 - at
+                order.insert(item, at: leading ? lower : upper + 1)
+            }
+            return (order, Set(order.indices.filter { on.contains(order[$0]) }))
         }
 
         /// What is left of the pin when the items at `removed` leave a row of
         /// `n` (a pane closed, stashed, or moved away): the items still on
         /// show close up over the slots the others left, and the tucked ones
-        /// stay tucked on their sides. When nothing on show is left, the item
-        /// before the run comes on show — where the caret goes after a close
+        /// stay tucked where they are. When nothing on show is left, the item
+        /// before the hull comes on show — where the caret goes after a close
         /// — or, with nothing before it, the one after. Nil when what is left
         /// all shows, or is no row at all.
         func removing(_ removed: Set<Int>, of n: Int) -> Pin? {
@@ -225,38 +352,94 @@ enum PaneLayout {
         }
 
         /// The pin when the row's items become `origin`: each one's index in
-        /// the row before, or nil for one that joined it. Items keep the side
-        /// of the run they were on (`removing`, `adding`), and a reorder keeps
-        /// the same items on show.
+        /// the row before, or nil for one that joined it. Every item keeps
+        /// whether it was on show (`removing`, `adding`); an item that joined
+        /// it beside or between items on show is on show, and one among
+        /// strips is a strip. A reorder keeps the same items on show, and a
+        /// strip moved between items on show is a blade there.
         func carrying(_ origin: [Int?]) -> Pin? {
             guard origin.count > 1 else { return nil }
-            let run = start..<(start + count)
-            let shown = origin.indices.filter { origin[$0].map(run.contains) ?? false }
-            let pin: Pin
-            if var lower = shown.first, var upper = shown.last {
-                while lower > 0, origin[lower - 1] == nil { lower -= 1 }
-                while upper < origin.count - 1, origin[upper + 1] == nil { upper += 1 }
-                pin = Pin(start: lower, count: upper - lower + 1)
+            let shownNow = origin.indices.filter { origin[$0].map(shows) ?? false }
+            var on = Set(shownNow)
+            if let lower = shownNow.first, let upper = shownNow.last {
+                // Joined beside the items on show (or between them), it is on
+                // show; out among the strips, a strip.
+                var i = lower - 1
+                while i >= 0, origin[i] == nil { on.insert(i); i -= 1 }
+                i = upper + 1
+                while i < origin.count, origin[i] == nil { on.insert(i); i += 1 }
+                for i in lower...upper where origin[i] == nil { on.insert(i) }
             } else {
-                pin = Pin(start: origin.lastIndex { $0.map { $0 < start } ?? false } ?? 0, count: 1)
+                on = [origin.lastIndex { $0.map { $0 < start } ?? false } ?? 0]
             }
-            return pin.count >= origin.count ? nil : pin
+            guard let pin = Pin(shown: on) else { return nil }
+            return pin.showsAll(of: origin.count) ? nil : pin
         }
 
-        /// What `change` makes of a row of `n` items showing `run`; nil when
-        /// it shows the whole row again.
-        static func restacking(_ run: ClosedRange<Int>, of n: Int, _ change: Restack) -> Pin? {
-            let pin: Pin
+        /// What `change` makes of a row of `n` items showing `run` (with
+        /// `tucked` blades inside it); nil when it shows the whole row again.
+        static func restacking(
+            _ run: ClosedRange<Int>, tucked: Set<Int> = [], of n: Int, _ change: Restack
+        ) -> Pin? {
+            var on = Set(run).subtracting(tucked)
             switch change {
             case .collapse(let side):
-                guard run.count > 1 else { return Pin(start: run.lowerBound, count: run.count) }
-                pin = Pin(start: side == .leading ? run.lowerBound + 1 : run.lowerBound, count: run.count - 1)
+                guard on.count > 1, let item = side == .leading ? on.min() : on.max() else {
+                    return Pin(start: run.lowerBound, count: run.count, tucked: tucked)
+                }
+                on.remove(item)
             case .expand(let side):
-                let start = side == .leading ? Swift.max(0, run.lowerBound - 1) : run.lowerBound
-                pin = Pin(start: start, count: Swift.min(n - start, run.count + 1))
+                if side == .leading {
+                    if run.lowerBound > 0 { on.insert(run.lowerBound - 1) }
+                } else if run.upperBound < n - 1 {
+                    on.insert(run.upperBound + 1)
+                }
+            case .minimize(let item):
+                guard on.count > 1, on.contains(item) else {
+                    return Pin(start: run.lowerBound, count: run.count, tucked: tucked)
+                }
+                on.remove(item)
             }
-            return pin.count >= n ? nil : pin
+            guard let pin = Pin(shown: on) else { return nil }
+            return pin.showsAll(of: n) ? nil : pin
         }
+    }
+
+    /// How much room a stacked row has, as last laid out: what decides
+    /// whether one more of its items fits on show (`Pin.restoring`).
+    struct Room: Equatable {
+        var extent: CGFloat
+        var card: CGFloat
+        var gap: CGFloat
+        var peek: CGFloat
+        var items: Int
+
+        /// The extent a row of `items` needs with the items of `pin` on show
+        /// at `card` and the rest strips: each run of strips one group, a
+        /// gutter between every two groups or cards.
+        func needs(_ pin: Pin) -> CGFloat {
+            let on = (0..<items).map(pin.shows)
+            return PaneLayout.extent(on, card: card, gap: gap, peek: peek)
+        }
+
+        func fits(_ pin: Pin) -> Bool { needs(pin) <= extent + 0.5 }
+    }
+
+    /// The extent of a row whose items are on show (`on`) at `card`, the
+    /// rest strips `peek` wide, with no gap between two strips and a gutter
+    /// between every two of its pieces (a card, or a run of strips).
+    static func extent(_ on: [Bool], card: CGFloat, gap: CGFloat, peek: CGFloat) -> CGFloat {
+        let cards = on.filter { $0 }.count
+        return CGFloat(cards) * card + Metrics.blades(on.count - cards, peek: peek)
+            + gap * CGFloat(Swift.max(0, pieces(on) - 1))
+    }
+
+    /// How many pieces a row of these items is in: each item on show one,
+    /// each run of strips one.
+    static func pieces(_ on: [Bool]) -> Int {
+        var count = 0
+        for i in on.indices where on[i] || i == 0 || on[i - 1] { count += 1 }
+        return count
     }
 
     /// What a gutter of `row` dragged to `position` (the gutter's centre, in
@@ -281,52 +464,46 @@ enum PaneLayout {
     /// of where the gutter is, never of how it got there.
     static func dragged<ID>(
         _ row: Row<ID>, boundary: Int, at position: CGFloat, sizes: [CGFloat?]
-    ) -> (run: ClosedRange<Int>, sizes: [CGFloat]) {
+    ) -> (run: ClosedRange<Int>, tucked: Set<Int>, sizes: [CGFloat]) {
         let n = row.items.count
         func minimum(_ i: Int) -> CGFloat { row.minimums.indices.contains(i) ? row.minimums[i] : 0 }
         func start(_ i: Int) -> CGFloat? { sizes.indices.contains(i) ? sizes[i] : nil }
-        /// The extent `m` strips of a side take, and the gutter between them
-        /// and that side's cards when it has some on show.
-        func strips(_ m: Int, beside cards: Int) -> CGFloat {
-            m > 0 ? Metrics.blades(m, peek: row.peek) + (cards > 0 ? row.gap : 0) : 0
-        }
-        /// The extent the first `k` of `side` (nearest first) need on show,
-        /// the rest of it as strips.
-        func need(_ side: [Int], _ k: Int) -> CGFloat {
-            guard k > 0 else { return Metrics.blades(side.count, peek: row.peek) }
-            return side.prefix(k).reduce(0) { $0 + minimum($1) } + row.gap * CGFloat(k - 1)
-                + strips(side.count - k, beside: k)
-        }
         let before = Array((0..<boundary).reversed()), after = Array(boundary..<n)
-        /// A drag only collapses panes, and brings out at most one: a side
-        /// shows no more than it had on show when the drag began — or, all
-        /// strips then, the one pane beside the gutter, pulled out.
-        func most(_ side: [Int]) -> Int { Swift.max(1, side.filter { start($0) != nil }.count) }
-        /// How many of `side` fit on show in `space`.
-        func fits(_ side: [Int], _ space: CGFloat) -> Int {
-            var count = 0
-            while count < most(side), need(side, count + 1) <= space { count += 1 }
-            return count
+        guard !before.isEmpty, !after.isEmpty else { return (row.run, row.tucked, row.sizes) }
+        /// The items of a side that may be on show, nearest the gutter first.
+        /// A drag only collapses panes, and brings out at most one: the
+        /// side's items on show when the drag began — or, all strips then,
+        /// the one beside the gutter, pulled out. Its strips stay strips
+        /// where they are: one between the gutter and a pane on show stays a
+        /// blade between them.
+        func candidates(_ side: [Int]) -> [Int] {
+            let on = side.filter { start($0) != nil }
+            return on.isEmpty ? [side[0]] : on
         }
-        guard !before.isEmpty, !after.isEmpty else { return (row.run, row.sizes) }
-
-        // Each side's extent: up to the gutter — or, a side that is all
-        // strips, just its strips, the other side taking the rest.
-        var left = position - row.gap / 2, right = row.extent - position - row.gap / 2
-        if fits(before, left) == 0 {
-            left = need(before, 0)
-            right = row.extent - left - row.gap
-        } else if fits(after, right) == 0 {
-            right = need(after, 0)
-            left = row.extent - right - row.gap
+        /// The extent `side` needs with `shown` of it on show at their
+        /// minimums, the rest strips: from the gutter out, a gutter between
+        /// every two of its pieces (a card, or a run of strips).
+        func need(_ side: [Int], _ shown: ArraySlice<Int>) -> CGFloat {
+            let on = side.map(shown.contains)
+            return shown.reduce(0) { $0 + minimum($1) } + Metrics.blades(side.count - shown.count, peek: row.peek)
+                + row.gap * CGFloat(Swift.max(0, PaneLayout.pieces(on) - 1))
+        }
+        /// How many of `side`'s candidates fit on show in `space`.
+        func fits(_ side: [Int], _ space: CGFloat) -> Int {
+            let shown = candidates(side)
+            var count = 0
+            while count < shown.count, need(side, shown.prefix(count + 1)) <= space { count += 1 }
+            return count
         }
 
         /// One side, in `space`: what is on show, at what size.
         func fill(_ side: [Int], _ space: CGFloat) -> [Int: CGFloat] {
             let count = fits(side, space)
             guard count > 0 else { return [:] }
-            let shown = Array(side.prefix(count))
-            let cards = space - strips(side.count - count, beside: count) - row.gap * CGFloat(count - 1)
+            let shown = Array(candidates(side).prefix(count))
+            let on = side.map(shown.contains)
+            let cards = space - Metrics.blades(side.count - count, peek: row.peek)
+                - row.gap * CGFloat(Swift.max(0, PaneLayout.pieces(on) - 1))
             var result: [Int: CGFloat] = [:]
             for i in shown.dropFirst() { result[i] = Swift.max(start(i) ?? minimum(i), minimum(i)) }
             var deficit = minimum(shown[0]) - (cards - result.values.reduce(0, +))
@@ -338,9 +515,23 @@ enum PaneLayout {
             result[shown[0]] = cards - result.values.reduce(0, +)
             return result
         }
+
+        // Each side's extent: up to the gutter — or, a side that is all
+        // strips, just its strips, the other side taking the rest. Strips on
+        // both sides of the gutter then lie together, with no gutter between.
+        var left = position - row.gap / 2, right = row.extent - position - row.gap / 2
+        if fits(before, left) == 0 {
+            left = Metrics.blades(before.count, peek: row.peek)
+            right = row.extent - left - row.gap
+            if fill(after, right)[after[0]] == nil { right += row.gap }
+        } else if fits(after, right) == 0 {
+            right = Metrics.blades(after.count, peek: row.peek)
+            left = row.extent - right - row.gap
+            if fill(before, left)[before[0]] == nil { left += row.gap }
+        }
         let sized = fill(before, left).merging(fill(after, right)) { a, _ in a }
-        guard let lo = sized.keys.min(), let hi = sized.keys.max() else { return (row.run, row.sizes) }
-        return (lo...hi, (lo...hi).map { sized[$0] ?? minimum($0) })
+        guard let pin = Pin(shown: sized.keys) else { return (row.run, row.tucked, row.sizes) }
+        return (pin.hull, pin.tucked, pin.shown.map { sized[$0] ?? minimum($0) })
     }
 
     /// A divider between two side-by-side panes (or groups of panes).
@@ -382,6 +573,9 @@ enum PaneLayout {
             case between(slot: Int)
             /// At the run's edge on that side.
             case expand(Side)
+            /// Beside a run of blades in the middle of the row: the gutter
+            /// before item `boundary`.
+            case beside(boundary: Int)
         }
 
         let row: Row<ID>
@@ -406,17 +600,32 @@ enum PaneLayout {
         let direction: Direction
         /// The items' leaf ids, in order.
         let items: [[ID]]
-        /// The visible run: the indices of the items on show.
+        /// The visible run's hull: from the first item on show to the last.
         let run: ClosedRange<Int>
         /// How many items could be on show at once in this space: all of them
         /// for a row the user collapsed that would fit side by side.
         var fits: Int = 0
+        /// The items inside `run` that are blades, between items on show.
+        var tucked: Set<Int> = []
+        /// The room the row was laid out in: what decides whether one more of
+        /// its items fits on show.
+        var room: Room?
+
+        /// Whether item `index` is on show.
+        func shows(_ index: Int) -> Bool { run.contains(index) && !tucked.contains(index) }
+
+        /// The row's collapse as laid out.
+        var pin: Pin { Pin(start: run.lowerBound, count: run.count, tucked: tucked) }
     }
 
     struct Result<V: NSView & Codable & Identifiable> where V.ID: Hashable {
         var leaves: [V.ID: Leaf] = [:]
         var dividers: [Divider<SplitTree<V>.Node, V.ID>] = []
         var stacks: [Stack<V.ID>] = []
+        /// The room every row was laid out in — side by side or stacked — by
+        /// its panes: what decides whether a pane joining it fits, or others
+        /// must give way (`PaneStackState.rowsDidChange`).
+        var rooms: [Set<V.ID>: Room] = [:]
         var stackHandles: [StackHandle<V.ID>] = []
         /// The tree as laid out: every side-by-side row's ratios are the ones
         /// on screen, after minimums. A divider drag starts from this (see
@@ -620,12 +829,10 @@ private extension PaneLayout {
             if split.direction.layoutDirection == d {
                 let row = items(node, along: d)
                 if let pin = pinned(row.map(\.node)) {
-                    // Collapsed by the user: its run of cards, and slivers.
+                    // Collapsed by the user: its cards on show, and blades.
                     let card = row.map { compact($0.node, along: d) }.max() ?? 0
-                    let leading = pin.start, trailing = row.count - pin.start - pin.count
-                    return card * CGFloat(pin.count) + metrics.gap * CGFloat(pin.count - 1)
-                        + Metrics.blades(leading, peek: metrics.peek) + (leading > 0 ? metrics.gap : 0)
-                        + Metrics.blades(trailing, peek: metrics.peek) + (trailing > 0 ? metrics.gap : 0)
+                    return PaneLayout.extent(
+                        row.indices.map(pin.shows), card: card, gap: metrics.gap, peek: metrics.peek)
                 }
                 return row.reduce(0) { $0 + comfortable($1.node, along: d) }
                     + metrics.gap * CGFloat(row.count - 1)
@@ -652,8 +859,10 @@ private extension PaneLayout {
 
         /// The pin of a row the user collapsed, if it still collapses it.
         func pinned(_ row: [Node]) -> Pin? {
-            guard row.count > 1, let pin = pin(Set(ids(row).joined())), pin.count < row.count else { return nil }
-            return Pin(start: Swift.min(Swift.max(pin.start, 0), row.count - pin.count), count: Swift.max(1, pin.count))
+            guard row.count > 1, let pin = pin(Set(ids(row).joined())), !pin.showsAll(of: row.count) else { return nil }
+            let count = Swift.min(Swift.max(1, pin.count), row.count)
+            let start = Swift.min(Swift.max(pin.start, 0), row.count - count)
+            return Pin(start: start, count: count, tucked: Set(pin.tucked.map { $0 - pin.start + start }))
         }
 
         // MARK: Layout
@@ -678,6 +887,8 @@ private extension PaneLayout {
                 let gaps = metrics.gap * CGFloat(row.count - 1)
                 let comfortableTotal = row.reduce(0) { $0 + comfortable($1.node, along: d) } + gaps
                 let compactTotal = row.reduce(0) { $0 + compact($1.node, along: d) } + gaps
+                result.rooms[Set(row.flatMap { $0.node.leaves().map(\.id) })] = room(
+                    row.map(\.node), extent: extent, along: d)
 
                 if pinned(row.map(\.node)) == nil, comfortableTotal <= extent || compactTotal <= extent {
                     // Side by side. Prefer every pane at full size; only when
@@ -765,14 +976,32 @@ private extension PaneLayout {
             return .split(.init(direction: split.direction, ratio: split.ratio, left: left, right: right))
         }
 
-        /// A row that doesn't fit: as many items side by side as fit, the rest
-        /// tucked at either end as blades (`Metrics.bladeGap`: none between
-        /// two strips). The cards on show are separated by the same gutter as
-        /// panes side by side (`Metrics.gap`), and so is the run from each
-        /// group of strips beside it — that is where the grip that brings a
-        /// strip back out lives. A run with strips on both sides has one more
-        /// such gutter than a run at an end, so its cards are that much
-        /// narrower there.
+        /// The room a row of `row` has in `extent`, as a stack would lay it
+        /// out: cards no smaller than its largest item's minimum, strips as
+        /// wide as `layoutStack` makes them.
+        func room(_ row: [Node], extent: CGFloat, along d: Direction) -> Room {
+            let n = row.count
+            let card = row.map { compact($0, along: d) }.max() ?? minimum(along: d)
+            let peek = Swift.max(
+                Metrics.minimumPeek,
+                Swift.min(metrics.peek, ((extent - card - CGFloat(Swift.min(n - 1, 2)) * metrics.gap)
+                    / CGFloat(Swift.max(1, n - 1))).rounded(.down)))
+            return Room(extent: extent, card: card, gap: metrics.gap, peek: peek, items: n)
+        }
+
+        /// A row that doesn't fit, or that the user collapsed: as many items
+        /// side by side as fit, the rest blades (`Metrics.bladeGap`: none
+        /// between two strips) — at the row's edges, and, in a row the user
+        /// collapsed, between the cards on show where the user left them.
+        /// Every piece of the row (a card, or a run of blades) is separated
+        /// from the next by the same gutter as panes side by side
+        /// (`Metrics.gap`); that is where the grips live.
+        ///
+        /// What shows: the items the user has on show (the pin's, or every
+        /// item of a row that stacked for want of room), and when not all of
+        /// them fit, the longest stretch of them around the focus that does
+        /// (`stickyRun`). The ones left out for want of room are strips at
+        /// the row's edges — only the user puts a blade in its middle.
         mutating func layoutStack(
             _ row: [Node], in rect: CGRect, along d: Direction, tucked: Bool, clip: CGRect?,
             fitsSideBySide: Bool
@@ -783,14 +1012,14 @@ private extension PaneLayout {
             let extent = d == .horizontal ? rect.width : rect.height
             // No card smaller than the largest item's minimum.
             let card = row.map { compact($0, along: d) }.max() ?? minimum(along: d)
-            /// Gutters between the run and its strips, for `strips` of them:
-            /// at most one on each side. Before the run is placed, the most
-            /// it could need.
+            /// Gutters between the run and its edge strips, for `strips` of
+            /// them: at most one on each side. Before the run is placed, the
+            /// most it could need.
             func stripGutters(_ strips: Int) -> CGFloat { CGFloat(Swift.min(strips, 2)) * gap }
             let peek = Swift.max(
                 Metrics.minimumPeek,
                 Swift.min(metrics.peek, ((extent - card - stripGutters(n - 1)) / CGFloat(n - 1)).rounded(.down)))
-            /// The extent `onShow` cards need with the rest as strips.
+            /// The extent `onShow` cards in one run need with the rest as strips.
             func needed(_ onShow: Int) -> CGFloat {
                 Metrics.blades(n - onShow, peek: peek) + stripGutters(n - onShow)
                     + CGFloat(onShow) * card + CGFloat(onShow - 1) * gap
@@ -800,32 +1029,46 @@ private extension PaneLayout {
             while fits + 1 < n, needed(fits + 1) <= extent {
                 fits += 1
             }
-            let count = Swift.min(fits, pin?.count ?? n - 1)
-            if fitsSideBySide { fits = n }
+            // The items the user has on show: the pin's, or all of them.
+            let candidates = pin?.shown ?? Array(0..<n)
             let ranks = row.map { node in node.leaves().compactMap(rank).min() }
             let before = shown(ids(row))
-            let run: ClosedRange<Int>
-            if let pin {
-                // The user's run, or — in a window too small for all of it —
-                // the part of it around the pane last focused there.
-                let window = pin.start...(pin.start + pin.count - 1)
-                let part = PaneLayout.stickyRun(
-                    before.flatMap { $0.clamped(to: window) == $0 ? ($0.lowerBound - pin.start)...($0.upperBound - pin.start) : nil },
-                    ranks: Array(ranks[window]), count: count)
-                run = (part.lowerBound + pin.start)...(part.upperBound + pin.start)
-            } else {
-                run = PaneLayout.stickyRun(before, ranks: ranks, count: count)
+            // The run as last laid out, among the candidates: it sticks.
+            let previous: ClosedRange<Int>? = before.flatMap { hull in
+                guard let lo = candidates.firstIndex(of: hull.lowerBound),
+                      let hi = candidates.lastIndex(of: hull.upperBound), lo <= hi
+                else { return nil }
+                return lo...hi
             }
+            /// The items on show when `k` of the candidates are.
+            func window(_ k: Int) -> [Int] {
+                let part = PaneLayout.stickyRun(previous, ranks: candidates.map { ranks[$0] }, count: k)
+                return part.map { candidates[$0] }
+            }
+            var count: Int
+            if pin != nil {
+                // The user's row, or — in a window too small for all of it —
+                // the part of it around the pane last focused there.
+                count = candidates.count
+                while count > 1,
+                      PaneLayout.extent((0..<n).map(Set(window(count)).contains), card: card, gap: gap, peek: peek)
+                        > extent + 0.5 {
+                    count -= 1
+                }
+            } else {
+                count = Swift.min(fits, n - 1)
+            }
+            if fitsSideBySide { fits = n }
+            let onShow = window(count)
+            let on = (0..<n).map(Set(onShow).contains)
+            let run = onShow.first!...onShow.last!
+            let blades = Set(run).subtracting(onShow)
 
-            // Strips each side of the run, and the gutter between each group and
-            // the run.
-            let leading = run.lowerBound, trailing = n - 1 - run.upperBound
-            let stripSpace = Metrics.blades(leading, peek: peek) + (leading > 0 ? gap : 0)
-                + Metrics.blades(trailing, peek: peek) + (trailing > 0 ? gap : 0)
             // The run's slots: equal, or as the user sized them (`shares`), never
             // under a card's minimum. In whole points, so a card that moves to a
             // slot of the same size is not resized by rounding.
-            let runSpace = (extent - stripSpace - CGFloat(count - 1) * gap).rounded(.down)
+            let runSpace = (extent - Metrics.blades(n - count, peek: peek)
+                - CGFloat(PaneLayout.pieces(on) - 1) * gap).rounded(.down)
             let wanted = shares(Set(ids(row).joined())).flatMap { $0.count == count ? $0 : nil }
                 ?? Array(repeating: 1 / CGFloat(count), count: count)
             var slots = PaneLayout.waterFill(
@@ -835,33 +1078,38 @@ private extension PaneLayout {
             ).map { Swift.max(1, $0.rounded(.down)) }
             slots[count - 1] = Swift.max(1, runSpace - slots.dropLast().reduce(0, +))
 
-            let end = d == .horizontal ? rect.maxX : rect.maxY
+            // Where each item starts, piece by piece: a gutter between every
+            // two pieces, none between two blades.
             let blade = peek + Metrics.bladeGap
-            let runStart = leading > 0 ? Metrics.blades(leading, peek: peek) + gap : 0
-            /// Where slot `k` of the run starts.
-            func slotStart(_ k: Int) -> CGFloat {
-                runStart + slots.prefix(k).reduce(0, +) + CGFloat(k) * gap
+            var offsets = [CGFloat](repeating: 0, count: n)
+            var slotOf = [Int](repeating: 0, count: n)
+            do {
+                var x: CGFloat = 0, slot = 0
+                for i in 0..<n {
+                    if i > 0, on[i] || on[i - 1] { x += gap }
+                    offsets[i] = x
+                    if on[i] {
+                        slotOf[i] = slot
+                        x += slots[slot]
+                        slot += 1
+                    } else {
+                        // A blade is the size of the slot it leans toward:
+                        // the card after it, or (past the run) the last.
+                        slotOf[i] = i > run.upperBound ? count - 1 : onShow.firstIndex { $0 > i }!
+                        x += blade
+                    }
+                }
             }
-            let runEnd = slotStart(count - 1) + slots[count - 1]
+            let end = d == .horizontal ? rect.maxX : rect.maxY
             for (i, item) in row.enumerated() {
-                // A tucked card is the size of the slot it would come forward
-                // into: the run's first, or its last.
-                let size: CGFloat = if i < run.lowerBound {
-                    slots[0]
-                } else if i <= run.upperBound {
-                    slots[i - run.lowerBound]
-                } else {
-                    slots[count - 1]
-                }
-                let offset: CGFloat = if i < run.lowerBound {
-                    CGFloat(i) * blade
-                } else if i <= run.upperBound {
-                    slotStart(i - run.lowerBound)
-                } else {
-                    runEnd + gap + CGFloat(i - run.upperBound - 1) * blade
-                }
+                let size = slots[slotOf[i]]
+                let offset = offsets[i]
                 let frame = rect.span(along: d, from: offset, length: size)
-                let isTucked = !run.contains(i)
+                let isTucked = !on[i]
+                // A blade past the run leans back toward it; every other
+                // blade — at the leading edge, or between cards — leans
+                // toward the card after it.
+                let leads = i < run.upperBound
                 // Past the run, cards run off the stack's far end; draw only
                 // the part inside it.
                 var childClip = clip
@@ -872,19 +1120,20 @@ private extension PaneLayout {
                         : CGRect(x: -u, y: -u, width: 2 * u, height: end + u)
                     childClip = childClip.map { $0.intersection(inside) } ?? inside
                 }
-                // The run on top; tucked cards lower the farther out they are.
-                elevation.append(i < run.lowerBound ? i : i <= run.upperBound ? 2 * n + i : 2 * n - 1 - i)
+                // The run on top; blades lower the farther they are from the
+                // card they lean toward.
+                elevation.append(on[i] ? 2 * n + i : leads ? i : 2 * n - 1 - i)
                 laidOut.append(layout(item, in: frame, tucked: tucked || isTucked, clip: childClip))
                 elevation.removeLast()
                 guard isTucked else { continue }
                 // The sliver that shows, across every pane in the card. It
                 // replaces a tab from a stack nested inside the card: that one
                 // is under this card's neighbours now.
-                // A strip that has another between it and the run reaches
-                // under that one by `bladeTuck`, toward the run.
-                let tuck = i < run.lowerBound - 1 || i > run.upperBound + 1 ? Metrics.bladeTuck : 0
+                // A blade with another between it and the card it leans
+                // toward reaches under that one by `bladeTuck`.
+                let tuck = (leads ? i + 1 < n && !on[i + 1] : i > 0 && !on[i - 1]) ? Metrics.bladeTuck : 0
                 let shown = Swift.min(peek, size)
-                let tabSpan = i < run.lowerBound
+                let tabSpan = leads
                     ? rect.span(along: d, from: offset, length: shown + tuck)
                     : rect.span(along: d, from: offset - tuck, length: shown + tuck)
                 for leaf in item.leaves() {
@@ -898,27 +1147,28 @@ private extension PaneLayout {
                     let shows = !tab.isNull && !tab.isEmpty
                     placed.tab = shows ? tab.integral() : nil
                     placed.tabAxis = shows ? d : nil
-                    // On either side of the run a tucked card is drawn as
-                    // its sliver alone: nothing of it lies under a card on
-                    // show, so a glass card never shows one through itself.
+                    // A blade is drawn as its sliver alone: nothing of it
+                    // lies under a card on show, so a glass card never shows
+                    // one through itself.
                     placed.isSliver = shows
-                    placed.stripLeads = shows ? i < run.lowerBound : nil
+                    placed.stripLeads = shows ? leads : nil
                     result.leaves[leaf.id] = placed
                 }
             }
             let items = ids(row)
-            result.stacks.append(.init(frame: rect, direction: d, items: items, run: run, fits: fits))
+            result.stacks.append(.init(
+                frame: rect, direction: d, items: items, run: run, fits: fits, tucked: blades,
+                room: Room(extent: extent, card: card, gap: gap, peek: peek, items: n)))
 
-            // Grips, on a stack that shows: in the gutters between the cards
-            // on show, and in the gutter where the run meets its strips —
-            // whether the user collapsed the row or it stacked for want of
-            // room, and with room to widen it or not: without, pulling it
-            // slides the run along (`BaseTerminalController.splitDidDragStack`).
-            // It used to be no grip at all there, a gutter that could not be
-            // taken.
+            // Grips, on a stack that shows, in every gutter: between two cards
+            // on show, where the run meets its edge strips — whether the user
+            // collapsed the row or it stacked for want of room, and with room
+            // to widen it or not: without, pulling it slides the run along
+            // (`BaseTerminalController.splitDidDragStack`) — and either side
+            // of a run of blades in the middle of the row.
             guard !tucked else { return laidOut }
             let shown = Row(
-                items: items, run: run, sizes: slots,
+                items: items, run: run, tucked: blades, sizes: slots,
                 start: d == .horizontal ? rect.minX : rect.minY, extent: extent,
                 minimums: Array(repeating: card, count: n), gap: gap, peek: peek)
             /// The gutter from `from` to `from + gap`, across the stack.
@@ -926,23 +1176,19 @@ private extension PaneLayout {
                 rect.span(along: d, from: from.rounded(), length: (from + gap).rounded() - from.rounded())
                     .integral()
             }
-            for k in 0..<(count - 1) {
+            for i in 1..<n where on[i] || on[i - 1] {
+                let kind: StackHandle<V.ID>.Kind = if on[i] && on[i - 1] {
+                    .between(slot: slotOf[i - 1])
+                } else if i == run.lowerBound {
+                    .expand(.leading)
+                } else if i - 1 == run.upperBound {
+                    .expand(.trailing)
+                } else {
+                    .beside(boundary: i)
+                }
                 result.stackHandles.append(.init(
-                    row: shown, direction: d, frame: rect,
-                    position: slotStart(k + 1) - gap / 2, kind: .between(slot: k),
-                    gutter: gutter(at: slotStart(k + 1) - gap)))
-            }
-            do {
-                if run.lowerBound > 0 {
-                    result.stackHandles.append(.init(
-                        row: shown, direction: d, frame: rect, position: runStart - gap / 2,
-                        kind: .expand(.leading), gutter: gutter(at: runStart - gap)))
-                }
-                if run.upperBound < n - 1 {
-                    result.stackHandles.append(.init(
-                        row: shown, direction: d, frame: rect, position: runEnd + gap / 2,
-                        kind: .expand(.trailing), gutter: gutter(at: runEnd)))
-                }
+                    row: shown, direction: d, frame: rect, position: offsets[i] - gap / 2, kind: kind,
+                    gutter: gutter(at: offsets[i] - gap)))
             }
             return laidOut
         }

@@ -267,7 +267,7 @@ ghoztty +close --target=doc
     re-decode keeping their zoom).
   - **Cmd+L** puts the caret in the address field with the whole address
     selected — the keyboard version of clicking into it, and every browser's
-    chord for it. (It used to be Cmd+D, which is split right: a window holding
+    chord for it. (It used to be Cmd+D, which splits the pane: a window holding
     nothing but a viewer then had no keyboard way to split.)
   - **Cmd+F** opens the find bar and puts the caret in it (see Find in page).
     **Cmd+G** / **Cmd+Shift+G** step to the next / previous match, re-opening

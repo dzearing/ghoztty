@@ -1796,7 +1796,68 @@ extension SplitTree {
     }
 }
 
+extension SplitTree {
+    /// The row of `items` (each item's VISIBLE leaf ids, in order, as
+    /// `PaneLayout.rows` gives them) with its items put in `order`
+    /// (`order[new]` is the item's old index), each keeping its share of the
+    /// row: how panes that gave way to make room are swept to the row's edge
+    /// (`PaneLayout.Pin.sweeping`). Unchanged when there is no such row, or
+    /// one of its items is all stashed panes.
+    func reorderingRow(_ items: [[ViewType.ID]], order: [Int], visible: (ViewType.ID) -> Bool) -> SplitTree {
+        guard order.count == items.count, Set(order) == Set(items.indices),
+              let root, let row = root.reorderingRow(items, order: order, visible: visible)
+        else { return self }
+        return SplitTree(root: row, zoomed: zoomed, stashed: stashed, tabs: tabs)
+    }
+}
+
 extension SplitTree.Node {
+    /// This node with the row of `items` in `order`, wherever it is in it;
+    /// nil when it holds no such row.
+    fileprivate func reorderingRow(
+        _ items: [[ViewType.ID]], order: [Int], visible: (ViewType.ID) -> Bool
+    ) -> Self? {
+        guard case .split(let split) = self else { return nil }
+        let d = split.direction.layoutDirection
+        let nodes = rowNodes(along: d)
+        if nodes.map({ $0.leaves().map(\.id).filter(visible) }) == items {
+            let fractions = rowFractions(along: d)
+            func chain(_ slice: ArraySlice<Int>) -> Self {
+                guard slice.count > 1, let first = slice.first else { return nodes[slice.first!] }
+                let total = slice.reduce(0) { $0 + fractions[$1] }
+                return .split(.init(
+                    direction: split.direction,
+                    ratio: total > 0 ? fractions[first] / total : 0.5,
+                    left: nodes[first], right: chain(slice.dropFirst())))
+            }
+            return chain(order[...])
+        }
+        if let left = split.left.reorderingRow(items, order: order, visible: visible) {
+            return .split(.init(direction: split.direction, ratio: split.ratio, left: left, right: split.right))
+        }
+        if let right = split.right.reorderingRow(items, order: order, visible: visible) {
+            return .split(.init(direction: split.direction, ratio: split.ratio, left: split.left, right: right))
+        }
+        return nil
+    }
+
+    /// The items of the row this node heads along `direction`, as nodes.
+    fileprivate func rowNodes(along direction: PaneLayout.Direction) -> [Self] {
+        if case .split(let split) = self, split.direction.layoutDirection == direction {
+            return split.left.rowNodes(along: direction) + split.right.rowNodes(along: direction)
+        }
+        return [self]
+    }
+
+    /// Each item's share of the row this node heads along `direction`.
+    fileprivate func rowFractions(along direction: PaneLayout.Direction) -> [Double] {
+        if case .split(let split) = self, split.direction.layoutDirection == direction {
+            return split.left.rowFractions(along: direction).map { $0 * split.ratio }
+                + split.right.rowFractions(along: direction).map { $0 * (1 - split.ratio) }
+        }
+        return [1]
+    }
+
     /// Each item of the row this node heads along `direction`: its leaf ids.
     fileprivate func rowItems(along direction: PaneLayout.Direction) -> [[ViewType.ID]] {
         if case .split(let split) = self, split.direction.layoutDirection == direction {

@@ -23,10 +23,12 @@ the keyboard resize / lone-divider drag pass it to `SplitTree` as `minimum:`
 pass, so a config reload restacks on the next one. Tests:
 `aConfiguredMinimumDecidesWhenARowStacks`, `ConfigTests.paneMinimumSize…`. A row of panes that
 cannot fit side by side at that minimum becomes a **stack**: as many panes as
-fit stay on show (the **run**), and the rest are **minimized** into strips at
-the edge they live on — the pane's own card at the strip's size (same glass,
-rim and unfocused tint as any card on show), its content faded out and its
-name down it. Nothing is ever squeezed below the minimum. Layout is one pure
+fit stay on show (the **run**), and the rest are **minimized** into strips
+(**blades**) — the pane's own card at the strip's size (same glass, rim and
+unfocused tint as any card on show), its content faded out and its name down
+it. Panes minimized for want of room are strips at the row's edges; panes the
+user minimized are strips where they stand, at an edge or between panes on
+show (below). Nothing is ever squeezed below the minimum. Layout is one pure
 function, `PaneLayout.compute`, used by the live grid AND the stashed-pane
 slots, so a restored pane never reflows.
 
@@ -41,6 +43,62 @@ stashed or moved away, the window resizing or losing key, and a relaunch.
 Tests: `BladeStaysMinimizedTests` (one HTML viewer minimized, each of those
 done to it).
 
+## Blades in the middle of a row
+
+**Bringing a blade out brings out that pane and no other.** The user's
+report: three panes minimized at the left edge, the farthest clicked, and all
+three came out — a row's run was contiguous, so the run grew out to the
+clicked pane and took every strip between with it. Now `A |B|C| D` (A, B, C
+blades, D on show) with A clicked is `A |B|C| D`: A on show, B and C still
+blades, now between A and D, in tree order.
+
+- **The model** (`PaneLayout.Pin`): a collapsed row's items on show, as the
+  stretch from the first to the last (`start`/`count`, the run's **hull**;
+  `Stack.run` and `Row.run` are the hull too) and the blades inside it
+  (`tucked`). Normalized: the hull's ends are on show. `Pin.shows(i)`,
+  `Pin.shown`, `Pin.nearestShown(to:)`; `Row.tucked`/`Row.shown` and
+  `Stack.tucked`/`Stack.shows(_:)` carry it to the grips and drags.
+- **Who collapsed it decides where it sits.** A pane the user collapsed — a
+  header double-click or ⋯ Minimize to Blade (any pane on show with another
+  on show beside it: from the middle of the run it becomes a blade between its
+  neighbours, `Restack.minimize`), a gutter drag that tucked it away, a pane
+  on show that made room for one brought out — is in the pin, and stays a
+  blade where it is until the user brings THAT pane out: a click on its strip,
+  focusing it explicitly (`goto_split`, the sidebar, `ghoztty://focus`), or a
+  drag. A pane minimized **for want of room** (a row with no pin, or a pinned
+  row in a window too small for all of its panes on show) is **edge-only**: the
+  layout shows the longest stretch of the panes on show around the focus
+  (`stickyRun` over the pin's panes on show), the others are strips at the
+  row's edges, and they come back as the window grows. Only the user puts a
+  blade in the middle of a row.
+- **No room for the pane brought out**: see Making room, below — the pane on
+  show used least recently gives way, swept to the row's edge. No other blade
+  comes out.
+- **Look**: a run of blades between two cards sits in the gutter run between
+  them — gutter, blades (no gap between two), gutter — with the same card,
+  title, ✕ and shadow rules as an edge blade. A mid-row group leans like a
+  leading group (`Leaf.stripLeads` true): each blade reaches under the next one
+  toward the card after it (`bladeTuck`), and casts its shadow back onto the
+  one before. So blades that were at the leading edge look the same once a
+  pane comes out beside them; blades from the trailing edge turn to lean the
+  other way.
+- **Gutters beside it**: one grip either side of the run of blades
+  (`StackHandle.Kind.beside(boundary:)`). See the drag rule below: the panes
+  across the blades resize, the blades ride along, and a gutter never pulls a
+  mid-row blade out.
+
+Tests: `BladesStayPutTests` (rows and columns, blades at either edge: the
+farthest brought out alone; the middle blades through resizes, focus changes
+and the window losing key, both window modes; a middle pane minimized by its
+header), `SessionLayoutRelaunchTests.aRestoredRowKeepsItsMidRowBlades` (both
+modes); `PaneLayoutTests` `bringingOutTheFarthestBladeBringsOutOnlyIt`,
+`withoutRoomThePaneOnShowNearestItMinimizesWhereItStands` (no focus history: nearest gives way),
+`bladesTheUserLeftBetweenPanesOnShowSitBetweenThem`,
+`aWindowTooSmallForPanesEitherSideOfBladesShowsTheFocusedOnes`,
+`aGutterBeforeMidRowBladesResizesThePanesAcrossThem`,
+`aGutterAfterMidRowBladesResizesThePanesAcrossThem`. Mock:
+`temp/mocks/blades-stay-put/index.html`.
+
 **A click belongs to the pane it lands on.** A minimized viewer stays mounted
 at full size under the pane on show, and every viewer's mouse monitor
 (`ViewerView.handleMouseDown`) used to claim a click by its bounds alone: a
@@ -49,7 +107,8 @@ which brought it out. It now claims only a click that hit-tests to itself.
 Test: `aLeadingBladeStaysMinimized` (two HTML viewers, the left one a blade,
 real clicks in the right one).
 
-**Saved with the window**: the rows the user collapsed (pin and slot shares)
+**Saved with the window**: the rows the user collapsed (pin — its run and,
+as `tucked`, its blades between panes on show — and slot shares)
 and the focus history ride the window's saved state
 (`PaneStackState.Persisted`) — the session layout manifest's `paneStack`, and
 AppKit restoration's `paneStack` — naming panes by their position among the
@@ -59,7 +118,9 @@ too; the focus history rides along with every save. A restored window puts
 the caret in the pane focused last, never in a blade
 (`restoredFocusTarget`, through `paneOnShow`) — it used to focus the first
 leaf, which brought a blade there out. Additive: an older app ignores it, and
-state from one lays every row out side by side. A row stacked only for want
+state from one lays every row out side by side; an older app reading a row
+with `tucked` shows the run with those panes on show (test:
+`midRowBladesRoundTripAdditively`). A row stacked only for want
 of room is not a pin: restored with its focus history, it shows the same
 panes where the window still has the same room, and unfolds when it has more
 (the window growing is the user making room).
@@ -148,8 +209,12 @@ pane sidebar, `ghoztty://focus/…` all just focus the pane, and the row follows
 - It is a carousel, not a z-flip: the clicked card slides into the slot it
   takes and the cards it displaces slide to the slots it left, every card
   staying in tree order left to right. A strip click restores just that pane,
-  sharing the space evenly; a pane on the far edge minimizes only when there
-  is no room for one more.
+  sharing the space evenly, and no other: the strips between it and the panes
+  on show stay blades, in the middle of the row now (above). When there is no
+  room for one more, the pane on show used least recently gives way, swept to
+  the row's edge (Making room, below).
+  (A row stacked only for want of room has no blades of the user's: there the
+  run slides along to show the pane, as a carousel.)
 - **Focus never changes another pane's collapse.** Putting the caret in a
   pane may bring THAT pane out of its strip, and nothing else: no other pane
   of any row is minimized or brought out by it. A row slides only for the
@@ -197,7 +262,8 @@ A pane split off the pane with the caret that does not take it — every agent
 `+split` (focus is opt-in), a banner link's Cmd-click side pane — was asked for,
 so it must be seen. It is the **featured** pane (`PaneStackState.featured`),
 ranked ahead even of the focused pane (`PaneStackState.ranks`, -1) wherever its
-row has no room for every pane. Other panes minimize to make room; when even
+row has no room for every pane. Other panes give way to make room — the least
+recently used first, swept to the row's edge (Making room) —; when even
 that is not enough the CALLER becomes the strip — and **keeps the caret**.
 (Previously, in a window with room for two cards but not three, ~640–950pt, the
 new pane was born a strip nobody saw.) The feature ends with the next focus
@@ -210,18 +276,82 @@ never changes another pane's collapse, above). Set by `newViewerSplit`, and by
 
 **Only the user brings a minimized pane back out.** A side pane split off a
 pane the user minimized in a collapsed row (an agent running in a strip opens
-one beside itself) goes in beside the pane on show nearest it instead
-(`BaseTerminalController.backgroundSplitAnchor`, i.e. `paneOnShow`). A run is
-contiguous, so a featured pane landing beyond a strip used to pull that strip,
-and every strip between, back out with it. A split that takes focus keeps its
-anchor: that is the user asking for it. Test:
-`aSidePaneFromAMinimizedPaneLeavesTheStripsMinimized`.
+one beside itself) goes in beside its caller, in tree order, and comes on show
+there alone: the strips between it and the run stay blades, in the middle of
+the row. (A run was contiguous, so it used to pull every strip between back
+out; a workaround, `backgroundSplitAnchor`, moved the side pane beside the run
+instead.) Test: `aSidePaneFromAMinimizedPaneLeavesTheStripsMinimized`.
+
+## Making room
+
+When what the user asked for has no room in a row — a blade brought out
+(above), a new pane in a row that was full (a split, an agent's side pane, a
+pane dropped or restored into it) — panes on show **give way**, and only as
+many as it takes, measured exactly, blades and gutters included
+(`PaneLayout.Room`; every row's is noted by the layout,
+`PaneLayout.Result.rooms`, so a row side by side knows it too).
+
+- **Which**: the pane on show used **least recently** (`PaneStackState.recency`;
+  never focused counts as least), never the one asked for, never the focused
+  one, never the last one on show; on a tie, the one nearest what was asked for
+  (`Pin.makingRoom`). Not the one nearest an edge: a, b, c open and a clicked
+  (b least recent), a new pane opening left of a pushes out b, not c.
+- **Where it goes**: it is **swept to the row's edge**, beside the panes on
+  show, grouped with the strips already there — to the edge that has strips,
+  or, when both or neither do, the edge nearer it (`Pin.sweeping`). That is a
+  tree change (`PaneStackState.sweep` → `BaseTerminalController.sweepRow` →
+  `SplitTree.reorderingRow`, each item keeping its share; not an undo step of
+  its own), so from then on it is an edge strip like any other, and it stays a
+  strip until the user brings it out. One that gave way at an edge already
+  stays there — it never crosses the row.
+- **Only room-making sweeps.** A blade the user made stays where they left it,
+  mid-row included. A row that did not fit before the pane joined (a window
+  too small for it) is left to the layout (`stickyRun`), as a resize is.
+
+Tests: `MakingRoomTests` (which gives way, where it is swept, the state asking
+the window to sweep, a pane joining a full row, the tree reorder),
+`MakingRoomWindowTests.aNewPaneOpensBeforeTheFocusedOneAndTheLeastRecentlyUsedGivesWay`.
+Mock: `temp/mocks/blades-stay-put/index.html` scenes 4–6 (untracked).
+
+## New panes open before the focused one
+
+A new pane the user asks for opens **left of the focused pane, or above it**,
+pushing the row over: ⌘D is `new_split:left` and ⌘⇧D `new_split:up` on macOS
+(`Config.zig` defaults); the pane header's ⋯ menu offers Split Left / Split
+Up; the sidebar's + repeats the last split made by hand, left until there is
+one (`PaneSplitMemory`). A direction typed in a keybind still does what it
+says. A pane opened on its own as context — an agent's `+split --view`, a
+banner link's side pane — is a **side pane**: `+split` still defaults to
+`right`, beside its caller (A side pane opened without focus, above).
+
+## A new pane arrives in two beats
+
+So it is plain where a new pane lands, it arrives in two steps, never at once
+(`PaneStackState.arrivals`, `PaneStageView.arrivalOpacity`):
+
+1. **The room is made.** Every other card glides to its new place — only the
+   panes that make room move, a swept one sliding to its edge — while the new
+   card is not drawn (alpha 0), already at its own place.
+2. **It fades in where it is**, once every other card is within
+   `arrivalLanded` (4pt) of its place: 0.32s (`arrivalFade`), eased out, never
+   sliding, nothing moving under or over it. No glow.
+
+A split used to snap: every card jumped to its place and the new one appeared
+at once. A pane new to the window (in its visible tree, not the window's
+first) asks for the glide (`noteArrivals` → `noteGlide`); a sweep that comes
+mid-arrival is one more stage rebuild, so the arrival state lives in
+`PaneStackState`, not in a stage. Without a glide (the stage places cards
+directly) the pane is simply there. Tests: `MakingRoomWindowTests`
+(`…TheLeastRecentlyUsedGivesWay` samples the arrival: unseen as it lands,
+never moving while it fades, nothing else moving then;
+`aNewPaneWithRoomFadesInAndCollapsesNothing`).
 
 ## Elevation and paint order
 
 The run is highest, and strips sit lower the farther they are from it, on both
 sides — the run casts its shadow on the strip beside it, each strip on the
-next one out. On either side of the run a tucked card is drawn at its strip's
+next one out. A run of blades between two cards sits lower the farther it is
+from the card after it (it leans that way, above). On either side of the run a tucked card is drawn at its strip's
 size (`Leaf.isSliver`), so glides never move a card through another and no card
 on show ever has one under its glass. Paint order is `Leaf.elevation`, not
 tree order.
@@ -229,11 +359,12 @@ tree order.
 ## Gutters: where resizers live
 
 Every card on show is separated from the next by the same gutter
-(`Metrics.gap`: 10pt elevated, 6pt flat), and so is the run from each group of
-strips beside it — the grip that pulls a strip back out lives there. A run with
-strips on both sides has one more such gutter than a run at an end, so its
-cards are that much narrower there (they take it after the glide, one resize
-each).
+(`Metrics.gap`: 10pt elevated, 6pt flat), and so is every group of strips from
+the cards beside it — at an edge, or between two cards — and a grip lives in
+each. A row is pieces (a card, or a run of strips) with a gutter between every
+two (`PaneLayout.extent`, `pieces`), so a run with strips on both sides, or
+blades between its cards, has that many more gutters and its cards are that
+much narrower (they take it after the glide, one resize each).
 
 **Strips are blades**: no gap between two strips (`Metrics.bladeGap` = 0), and
 a strip that has another between it and the run reaches 12pt under that one
@@ -294,9 +425,12 @@ previous step:
 1. Items before the gutter get the space from the row's start to it; items
    after it get the rest.
 2. Each side shows as many of its items as fit at their minimums, nearest the
-   gutter first; the others become strips at that side's edge. A side with no
-   room for even one is all strips, the gutter at their edge, the other side
-   taking the rest.
+   gutter first; the others become strips at that side's edge. A side's strips
+   stay where they are: a blade between the gutter and a pane on show on that
+   side stays a blade between them (a gutter beside mid-row blades resizes the
+   panes across them, the blades riding along). A side with no room for even
+   one is all strips, the gutter at their edge, the other side taking the rest
+   (with strips beside the gutter there too, the two groups lie together).
 3. The item beside the gutter takes up the slack; the others keep their sizes
    from when the drag began until the space runs out, then give way nearest
    first.
@@ -391,18 +525,24 @@ widest).
   a row merged into it, each piece keeping the column's place (a strip if it
   was one). A collapsed row nested in that column keeps what it minimized: the
   merged run is what both show (`intersecting`). Exception: a merge never
-  leaves the focused pane a strip, so a strip between it and the run comes out
-  with it (a run is contiguous).
+  leaves the focused pane a strip — it comes out alone, the strips between it
+  and the run staying blades.
 - **A pane joining a collapsed row keeps it collapsed** (a split — Cmd-D,
   `+split` —, a drop, a restored stash). One landing beside or between the
   panes on show is on show with them: a split of a pane on show shows both
   where they fit, else the focused one, and the pane it pushed out becomes a
-  strip. One landing among the strips is a strip until focused. A split
+  strip. One landing among the strips is a strip until focused; a pane
+  dropped between panes on show as a blade (`arrivesMinimized`) is a blade
+  there. A split
   *across* the row (`d` becomes `d / e`) changes no slot. A pane moved within
   the row keeps the same panes on show; a swap swaps what is on show
-  (`PaneStackState.swap`), and a pane dropped on a strip takes its place there,
+  (`PaneStackState.swap`); a strip moved between panes on show is a blade
+  there; and a pane dropped on a strip takes its place there,
   minimized — the caret goes to the pane that came out of the strip. Focus
   landing before or after the tree change gives the same row.
+- **A pane joining a row with no room for it** (one that fit before) makes
+  room: the least recently used panes on show give way, swept to the edge
+  (Making room). The new pane and the focused one stay on show.
 - **A pane leaving a collapsed row keeps it collapsed** (closed, stashed,
   moved away): the panes still on show take its space and the strips stay
   strips; closing the only pane on show brings out the strip before it (else

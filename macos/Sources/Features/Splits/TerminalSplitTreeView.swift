@@ -215,9 +215,10 @@ private struct PaneGrid: View {
             let panes = node.leaves()
             // The grid on screen is the one whose stacks a drag finds; the
             // hidden stashed-pane layer lays out the full tree.
+            let _ = slots == nil ? stackState.noteRooms(layout.rooms) : ()
             let _ = slots == nil
                 ? stackState.noteStacks(layout.stacks)
-                : layout.stacks.forEach { stackState.noteItems($0.items, fits: $0.fits) }
+                : layout.stacks.forEach { stackState.noteItems($0.items, fits: $0.fits, room: $0.room) }
             // `stackState` stores this closure (`layoutGrid`), so it is held
             // WEAKLY here: captured strongly, the state retained itself, and
             // through `node` every pane of the tree — a closed window's
@@ -260,7 +261,7 @@ private struct PaneGrid: View {
                                     rearranging: rearranging)))
                         },
                         size: geo.size,
-                        runs: layout.stacks.map(\.run),
+                        runs: layout.stacks.map(\.pin),
                         isGesturing: stackState.isGesturing,
                         stackState: stackState,
                         style: .init(

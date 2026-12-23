@@ -150,7 +150,7 @@ enum ShortcutDescriptors {
             case "up": return "Open a new pane above this one."
             default: return "Open a new pane, on the longer side of this one."
             }
-        }, runnable: true, unbound: "new_split:right")
+        }, runnable: true, unbound: "new_split:left")
         d["goto_split"] = .init(.panes, { "Focus \(direction($0)) Pane" }, { arg in
             switch arg {
             case "previous", "next": return "Move focus to the \(arg) pane."
