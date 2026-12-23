@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-23T07:36:52-08:00",
-    "commit":  "bccfe7f0dd",
+    "generated":  "2026-12-23T10:29:34-08:00",
+    "commit":  "6c1c599b95",
     "uncommitted":  [
 
                     ],
@@ -1675,7 +1675,7 @@
                   "test/win32/hover-activation.ps1":  "bb05aede45eac954fb2a52a056aca5ae63ef6cbb99af5c7080dbde0db3986545",
                   "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
-                  "test/win32/input-clock.ps1":  "249f75d0780a304efc2eeee8690747a778eeacc5865385beb8d6ced14a3403eb",
+                  "test/win32/input-clock.ps1":  "c0966dc19a44dbe0dabcd44cc98ac2d4e85212754393e4aafd180403ff309237",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
                   "test/win32/install-maintenance.ps1":  "970f5c4215b9ccf60fb000324d66f5197527cdbb72c2bbb7d6815601791afb7b",

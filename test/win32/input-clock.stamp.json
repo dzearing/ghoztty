@@ -1,23 +1,20 @@
 {
     "guard":  "input-clock",
     "script":  "test/win32/input-clock.ps1",
-    "generated":  "2026-12-23T07:23:33-08:00",
-    "commit":  "bccfe7f0dd",
+    "generated":  "2026-12-23T09:58:45-08:00",
+    "commit":  "6c1c599b95",
     "uncommitted":  [
-                        "scripts/lib/NightWindow.ps1",
-                        "test/win32/input-clock.ps1",
-                        "test/win32/lib/InputClock.ps1",
-                        "test/win32/lib/UserPresence.ps1"
+
                     ],
     "files":  {
                   "scripts/lib/NightWindow.ps1":  "d8c23c7a444c5e4c2612729ca247d235430cfb5409e5854b9056a5edf2830675",
-                  "test/win32/input-clock.ps1":  "249f75d0780a304efc2eeee8690747a778eeacc5865385beb8d6ced14a3403eb",
+                  "test/win32/input-clock.ps1":  "c0966dc19a44dbe0dabcd44cc98ac2d4e85212754393e4aafd180403ff309237",
                   "test/win32/lib/InputClock.ps1":  "c2db41a65a1965773da80f9f631afb310b57b90bf54117d2023b26f572f7f853",
                   "test/win32/lib/UserPresence.ps1":  "6a6254499a0bb81c1aaab02a506729c7138368effd39201ee846f85b7dca57be"
               },
     "code":  {
                  "scripts/lib/NightWindow.ps1":  "code1:4298dd0ca9a966c80b1c11f86ec627328a7b35ad9c6818780172e02959405e22",
-                 "test/win32/input-clock.ps1":  "code1:fbaac457d4abdadb1648257de58a12954cc63005aa9ad5d2338c912ebfd30229",
+                 "test/win32/input-clock.ps1":  "code1:9000e761a40cc0b586cf125234c03820973dd7a9bdcc3f4befab57575d3e04bb",
                  "test/win32/lib/InputClock.ps1":  "code1:1b097c971388e1ce154fc99b2ea38059a5f7304993089b3c326e6ec321291c71",
                  "test/win32/lib/UserPresence.ps1":  "code1:27c249e7d2ce23dcae2e894f500216e7a5a3a86db7b29eb6c9dc7dbdd7ad74e1"
              }
