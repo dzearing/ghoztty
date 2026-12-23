@@ -1,0 +1,9 @@
+{
+  "version": "1.59.5",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The pane header's buttons and the banner chevron are now the same button as the tab strip's: one grey mark, one rounded hover." }
+      ] }
+  ]
+}
