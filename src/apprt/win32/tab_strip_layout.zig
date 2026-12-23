@@ -35,6 +35,8 @@
 const std = @import("std");
 const testing = std.testing;
 const icon_button = @import("icon_button.zig");
+const chrome_button = @import("chrome_button.zig");
+const chrome_theme = @import("chrome_theme.zig");
 // Test-only, and pure like this module: the strip still measures no text and
 // owns no font. What these buy is the T584 assertion that the band this module
 // lays out and the size those set the labels in cannot drift apart.
@@ -177,7 +179,8 @@ pub const Metrics = struct {
     // `btn_corner_r`/`btn_inset_x`/`btn_inset_y`. They moved to
     // `icon_button.Metrics` (T204) because the banner's chevron needs the
     // same numbers and cannot reasonably import the tab strip's metrics to
-    // get them. Ask `icon_button.fillRegion` for the shape instead.
+    // get them. The hover fill's shape is the shared chrome button's
+    // (`chrome_button.spec`, T4559); the strip only lays out its boxes.
 
     pub fn init(scale: f32) Metrics {
         // The button geometry is NOT re-derived here. The strip's gaps are
@@ -700,17 +703,6 @@ pub fn chicletRegion(m: Metrics, tab: Rect) RoundRegion {
         .bottom = m.bar_h + m.corner_r + 1,
         .ellipse = m.corner_r * 2,
     };
-}
-
-/// The rounded fill lit under ANY of the strip's icon buttons — the "+", the
-/// "≡", and (since T204) the close "×".
-///
-/// This used to inset the button's own hit box, which made the fill as wide
-/// as the box: a 36x24 slab under the "+" that read as a second tab. It now
-/// defers to the shared square in `icon_button.zig`, so all three strip
-/// buttons and the banner's chevron light the same shape.
-pub fn buttonFillRegion(ib: icon_button.Metrics, btn: Rect) RoundRegion {
-    return icon_button.fillRegion(ib, btn);
 }
 
 /// The 1px separator drawn between two adjacent tabs when neither is selected
@@ -1458,16 +1450,17 @@ test "a button's hover fill is inset inside its hit box, on every button" {
     var buf: [MAX_TABS]Rect = undefined;
     for ([_]f32{ 1.0, 1.5, 2.0 }) |scale| {
         const m, const s = layoutN(scale, WIDE, 2, &buf);
-        const ib = icon_button.Metrics.init(scale);
         // T204: the close "×" is in this list now. It used to be the one
-        // strip control with no fill at all.
+        // strip control with no fill at all. The fill is the shared chrome
+        // button's (T4559), the box the strip's.
         for ([_]Rect{ s.new_tab, s.menu, m.closeRect(buf[0]) }) |btn| {
-            const f = buttonFillRegion(ib, btn);
-            try testing.expect(f.left >= btn.left);
-            try testing.expect(f.right - 1 <= btn.right);
-            try testing.expect(f.top >= btn.top);
-            try testing.expect(f.bottom - 1 <= btn.bottom);
-            try testing.expect(f.ellipse > 0);
+            const sp = chrome_button.spec(.{ .state = .hover, .surface = .{ .color = chrome_theme.surface_dark } }, btn, scale);
+            const f = sp.fill.?;
+            try testing.expect(f.rect.left >= btn.left);
+            try testing.expect(f.rect.right <= btn.right);
+            try testing.expect(f.rect.top >= btn.top);
+            try testing.expect(f.rect.bottom <= btn.bottom);
+            try testing.expect(f.radius > 0);
         }
     }
 }

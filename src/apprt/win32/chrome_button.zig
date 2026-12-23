@@ -148,6 +148,42 @@ pub fn fillColor(surface: Rgb, state: State) ?Rgb {
     return shade(surface, icon_button.fillDelta(s, dark(surface)));
 }
 
+/// Which way a filled control's fill moves when it lights (`litFill`).
+pub const Shade = enum {
+    /// Away from the surface it sits on: lighter on a dark surface, darker on
+    /// a light one - the same direction an icon button's fill takes.
+    away_from_surface,
+    /// Always darker: a saturated fill (the danger red) that must keep
+    /// carrying white, which lightening would walk away from.
+    darker,
+};
+
+/// A FILLED control's own fill, lit for `state` (T4559). An icon button rests
+/// on the bare surface and lights a fill shaded from it (`fillColor`); a pill
+/// rests on a fill of its own - a tone tint, the danger red - and lights that
+/// fill shaded by the same deltas, so the pill and the icon button beside it
+/// respond to the pointer with one strength. Rest and disabled return `base`.
+pub fn litFill(base: Rgb, surface: Rgb, state: State, shade_dir: Shade) Rgb {
+    const s = state.iconState();
+    if (state == .disabled or !icon_button.paintsFill(s)) return base;
+    const toward_light = switch (shade_dir) {
+        .away_from_surface => dark(surface),
+        .darker => false,
+    };
+    return shade(base, icon_button.fillDelta(s, toward_light));
+}
+
+/// The component's state for an `icon_button.State` a site still tracks
+/// its pointer in.
+pub fn fromIconState(s: icon_button.State) State {
+    return switch (s) {
+        .normal => .normal,
+        .hover => .hover,
+        .pressed => .pressed,
+        .active => .active,
+    };
+}
+
 /// The glyph colour on `surface`: the secondary chrome ink, held to the 3:1
 /// mark floor against the FIRMEST fill a button can light (pressed), so the
 /// glyph keeps one colour through every state and stays legible in all of
@@ -340,6 +376,27 @@ test "chrome_button: buttons that already met the rule do not change - the strip
     for ([_]State{ .hover, .pressed, .active }) |st| {
         const old_delta = icon_button.fillDelta(st.iconState(), true);
         try testing.expectEqual(shade(pal.bar, old_delta), fillColor(pal.bar, st).?);
+    }
+}
+
+test "chrome_button: litFill rests on its base and lights with the icon button's strength" {
+    for (surfaces()) |surf| {
+        const base: Rgb = .{ .r = 0x80, .g = 0x40, .b = 0x30 };
+        try testing.expectEqual(base, litFill(base, surf, .normal, .away_from_surface));
+        try testing.expectEqual(base, litFill(base, surf, .disabled, .away_from_surface));
+        for ([_]State{ .hover, .pressed, .active }) |st| {
+            // Same delta, same direction as the icon button's own fill on that surface.
+            const want = icon_button.fillDelta(st.iconState(), dark(surf));
+            try testing.expectEqual(shade(base, want), litFill(base, surf, st, .away_from_surface));
+            // Darker always darkens, whatever the surface.
+            try testing.expectEqual(shade(base, -@as(i32, @intCast(@abs(want)))), litFill(base, surf, st, .darker));
+        }
+    }
+}
+
+test "chrome_button: fromIconState is the identity on the states both have" {
+    for ([_]icon_button.State{ .normal, .hover, .pressed, .active }) |s| {
+        try testing.expectEqual(s, fromIconState(s).iconState());
     }
 }
 

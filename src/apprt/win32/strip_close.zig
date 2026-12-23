@@ -13,10 +13,12 @@
 //!   strip drag (`window_wndproc` asks `closeAt` before the strip).
 //! - The strip's name stops before it (`pane_stack_strip.labelSpan`).
 //!
-//! The desk lays names into its picture from cached coverage (T2871,
-//! `layDeskStripNames`); the button rides the same way (`lay`), its glyph and
-//! hover fill drawn once with the header's painters and kept as coverage. The
-//! GDI fallback paints it with `paintIconButton` itself (`paintGdi`).
+//! It is the shared chrome button (T4559): the GDI fallback paints it with
+//! `chrome_button_paint.paint` (`paintGdi`), and the desk, which lays names
+//! into its picture from cached coverage (T2871, `layDeskStripNames`), lays
+//! the button the same way (`lay`) - its glyph and hover fill drawn once by
+//! `chrome_button_paint.coverage` and blended in the component's own colours
+//! for the strip's face. Neither path picks a colour, a radius or a size.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -26,9 +28,9 @@ const PaneView = @import("PaneView.zig");
 const pane_stack_strip = @import("pane_stack_strip.zig");
 const strip_label = @import("strip_label.zig");
 const icon_button = @import("icon_button.zig");
-const icon_paint = @import("icon_button_paint.zig");
+const chrome_button = @import("chrome_button.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const color_math = @import("color_math.zig");
-const brush_cache = @import("brush_cache.zig");
 const window_gutters_strips = @import("window_gutters_strips.zig");
 
 const TuckedStrip = window_gutters_strips.TuckedStrip;
@@ -100,20 +102,30 @@ pub fn setHover(win: *Window, view: ?*PaneView) void {
     if (win.hwnd) |h| _ = w32.InvalidateRect(h, null, 0);
 }
 
-/// The GDI fallback (`paintStripBandsAndNames`): the header's button itself,
-/// shaded from the strip's face `base`, its glyph in the name's `ink`.
-pub fn paintGdi(win: *Window, hdc: w32.HDC, s: TuckedStrip, base: Rgb, ink: Rgb) void {
+fn stateOf(win: *Window, s: TuckedStrip) chrome_button.State {
+    return if (win.strip_close.hover == s.view) .hover else .normal;
+}
+
+/// The GDI fallback (`paintStripBandsAndNames`): the shared button, on the
+/// strip's face `base`.
+pub fn paintGdi(win: *Window, hdc: w32.HDC, s: TuckedStrip, base: Rgb) void {
     const r = buttonOf(s, win.scale) orelse return;
     noteLaid(win, s, r);
-    const ib = icon_button.Metrics.init(win.scale);
-    const state: icon_button.State = if (win.strip_close.hover == s.view) .hover else .normal;
-    Window.paintIconButton(hdc, ib, .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom }, .close, state, base.r, base.g, base.b, w32.RGB(ink.r, ink.g, ink.b));
+    chrome_button_paint.paint(hdc, win.scale, toIcon(r), .close, .{
+        .state = stateOf(win, s),
+        .surface = .{ .color = base },
+    });
+}
+
+fn toIcon(r: pane_stack_strip.Rect) icon_button.Rect {
+    return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
 }
 
 /// The desk's pixel path (`layDeskStripNames`): the button's hover fill and
 /// glyph laid into the desk picture `px` (`w` x `h`, its top-left at window
-/// `origin`), inside `clip`, from coverage drawn once.
-pub fn lay(win: *Window, px: []u32, w: i32, h: i32, origin_x: i32, origin_y: i32, clip: []const strip_label.Rect, s: TuckedStrip, base: Rgb, ink: Rgb) void {
+/// `origin`), inside `clip`, from coverage drawn once, in the shared button's
+/// colours on the strip's face `base`.
+pub fn lay(win: *Window, px: []u32, w: i32, h: i32, origin_x: i32, origin_y: i32, clip: []const strip_label.Rect, s: TuckedStrip, base: Rgb) void {
     const r = buttonOf(s, win.scale) orelse return;
     noteLaid(win, s, r);
     const side = r.right - r.left;
@@ -121,16 +133,11 @@ pub fn lay(win: *Window, px: []u32, w: i32, h: i32, origin_x: i32, origin_y: i32
     const st = &win.strip_close;
     const x = r.left - origin_x;
     const y = r.top - origin_y;
-    if (st.hover == s.view and icon_button.lightsFill(.close)) {
-        const d = icon_button.fillDelta(.hover, !color_math.isLight(base));
-        const fill: Rgb = .{
-            .r = icon_button.shadeChannel(base.r, d),
-            .g = icon_button.shadeChannel(base.g, d),
-            .b = icon_button.shadeChannel(base.b, d),
-        };
-        strip_label.blend(px, w, h, st.fill, side, side, x, y, clip, fill);
+    if (icon_button.lightsFill(.close)) {
+        if (chrome_button.fillColor(base, stateOf(win, s))) |fill|
+            strip_label.blend(px, w, h, st.fill, side, side, x, y, clip, fill);
     }
-    strip_label.blend(px, w, h, st.glyph, side, side, x, y, clip, ink);
+    strip_label.blend(px, w, h, st.glyph, side, side, x, y, clip, chrome_button.inkOn(base));
 }
 
 /// Draw the button's glyph and hover fill white on black at `side` pixels,
@@ -148,22 +155,9 @@ fn ensureCoverage(win: *Window, side: i32) bool {
         alloc.free(glyph);
         return false;
     };
-    const ib = icon_button.Metrics.init(win.scale);
     const box: icon_button.Rect = .{ .left = 0, .top = 0, .right = side, .bottom = side };
-    const white = w32.RGB(255, 255, 255);
-    const ok = drawCoverage(dc, side, glyph, struct {
-        fn paint(hdc: w32.HDC, m: icon_button.Metrics, b: icon_button.Rect, c: u32) void {
-            icon_paint.glyph(hdc, m, icon_button.glyphTarget(m, b, .close), .close, c);
-        }
-    }.paint, ib, box, white) and drawCoverage(dc, side, fill, struct {
-        fn paint(hdc: w32.HDC, m: icon_button.Metrics, b: icon_button.Rect, c: u32) void {
-            const f = icon_button.fillRegion(m, b);
-            const rgn = w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse) orelse return;
-            defer _ = w32.DeleteObject(rgn);
-            const brush = brush_cache.solidBrush(c) orelse return;
-            _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
-        }
-    }.paint, ib, box, white);
+    const ok = drawCoverage(dc, side, glyph, win.scale, box, .close) and
+        drawCoverage(dc, side, fill, win.scale, box, null);
     if (!ok) {
         alloc.free(glyph);
         alloc.free(fill);
@@ -179,10 +173,9 @@ fn drawCoverage(
     dc: w32.HDC,
     side: i32,
     out: []u32,
-    comptime paint: fn (w32.HDC, icon_button.Metrics, icon_button.Rect, u32) void,
-    ib: icon_button.Metrics,
+    scale: f32,
     box: icon_button.Rect,
-    color: u32,
+    glyph: ?icon_button.Glyph,
 ) bool {
     var bits: ?*anyopaque = null;
     const bmi = w32.BITMAPINFO{ .bmiHeader = .{
@@ -199,7 +192,7 @@ fn drawCoverage(
     const old_bmp = w32.SelectObject(dc, bmp);
     defer _ = w32.SelectObject(dc, old_bmp);
     @memset(src[0..out.len], 0);
-    paint(dc, ib, box, color);
+    chrome_button_paint.coverage(dc, scale, box, .standard, glyph);
     _ = w32.GdiFlush();
     for (out, src[0..out.len]) |*d, v| d.* = v & 0xFFFFFF;
     return true;

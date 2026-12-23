@@ -798,8 +798,8 @@ pub fn paintStripBandsAndNames(self: *Window, hdc: w32.HDC, bands: bool) void {
         // Its name rides its face (T2825).
         if (s.faced) continue;
         const ink = pane_stack_strip.inkRgb(if (hovered) hover_rgb else strip_rgb, light, hovered);
-        // Its close button (T4533), shaded from the strip it sits on.
-        strip_close.paintGdi(self, hdc, s, if (hovered) hover_rgb else strip_rgb, ink);
+        // Its close button (T4533): the shared button, on the strip it sits on.
+        strip_close.paintGdi(self, hdc, s, if (hovered) hover_rgb else strip_rgb);
         const font = (if (s.axis == .horizontal) down else across) orelse continue;
         self.paintStripLabel(hdc, s.view, s.label, s.axis, font, ink);
     }
@@ -1090,7 +1090,7 @@ pub fn layDeskStripNames(
         if (s.glide != null or s.faced) continue;
         const hovered = if (self.strip_hover) |hv| hv == s.view else false;
         const ink = pane_stack_strip.inkRgb(if (hovered) hover_rgb else strip_rgb, light, hovered);
-        strip_close.lay(self, px, w, h, origin_x, origin_y, clip[0..nc], s, if (hovered) hover_rgb else strip_rgb, ink);
+        strip_close.lay(self, px, w, h, origin_x, origin_y, clip[0..nc], s, if (hovered) hover_rgb else strip_rgb);
         const placed = self.stripLabelPic(dc, s.view, s.label, s.axis) orelse continue;
         var tq0: i64 = 0;
         if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&tq0);

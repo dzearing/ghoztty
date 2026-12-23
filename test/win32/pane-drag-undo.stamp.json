@@ -1,17 +1,17 @@
 {
     "guard":  "pane-drag-undo",
     "script":  "test/win32/pane-drag-undo.ps1",
-    "generated":  "2026-12-22T16:59:24-08:00",
-    "commit":  "3c2b2f62cc",
+    "generated":  "2026-12-22T23:40:18-08:00",
+    "commit":  "6a3bca6aa9",
     "uncommitted":  [
-                        "src/apprt/win32/window_pane_header.zig"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/gtk/move_undo_rules.zig":  "62ddbf94e1df0034652d85bc0471f6120691325686ef39fa4031eff27ac7317a",
                   "src/apprt/win32/CloseUndo.zig":  "afb1938fa7a7448924e50d579bcdaabf12c7266aeff801dde7c9d5c874076ca1",
                   "src/apprt/win32/layout_undo.zig":  "90ccd1d0128d037202bd73495b7c1b576d42965c9787d852d4017b6cf1e20c5c",
                   "src/apprt/win32/MoveUndo.zig":  "453b797337e1167ed0935e1ccb6202eef5e29b923dbe0bedd98ae7c2a926d1e9",
-                  "src/apprt/win32/Window.zig":  "9f8ad03522764eaddbddfd9e01f3579d0db1e2949ee21246bc9f4773e261b3d6",
+                  "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
                   "src/apprt/win32/window_drop_commit.zig":  "8c96f501574a60611b24cf770c3cb633b321e540cba748b8a8e91b4dbbc0b3fd",
                   "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
                   "src/apprt/win32/window_pane_handoff.zig":  "c193ab4d9370e30e2ea63b906f719aa2a119233f4a85665f882957db1d33d812",

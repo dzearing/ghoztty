@@ -1,14 +1,14 @@
 {
     "guard":  "caption-click-modal",
     "script":  "test/win32/caption-click-modal.ps1",
-    "generated":  "2026-12-22T13:22:14-08:00",
-    "commit":  "bcfd7b3bf2",
+    "generated":  "2026-12-22T23:35:03-08:00",
+    "commit":  "6a3bca6aa9",
     "uncommitted":  [
                         "src/apprt/win32/window_caption.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
-                  "src/apprt/win32/window_caption.zig":  "ae61cb1e8e58854c74d977eefd1281c687918da65f7ce9fec0caacdf9826d67d",
+                  "src/apprt/win32/window_caption.zig":  "2a67b5f0f0bfcc58a36add2606974b3598be214fd26d4bf702c1e70607ad3c6f",
                   "test/win32/caption-click-modal.ps1":  "e66ad48137be5cf233ca5e8b2087bb47d6a40782556b2d5bbda642e62f70da3c",
                   "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7"
               },

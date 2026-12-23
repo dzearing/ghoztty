@@ -1,15 +1,15 @@
 {
     "guard":  "chrome-button",
     "script":  "test/win32/chrome-button.ps1",
-    "generated":  "2026-12-22T15:52:28-08:00",
-    "commit":  "d545e93097",
+    "generated":  "2026-12-22T23:43:12-08:00",
+    "commit":  "6a3bca6aa9",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_button_paint.zig",
-                        "test/win32/chrome-button.ps1"
+                        "src/apprt/win32/chrome_button.zig",
+                        "src/apprt/win32/chrome_button_paint.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_button.zig":  "8a87c00bbfed47150b06d250d5e53713cef15e2e72fd21ce1dfe107980ad89e9",
-                  "src/apprt/win32/chrome_button_paint.zig":  "a312c0ab225988dd3bb9e9adec3eaca4a9b2b17c9c63aa91b212b1358242c09f",
+                  "src/apprt/win32/chrome_button.zig":  "e84172de1816580da44683206f2469736f4199bf9db94408cde64947a3562dff",
+                  "src/apprt/win32/chrome_button_paint.zig":  "99015f6b1e5038480e30329e2e933ddef4d58f3281c9498f3ea524d496e4bc30",
                   "src/apprt/win32/icon_button.zig":  "e135b0c1986fbb20a810644c12b6551c721b334dd25fa8bb17495ca72de2959f",
                   "src/apprt/win32/window_tab_bar_paint.zig":  "61516378584806f2e871bc03b352aef201aff790214e7a82db1ac20dfa10232a",
                   "test/win32/chrome-button.ps1":  "2adf2c8c5c0cb6ceef24aa0560393ebb5d82d4ce012c6f8bee70c601f47c0aae",

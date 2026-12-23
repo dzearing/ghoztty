@@ -380,8 +380,8 @@ pub const log = std.log.scoped(.win32);
 //   tab bar and caption invalidation, isWorkspace through invalidateCaption.
 // - window_caption.zig (T3487): the non-client calc, hit-test and mouse
 //   handlers, title text, paintCaption, the remote pill, the caption slab,
-//   the chrome paint and caption band, the update dot and the icon buttons,
-//   handleNcCalcSize through paintIconButton.
+//   the chrome paint and caption band, the update dot and the caption slabs,
+//   handleNcCalcSize through fillEllipse.
 // - window_tab_bar_paint.zig (T3488): paintTabBar, the double-buffered
 //   tab strip paint (tab faces, labels, close and new-tab buttons).
 // - window_tab_bar_input.zig (T3490): tab strip click, drag-reorder and
@@ -1263,7 +1263,6 @@ pub const captionBandFinish = window_caption.captionBandFinish;
 pub const blitCaptionBandWhole = window_caption.blitCaptionBandWhole;
 pub const paintUpdateDot = window_caption.paintUpdateDot;
 pub const fillEllipse = window_caption.fillEllipse;
-pub const paintIconButton = window_caption.paintIconButton;
 
 const window_tab_bar_paint = @import("window_tab_bar_paint.zig");
 pub const paintTabBar = window_tab_bar_paint.paintTabBar;

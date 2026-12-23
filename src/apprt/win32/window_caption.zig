@@ -708,7 +708,7 @@ pub fn paintCaption(self: *Window, hdc_screen: w32.HDC) void {
 /// One capsule, three presentations, all resolved by `remote_pill`: this
 /// function only turns rects and colors into GDI calls. The capsule is filled
 /// as a region rather than a `RoundRect` for the same reason
-/// `paintIconButton` is — no pen to reconcile, and it composes with a clip the
+/// the shared chrome button fills its own - no pen to reconcile, and it composes with a clip the
 /// caller may already hold.
 pub fn paintRemotePill(self: *Window, mem_dc: w32.HDC, l: caption_layout.Layout) void {
     if (l.pill.isEmpty()) return;
@@ -1105,7 +1105,7 @@ pub fn blitCaptionBandWhole(self: *Window) void {
 /// Paint the pending-update badge over a menu button that has just been drawn
 /// (T1673).
 ///
-/// `box` is the button's HIT box — the same rect `paintIconButton` was handed
+/// `box` is the button's HIT box — the same rect `chrome_button_paint.paint` was handed
 /// — so the badge lands on the square that was actually painted, whichever of
 /// the two hosts is carrying the menu today.
 ///
@@ -1161,61 +1161,4 @@ pub fn fillEllipse(hdc: w32.HDC, r: icon_button.Rect, color: color_math.Rgb) voi
     _ = w32.Ellipse(hdc, r.left, r.top, r.right, r.bottom);
     _ = w32.SelectObject(hdc, ob);
     _ = w32.SelectObject(hdc, op);
-}
-
-/// LEGACY (T4549): new code paints buttons with `chrome_button_paint.paint`,
-/// which takes no colour. This one still takes a caller's glyph colour and
-/// shades as if every surface were dark; its remaining callers (the pane
-/// header, the minimized-strip close) move to the shared component in T4551
-/// and T4550, and T4552 then refuses any caller of it.
-///
-/// Paint ONE icon button: the shared rounded fill for its state, then its
-/// glyph stroked centered in the shared square (T204).
-///
-/// Every icon button in the strip goes through here — the "+", the "≡", and
-/// the close "×". That is the whole point: the user's report was three
-/// controls with three independently invented treatments ("icon buttons
-/// should have a consistent design with consistent hover and centered
-/// icons"), and the fix is not three careful edits, it is one code path they
-/// all have to use.
-///
-/// `base` is the color the fill shades FROM, so the strip and the banner can
-/// light the same button shape against their own backgrounds.
-pub fn paintIconButton(
-    mem_dc: w32.HDC,
-    ib: icon_button.Metrics,
-    box: tab_strip.Rect,
-    glyph: icon_button.Glyph,
-    state: icon_button.State,
-    base_r: u8,
-    base_g: u8,
-    base_b: u8,
-    glyph_color: u32,
-) void {
-    // FillRgn, not SelectClipRgn+FillRect: the close button is painted inside
-    // the tab loop, which already holds the chiclet clip, and clearing that
-    // clip here would un-clip everything drawn after it.
-    // `lightsFill(glyph)`, not the old global `universalHover()`: the neuter
-    // has to leave the "+" lit, because that is the acceptance scripts'
-    // positive control (T282).
-    if (icon_button.paintsFill(state) and icon_button.lightsFill(glyph)) {
-        const d = icon_button.fillDelta(state, true);
-        const color = w32.RGB(
-            icon_button.shadeChannel(base_r, d),
-            icon_button.shadeChannel(base_g, d),
-            icon_button.shadeChannel(base_b, d),
-        );
-        const f = icon_button.fillRegion(ib, box);
-        if (w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse)) |rgn| {
-            defer _ = w32.DeleteObject(rgn);
-            if (brush_cache.solidBrush(color)) |brush| {
-                _ = w32.FillRgn(mem_dc, rgn, @ptrCast(brush));
-            }
-        }
-    }
-
-    // `glyphTarget`, not `targetBox`: the two differ only when T204_NEUTERED
-    // is set, and that difference is what the centering assertions in
-    // tab-strip.ps1 measure (T209).
-    icon_paint.glyph(mem_dc, ib, icon_button.glyphTarget(ib, box, glyph), glyph, glyph_color);
 }

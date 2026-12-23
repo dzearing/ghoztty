@@ -286,8 +286,16 @@ Write-Host '== E: the scan saw what it judges'
 $zigCount = @(Get-ChildItem -LiteralPath $win32Root -Filter *.zig -File).Count
 Assert "E1 the sweep walked the win32 frontend ($zigCount .zig files)" ($zigCount -ge 300)
 $sweep = $real.Findings
-Assert "E2 the sweep found the baseline's sites ($(@($sweep).Count) findings)" (@($sweep).Count -ge 20)
-foreach ($want in @('window_caption.zig:helper', 'remote_pill.zig:helper','ShortcutGuideWindow.zig:hover-fill', 'window_gutters_strips.zig:hover-fill')) {
+# E2 against the committed baseline rather than a fixed floor: the list only
+# shrinks, so a floor would fail the commit that migrates a site (T4559).
+$eTotal = Get-ButtonPaintTotal (Read-ButtonPaintBaseline -Path $baselinePath)
+# -NegativeControl plants one more site into this same sweep (C1 is its one red).
+if ($NegativeControl) { $eTotal++ }
+Assert "E2 the sweep found the baseline's sites ($(@($sweep).Count) findings, baseline $eTotal)" ((@($sweep).Count -gt 0) -and (@($sweep).Count -eq $eTotal))
+# E3 names sites that stay by design - the caption trio (the documented
+# exception) and two controls that are not buttons - so migrating a button
+# never turns this red.
+foreach ($want in @('window_caption.zig:helper', 'activity_paint.zig:hover-fill', 'window_gutters_strips.zig:hover-fill')) {
     $f, $k = $want -split ':'
     Assert "E3 the scan judged $want" (@($sweep | Where-Object { $_.File -eq $f -and $_.Kind -eq $k }).Count -ge 1)
 }

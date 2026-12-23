@@ -53,6 +53,25 @@ pub fn frame(hdc: w32.HDC, scale: f32, box: icon_button.Rect, b: Button) chrome_
     return paintFrame(hdc, scale, box, b, true);
 }
 
+/// The button as COVERAGE (T4559), for a site that keeps a button's pixels
+/// and blends its colours in itself - the desk's tucked-strip close, laid into
+/// the desk picture from coverage drawn once (`strip_close.lay`). Paints, in
+/// white on whatever the caller cleared to black, either the lit fill's shape
+/// (`glyph == null`) or the glyph alone; the caller then blends them in
+/// `chrome_button.fillColor` and `chrome_button.inkOn` of its surface, so the
+/// shape, the corner and both colours are still this component's.
+pub fn coverage(hdc: w32.HDC, scale: f32, box: icon_button.Rect, variant: Variant, glyph: ?icon_button.Glyph) void {
+    if (box.isEmpty()) return;
+    // A lit state on a black surface: only the geometry of the result is used.
+    const sp = chrome_button.spec(.{ .variant = variant, .state = .hover, .surface = .{ .color = .{ .r = 0, .g = 0, .b = 0 } } }, box, scale);
+    const white = w32.RGB(255, 255, 255);
+    if (glyph) |g| {
+        icon_paint.glyph(hdc, sp.metrics, icon_button.glyphTarget(sp.metrics, box, g), g, white);
+    } else if (sp.fill) |f| {
+        fillRound(hdc, f.rect, f.radius, white);
+    }
+}
+
 /// The COLORREF a mark is drawn in.
 pub fn inkRef(sp: chrome_button.Spec) u32 {
     return ref(sp.ink);

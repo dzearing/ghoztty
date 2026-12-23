@@ -101,9 +101,10 @@ card's flat wash (`PaneSidebar.materialUnder`), or the hover comes out weaker
 than the strip's. Layouts take their sizes from `chrome_button.Variant`, and
 hit-test the component's hit box (`icon_button.hitBox`: 32 DIP standard, 24
 compact), not the painted square. The
-retired per-site painter `Window.paintIconButton` (which still takes a glyph
-colour) keeps its last callers only until T4550 / T4551 move them, and T4552
-then refuses any new one.
+retired per-site painter `Window.paintIconButton` is gone (T4559): its last
+caller, the tucked-strip close, paints through `chrome_button_paint`, and a
+filled control such as the remote pill lights its own fill through
+`chrome_button.litFill`, so it responds with the same strength.
 
 **The single exception** is the window's system trio - minimize, maximize,
 close - which keeps its native Windows 11 slabs (`paintCaptionSlab`; "The
@@ -1021,7 +1022,7 @@ system trio is slabs).
 The app's own "…" stays inside the design system:
 
 - **It is the same 28 DIP square as everything else**, through the same
-  `paintIconButton`, with the same rest/hover/pressed/active states. `active`
+  `chrome_button_paint.paint`, with the same rest/hover/pressed/active states. `active`
   is not decoration here: a menu button stays lit while its popup is up.
 - **Different GROUPS get the next step up the scale**: `md` (8) between the
   "…" and the minimize slab. Since the two groups now speak different visual

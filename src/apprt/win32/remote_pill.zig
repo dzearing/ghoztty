@@ -70,6 +70,7 @@ const testing = std.testing;
 const chrome_theme = @import("chrome_theme.zig");
 const color_math = @import("color_math.zig");
 const icon_button = @import("icon_button.zig");
+const chrome_button = @import("chrome_button.zig");
 const type_ramp = @import("type_ramp.zig");
 const policy = @import("remote_reconnect.zig");
 
@@ -554,12 +555,7 @@ pub const Ink = struct {
 /// walks toward the ceiling white needs, and away from the color it is.
 pub fn ink(bar: Rgb, pal: chrome_theme.Palette, mode: Mode, state: icon_button.State) Ink {
     if (isAction(mode)) {
-        const d = if (icon_button.paintsFill(state)) icon_button.fillDelta(state, false) else 0;
-        const fill: Rgb = .{
-            .r = icon_button.shadeChannel(pal.danger.r, d),
-            .g = icon_button.shadeChannel(pal.danger.g, d),
-            .b = icon_button.shadeChannel(pal.danger.b, d),
-        };
+        const fill = chrome_button.litFill(pal.danger, bar, chrome_button.fromIconState(state), .darker);
         return .{ .fill = fill, .mark = pal.on_danger, .text = pal.on_danger };
     }
 
@@ -568,15 +564,9 @@ pub fn ink(bar: Rgb, pal: chrome_theme.Palette, mode: Mode, state: icon_button.S
     // decoration, and the pill is the only chrome control a remote window has.
     const t = tone(mode);
     const base = chrome_theme.toneFill(bar, t);
-    const d = if (icon_button.paintsFill(state))
-        icon_button.fillDelta(state, !color_math.isLight(bar))
-    else
-        0;
-    const fill: Rgb = .{
-        .r = icon_button.shadeChannel(base.r, d),
-        .g = icon_button.shadeChannel(base.g, d),
-        .b = icon_button.shadeChannel(base.b, d),
-    };
+    // The shared component lights the tint (T4559): the same deltas, in the
+    // same direction, as every icon button on this band.
+    const fill = chrome_button.litFill(base, bar, chrome_button.fromIconState(state), .away_from_surface);
     return .{
         .fill = fill,
         .mark = chrome_theme.toneInk(fill, t),

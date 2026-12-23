@@ -1,15 +1,16 @@
 {
     "guard":  "remote-pill-relay-name",
     "script":  "test/win32/remote-pill-relay-name.ps1",
-    "generated":  "2026-12-22T13:22:30-08:00",
-    "commit":  "bcfd7b3bf2",
+    "generated":  "2026-12-22T23:35:02-08:00",
+    "commit":  "6a3bca6aa9",
     "uncommitted":  [
+                        "src/apprt/win32/remote_pill.zig",
                         "src/apprt/win32/window_caption.zig"
                     ],
     "files":  {
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
-                  "src/apprt/win32/remote_pill.zig":  "6997259de405ee7fecb4e29c179ba56380c4ce423cf48e09bba95f0a249e6286",
-                  "src/apprt/win32/window_caption.zig":  "ae61cb1e8e58854c74d977eefd1281c687918da65f7ce9fec0caacdf9826d67d",
+                  "src/apprt/win32/remote_pill.zig":  "a5295c6ddd4ad81e2a9d39cdd7da05eab857222f4b12b7a55a5727efa5f41158",
+                  "src/apprt/win32/window_caption.zig":  "2a67b5f0f0bfcc58a36add2606974b3598be214fd26d4bf702c1e70607ad3c6f",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
                   "test/win32/remote-pill-relay-name.ps1":  "5a9e15d2a5f7dbefb5ba801d3e958e650e59055d891e47f72dc337c2ee315986"
               },
