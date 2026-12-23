@@ -1,12 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-23T06:02:59-08:00",
-    "commit":  "bccfe7f0dd",
+    "generated":  "2026-12-23T14:18:11-08:00",
+    "commit":  "fd7f9c1817",
     "uncommitted":  [
-                        "test/win32/input-clock.ps1",
-                        "test/win32/lib/InputClock.ps1",
-                        "test/win32/lib/UserPresence.ps1"
+                        "test/win32/update-auto-apply.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -253,7 +251,7 @@
                   "test/win32/hover-activation.ps1":  "bb05aede45eac954fb2a52a056aca5ae63ef6cbb99af5c7080dbde0db3986545",
                   "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
-                  "test/win32/input-clock.ps1":  "6751f1986426bae8a162091101576cf15253f4c3ffc169c0341b0bc65485c883",
+                  "test/win32/input-clock.ps1":  "c0966dc19a44dbe0dabcd44cc98ac2d4e85212754393e4aafd180403ff309237",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
                   "test/win32/install-maintenance.ps1":  "970f5c4215b9ccf60fb000324d66f5197527cdbb72c2bbb7d6815601791afb7b",
@@ -386,7 +384,7 @@
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/lib/TestClient.ps1":  "2540c6af1c32c497f17c0e4fe04fc49480072ef7b54d464b12d0bd252897a3c5",
-                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
+                  "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
                   "test/win32/lib/TestReachAudit.ps1":  "1cea2a2a4dd2d796a8ecc05877b2769421979d9d83b05111748b9044f3a0e452",
                   "test/win32/lib/TestScore.ps1":  "3fb664ca0d24b67641b761935f5956fecc2773a91915507f5d9b03d8934c10ba",
                   "test/win32/lib/TestWaitAudit.ps1":  "632b1d2adad0400247dd7d51c7f9ebad0e2c47ca9a7afe5cbdca2cd09318be3d",
@@ -663,7 +661,7 @@
                   "test/win32/terminal-link-paths.ps1":  "6fd5a42894831216f8371205fb6ab089201ddbdfda7aace1ee4cf2b42eec67f3",
                   "test/win32/test-binary-soak.ps1":  "e9c98bf87a0216e367b8bdde320fc7c01253286b7f6be286914ec378bb016a16",
                   "test/win32/test-client-build.ps1":  "d827e9b68c6124ad3ce866640b212afa5dcd311813cc8bff5f9a1da5c5195ca1",
-                  "test/win32/test-desktop-harness.ps1":  "15124d0580aedb5cc2aa7b233cfbcc57b857abf165397b2a43804002a83d4925",
+                  "test/win32/test-desktop-harness.ps1":  "acd96dff91186e69451ae0c33ec28d8e4e9682634fc435fe0314be82b1f42b05",
                   "test/win32/test-desktop-spike.ps1":  "cb0cea6c903e7aefa74c909908d3d6375c15dc1aa8de2d599ad60ea4818ee62a",
                   "test/win32/test-filter-guard.ps1":  "8804ee177e925a2cdfbc14a75f80ec01b217378a80025b55c80d7831c2beec00",
                   "test/win32/test-reach-audit.ps1":  "a7881ca22ad27300fab2af130c191a89d443460ec4d55fb51964e9929a27ff92",
@@ -682,7 +680,7 @@
                   "test/win32/unwired-hook-audit.ps1":  "a487661c2174d465a284ba42129a62996a3f14d84634962601136cc5c8a36c67",
                   "test/win32/update-apply.ps1":  "246ffffc4826ce5ef3cd70d14d66bb507bda06dd420e871b0b862933c3657c6d",
                   "test/win32/update-arm-failure.ps1":  "f83ee14adcbd496ec449c338f4087397072c710e4bfca200270262c4a8737398",
-                  "test/win32/update-auto-apply.ps1":  "3288154c1aae6e0f39bbfa513547dd3b1147c604086662c65d0388de911b4555",
+                  "test/win32/update-auto-apply.ps1":  "9db160591099a9f036873e3abb4fc92ac464daecd7177e518655a295de89ee1d",
                   "test/win32/update-check.ps1":  "7a2d23f92df22b33da2ba83417f23c006e598c2f0fe733285d6ec7c93057adaf",
                   "test/win32/update-click.ps1":  "e9a188b2404830b7245a8ded427f7496ada72e6ab261b64080c3a763865cd004",
                   "test/win32/update-consent.ps1":  "517612970c1552db2ab81a772712b7eab145162f65f0d043e2de6df081505bf9",

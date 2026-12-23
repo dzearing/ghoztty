@@ -1,19 +1,23 @@
 {
     "guard":  "update-auto-apply",
     "script":  "test/win32/update-auto-apply.ps1",
-    "generated":  "2026-12-08T12:33:29-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-23T13:33:12-08:00",
+    "commit":  "fd7f9c1817",
     "uncommitted":  [
-                        "src/apprt/win32/update_install.zig"
+                        "src/apprt/win32/input_clock.zig",
+                        "src/apprt/win32/input_clock_sink.zig",
+                        "test/win32/update-auto-apply.ps1"
                     ],
     "files":  {
+                  "src/apprt/win32/input_clock.zig":  "e578ce1b9b13954e9095bbad6390c30eb29d303702c92d8eecbfec740ab44224",
+                  "src/apprt/win32/input_clock_sink.zig":  "62c208961960ee9ff593b3c788f9c665c9205f1809cbbe11a0bd7211671319dd",
                   "src/apprt/win32/update_auto_apply.zig":  "8f591a386f1d0b3cc6c0aa3378877a0e9a1a906980add59353ca598610da11ff",
                   "src/apprt/win32/update_install.zig":  "9bb2ef8f7bfaa0280f97335d65d2273e90cd94682dbe2b4210e173806ea18a90",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
-                  "test/win32/update-auto-apply.ps1":  "3288154c1aae6e0f39bbfa513547dd3b1147c604086662c65d0388de911b4555"
+                  "test/win32/update-auto-apply.ps1":  "9db160591099a9f036873e3abb4fc92ac464daecd7177e518655a295de89ee1d"
               },
     "code":  {
                  "test/win32/lib/ApplierSandbox.ps1":  "code1:3d41e1bfcdd50de97efd44c8aea391dee98a6858f650e0895d2717466a551476",
-                 "test/win32/update-auto-apply.ps1":  "code1:2b2f138378ede909aa468f975948a000139bd4667cdc6255f7a15850b5eb6595"
+                 "test/win32/update-auto-apply.ps1":  "code1:352de13cd15d25c05bb4298ea5e09b12a8c62d059d8353b816aadfce745589e8"
              }
 }

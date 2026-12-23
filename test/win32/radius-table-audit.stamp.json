@@ -1,12 +1,12 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-23T04:52:29-08:00",
-    "commit":  "cd3d4d92ff",
+    "generated":  "2026-12-23T13:11:09-08:00",
+    "commit":  "fd7f9c1817",
     "uncommitted":  [
-                        "src/apprt/win32/strip_close.zig",
-                        "src/apprt/win32/strip_label.zig",
-                        "src/apprt/win32/window_strip_faces.zig"
+                        "src/apprt/win32/app_update_apply.zig",
+                        "src/apprt/win32/input_clock.zig",
+                        "src/apprt/win32/input_clock_sink.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "bac4987de7b0d2e3e48cdd1473c895b2b3346fb09d93cb5aa5d7f0c634cd1842",
@@ -59,7 +59,7 @@
                   "src/apprt/win32/app_restore_deferred.zig":  "6f29ddc9f1dbf021ce2b0a2e95aa453f181a7a045a874ec9bb443d89fc1b48f8",
                   "src/apprt/win32/app_run.zig":  "a9a812ae77d2b453a1d435e40fdfc248eb02e6dac58f12c976d89a07964919de",
                   "src/apprt/win32/app_surface_wndproc.zig":  "f9583d1a630d0594b83b5a43af535aac8db8797b3e199dae8740aae24341151e",
-                  "src/apprt/win32/app_update_apply.zig":  "0c89de776cfbc93542638c7f94f526ad3afc539213d06ddf3b032bd132eaea4a",
+                  "src/apprt/win32/app_update_apply.zig":  "5c7e3e3d69661fa16da4c2f35e1219ea008d162e5d95e56e36adf7d64860485e",
                   "src/apprt/win32/app_update_check.zig":  "35fbf7075cfd408c0ad53eac39e532a59ddf95b2c0e492548c5f092f785c8fb7",
                   "src/apprt/win32/app_workspace.zig":  "76e8d827075db7cf2096c0deffa01466cab0bc6da3dbe25a2791cf86351b71fa",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
@@ -204,6 +204,8 @@
                   "src/apprt/win32/image_copy.zig":  "4aa2bea7a9d31e082ec880b4fc1188f8cdc17b1fa83d653dea201615bcb027a7",
                   "src/apprt/win32/image_freshness.zig":  "4e9a9d53f0b5502093ccd2bc7bdaa90e6f8aca6be34aa6b187aa683e67a45998",
                   "src/apprt/win32/inherit_cwd.zig":  "209af6600ecdc0bc48ae354425cb59dab65d9ab4c5a10225a0e245ae2e1ce2db",
+                  "src/apprt/win32/input_clock.zig":  "e578ce1b9b13954e9095bbad6390c30eb29d303702c92d8eecbfec740ab44224",
+                  "src/apprt/win32/input_clock_sink.zig":  "62c208961960ee9ff593b3c788f9c665c9205f1809cbbe11a0bd7211671319dd",
                   "src/apprt/win32/install_ca.zig":  "ad1db2dcd426f05d849ab9fda7558b972a2badc67c95765de22312780368b35b",
                   "src/apprt/win32/install_location.zig":  "bc78752e54e3aa8c9370941b0e5ff6a7f103fdba506fe5ec7f6d0442e8b77d4c",
                   "src/apprt/win32/install_maintenance.zig":  "f32c61e5503f95dbf65c016f73347f007ec86ebe76db9ce5f198d4bfcbc53eed",

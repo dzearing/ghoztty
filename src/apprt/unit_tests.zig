@@ -352,6 +352,11 @@ test {
     // that keeps a rejected package from looping. Every lane, no OS imports.
     _ = @import("win32/update_auto_apply.zig");
 
+    // Pure win32 "was the last input a person?" classification (T4566): a
+    // program's zero-distance keep-awake nudge no longer holds the idle
+    // auto-install off forever. Every lane, no OS imports.
+    _ = @import("win32/input_clock.zig");
+
     // Pure win32 update-DOWNLOAD progress model (T1195): byte formatting, the
     // bar's fill, the marquee for an unknown total, and the movement tracker
     // that tells a stalled download from a merely slow one. Every lane, same

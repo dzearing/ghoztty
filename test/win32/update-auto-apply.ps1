@@ -31,6 +31,7 @@
 #   G  a version already attempted today is not attempted again (no loop)
 #   H  a new download prunes superseded packages; a launch keeps the pending one
 #   I  a leftover applier still running its image does not block the arm (T2321)
+#   J  a program's keep-awake nudge (Unreal Editor) does not hold the install off (T4566)
 # persistence: on for A, C, D (the shape the user runs); off for E and F, which
 # are about exactly that.
 param([string]$ExePath)
@@ -135,14 +136,20 @@ function Invoke-Case {
     try {
         $app = Start-OnTestDesktop -Exe $appExe -Arguments $AppArgs -StdErr $errFile
         $exited = $app.Process.WaitForExit($WatchSecs * 1000)
-        if (-not $exited) { try { $app.Process.Kill() } catch {} }
+        if (-not $exited) { try { $app.Process.Kill(); [void]$app.Process.WaitForExit(5000) } catch {} }
     } finally {
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
     }
     # The applier waits for the app, then relaunches it; give it the moment.
     if ($exited) { Start-Sleep -Seconds 4 }
     $left = [int](Stop-ApplierSandbox -Sandbox $sandbox)
-    $log = if (Test-Path $errFile) { [IO.File]::ReadAllText($errFile) } else { '' }
+    # Shared read: a killed app (or a child that inherited the handle) can still
+    # hold its stderr open for a moment, and a plain ReadAllText then throws.
+    $log = ''
+    if (Test-Path $errFile) {
+        $fs = [IO.File]::Open($errFile, 'Open', 'Read', 'ReadWrite, Delete')
+        try { $log = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+    }
     return [pscustomobject]@{ Log = $log; Exited = $exited; Left = $left }
 }
 
@@ -281,6 +288,29 @@ Assert ($i.Log -match 'ghoztty-updater\.exe could not be replaced .*arming .*gho
 Assert ($i.Log -match 'update apply: ARMED') 'leftover: the applier was armed anyway'
 Assert $i.Exited 'leftover: the app closed for the install'
 Assert ($i.Left -ge 1) "leftover: and the applier reopened it ($($i.Left) sandbox process(es) found)"
+
+# -- J. a keep-awake nudge is not a person (T4566) --------------------------
+# Unreal Editor sends a zero-distance mouse move every 50 s; GetLastInputInfo
+# counted it and the user's app never installed overnight. The app's raw-input
+# listener labels that input (src\apprt\win32\input_clock.zig is the rule, unit
+# tested). The test desktop cannot receive real input, so the reading is fed
+# through GHOZTTY_UPDATE_FAKE_INPUT=<last input ago>,<machine ago>,<person ago>
+# (ms), which runs the same discount on the same path - with the idle override
+# OFF, so the idle the decision reads is the clock's own answer.
+Reset-UpdateState
+$j = Invoke-Case -Label 'nudge' -Env @{ GHOZTTY_UPDATE_IDLE_MS = $null; GHOZTTY_UPDATE_FAKE_INPUT = '20000,20000,600000' } -AppArgs @('--session-persistence=true') -WatchSecs 40
+Assert ($j.Log -match 'input clock: listening') 'nudge: the raw-input listener registered once an update was staged'
+Assert ($j.Log -match 'input clock: last input was a zero-distance injected mouse move') 'nudge: the last input (20 s ago) was read as the keep-awake nudge'
+Assert ($j.Log -match "$installed \(idle; moment=tick") 'nudge: the install fired, counted from the person 10 minutes ago'
+Assert $j.Exited 'nudge: the app closed itself for the install'
+# Positive control: the same 20 s-old input, but a PERSON made it (the nudge was
+# 50 s ago). Must wait, or J proves nothing.
+Reset-UpdateState
+$j2 = Invoke-Case -Label 'nudge-control' -Env @{ GHOZTTY_UPDATE_IDLE_MS = $null; GHOZTTY_UPDATE_FAKE_INPUT = '20000,50000,20000' } -AppArgs @('--session-persistence=true') -WatchSecs 12
+Assert (-not $j2.Exited) 'nudge-control: the app stayed up'
+Assert ($j2.Log -match 'waiting for win-v9\.9\.9: user_active') 'nudge-control: a person 20 s ago still holds the install off'
+Assert ($j2.Log -notmatch 'input clock: last input was a zero') 'nudge-control: nothing was discounted'
+Assert ($j2.Log -notmatch $installed) 'nudge-control: nothing installed'
 
 Reset-UpdateState
 [void](Stop-ApplierSandbox -Sandbox $sandbox)

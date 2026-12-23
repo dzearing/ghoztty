@@ -5555,6 +5555,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\update_auto_apply.zig',
             'src\apprt\win32\update_install.zig',
+            # The idle clock it reads (T4566): a keep-awake nudge is not a person.
+            'src\apprt\win32\input_clock.zig',
+            'src\apprt\win32\input_clock_sink.zig',
             'test\win32\update-auto-apply.ps1',
             'test\win32\lib\ApplierSandbox.ps1'
         )

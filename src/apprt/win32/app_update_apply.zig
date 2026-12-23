@@ -558,7 +558,7 @@ pub fn maybeAutoApplyUpdate(self: *App, moment: update_auto_apply.Moment) bool {
         }
     }
 
-    const idle = sessionIdleMs(alloc);
+    const idle = sessionIdleMs(alloc, enabled and staged);
     const fullscreen = fullscreenInFront(alloc);
     const verdict = update_auto_apply.decide(.{
         .moment = moment,
@@ -661,16 +661,9 @@ pub fn writeAutoApplyAttempt(self: *App, alloc: Allocator, version: []const u8, 
     f.writeAll(text) catch {};
 }
 
-/// Milliseconds since the last keyboard or mouse input anywhere in this
-/// session. Debug builds take GHOZTTY_UPDATE_IDLE_MS instead, because the
-/// background test desktop shares the user's input clock.
-pub fn sessionIdleMs(alloc: Allocator) u64 {
-    const forced = orphanEnvMs(alloc, "GHOZTTY_UPDATE_IDLE_MS", -1);
-    if (forced > 0) return @intCast(forced);
-    var lii: w32.LASTINPUTINFO = .{};
-    if (w32.GetLastInputInfo(&lii) == 0) return 0;
-    return w32.GetTickCount() -% lii.dwTime;
-}
+/// Milliseconds since a PERSON last touched this session's keyboard or mouse:
+/// a program's keep-awake nudge is not one (T4566, `input_clock_sink.zig`).
+pub const sessionIdleMs = @import("input_clock_sink.zig").sessionIdleMs;
 
 /// Whether a fullscreen app, a Direct3D game or presentation mode is in front.
 /// Unknown reads as "yes": the cost of a wrong yes is a later install, of a

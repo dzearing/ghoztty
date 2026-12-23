@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-23T10:28:57-08:00",
-    "commit":  "6c1c599b95",
+    "generated":  "2026-12-23T13:11:17-08:00",
+    "commit":  "fd7f9c1817",
     "uncommitted":  [
-
+                        "test/win32/update-auto-apply.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -567,7 +567,7 @@
                   "test/win32/unwired-hook-audit.ps1":  "a487661c2174d465a284ba42129a62996a3f14d84634962601136cc5c8a36c67",
                   "test/win32/update-apply.ps1":  "246ffffc4826ce5ef3cd70d14d66bb507bda06dd420e871b0b862933c3657c6d",
                   "test/win32/update-arm-failure.ps1":  "f83ee14adcbd496ec449c338f4087397072c710e4bfca200270262c4a8737398",
-                  "test/win32/update-auto-apply.ps1":  "3288154c1aae6e0f39bbfa513547dd3b1147c604086662c65d0388de911b4555",
+                  "test/win32/update-auto-apply.ps1":  "9db160591099a9f036873e3abb4fc92ac464daecd7177e518655a295de89ee1d",
                   "test/win32/update-check.ps1":  "7a2d23f92df22b33da2ba83417f23c006e598c2f0fe733285d6ec7c93057adaf",
                   "test/win32/update-click.ps1":  "e9a188b2404830b7245a8ded427f7496ada72e6ab261b64080c3a763865cd004",
                   "test/win32/update-consent.ps1":  "517612970c1552db2ab81a772712b7eab145162f65f0d043e2de6df081505bf9",
