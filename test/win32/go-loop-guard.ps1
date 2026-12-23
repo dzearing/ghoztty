@@ -933,6 +933,34 @@ if ($ready) {
             }
             Assert 'L12 a stood-down duplicate closes itself' $gone
         }
+
+        # T4563: a marked window that holds a SECOND terminal (on 2026-12-22 the
+        # user's own Claude session, restored beside the dead loop's pane) is
+        # unmarked and nothing in it is closed or typed into. L3-L5 above are the
+        # negative control: a one-pane duplicate is still closed.
+        $paneE = New-TestWindow 'exec-e'
+        if ($paneE) {
+            Ghoz @('+split', "--target=$($paneE.id)", '--name=exec-e-user', "--working-directory=$Repo") | Out-Null
+            $twoPanes = {
+                $j = Get-ListJson; $n = 0
+                if ($j) { foreach ($w in $j.data.windows) { if ($w.target -ne 'exec-e') { continue }
+                    foreach ($t in $w.tabs) { $acc = New-Object System.Collections.ArrayList; Find-Leaves $t.splits $acc; $n += $acc.Count } } }
+                $n
+            }
+            Assert 'L13 a marked window holding two terminals is open' (Wait-Cond { (& $twoPanes) -eq 2 })
+            Exec-Run @('mark', '-PaneId', $paneE.id) | Out-Null
+            Assert 'L13b it carries the marker' (Wait-Cond { (Get-WindowTitle 'exec-e') -like $laneMarkerLike })
+            $r = Exec-Run @('claim', '-PaneId', $paneA.id, '-GraceSeconds', 1)
+            Assert 'L14 claim names it SHARED, not a duplicate' `
+                ($r.Out -match 'SHARED marked window target=exec-e' -and $r.Out -notmatch 'DUPLICATE execution window target=exec-e')
+            Start-Sleep -Seconds 3
+            Assert 'L15 both of its panes are still open' ((& $twoPanes) -eq 2)
+            Assert 'L16 its marker is gone, so the next claim and the health check leave it alone' `
+                (Wait-Cond { $t = Get-WindowTitle 'exec-e'; $null -ne $t -and $t -notlike $laneMarkerLike })
+            $seenE = (Ghoz @('+read', "--name=$($paneE.id)", '--lines=20')).Out
+            Assert 'L17 nothing was typed into it' ($seenE -notmatch 'duplicate execution window')
+            Ghoz @('+close', '--target=exec-e') | Out-Null
+        } else { Assert 'L13 a marked window holding two terminals is open' $false }
         # Say so when the app itself is gone: every window assertion above then
         # measures its absence, and on 2026-09-23 that read as an L regression
         # when a concurrent harness's clean-slate reset had killed it (T1715).

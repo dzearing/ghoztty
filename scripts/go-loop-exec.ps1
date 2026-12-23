@@ -15,7 +15,9 @@
 #   1. takes the lock,
 #   2. on success marks this window and resolves any OTHER marked window as a
 #      duplicate - it messages that window (so its session is told why), then
-#      closes it, then CONTINUES; the user is never asked,
+#      closes it, then CONTINUES; the user is never asked. A marked window that
+#      holds more than one terminal pane is only unmarked, never messaged or
+#      closed: its other panes are not the loop's (2026-12-22, T4563),
 #   3. on BUSY stands down: messages the primary, unmarks, and closes itself.
 #
 # The arbiter is the lock, not a negotiation: whoever holds it is primary. That
@@ -884,6 +886,21 @@ switch ($Action) {
 
         foreach ($d in $dupes) {
             $pane = @($d.Panes)[0]
+            # A marked window that holds MORE than one terminal is not a loop's
+            # window alone, and its first pane is not known to be the loop's. On
+            # 2026-12-22 the app died with the loop window holding the user's own
+            # Claude session beside the loop pane; the relaunch restored that
+            # window with its '[go-loop]' title, this claim closed Panes[0] (the
+            # old loop pane, by luck of order) and left the title, and the next
+            # claim would have typed "this window is closing" into the user's
+            # session and closed it. So unpin the title and close nothing: a real
+            # duplicate loop in there still reaches its own claim, reads BUSY and
+            # stands itself down (section L of go-loop-guard.ps1).
+            if (@($d.Panes).Count -gt 1) {
+                $u = Clear-Mark $pane
+                "  SHARED marked window target=$($d.Target) holds $(@($d.Panes).Count) panes title=`"$($d.Title)`" - unmarked (exit $($u.Code)), nothing closed; a duplicate loop in it stands down at its own claim"
+                continue
+            }
             "  DUPLICATE execution window target=$($d.Target) pane=$pane title=`"$($d.Title)`""
             Send-Note $pane ("$Marker this window is a duplicate execution window. " +
                 "Pane $PaneId holds the loop lock and is primary. Stop working; this window is closing.") | Out-Null
