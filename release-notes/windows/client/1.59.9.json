@@ -1,0 +1,9 @@
+{
+  "version": "1.59.9",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The minimized-strip close and the remote pill light their hover through the shared button, and the old per-site painter is gone." }
+      ] }
+  ]
+}
