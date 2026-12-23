@@ -1558,5 +1558,28 @@
 </description>
             <enclosure url="https://github.com/dzearing/ghoztty/releases/download/v1.59.0/Ghoztty-1.59.0-arm64.dmg" type="application/octet-stream" sparkle:edSignature="TukAqhWBGyCToQynIXMCAN9yOhQx1H3aaFl6htYq8Y+dwqv1Reacjgkda2gznqPQaETYErn7C0JDYwsmqZwvBw==" length="27921558" />
         </item>
+        <item>
+            <title>Version 1.60.0</title>
+            <sparkle:version>1.60.0</sparkle:version>
+            <sparkle:shortVersionString>1.60.0</sparkle:shortVersionString>
+            <pubDate>Wed, 23 Dec 2026 22:00:37 +0000</pubDate>
+            <description>{
+  "version": "1.60.0",
+  "sections": [
+    { "title": "Pane layout",
+      "items": [
+        { "title": "Opening a minimized pane opens just that one", "text": "Click a minimized pane and only it opens. The other minimized panes stay where they are." },
+        { "title": "The pane you used least makes room", "text": "When a row is full, the pane you used least recently minimizes and moves to the edge, next to the other minimized panes. Panes you minimized yourself stay where you put them." },
+        { "title": "New panes fade in", "text": "When a pane opens, the other panes make room first and then the new one fades in, so it's easy to see where it went." }
+      ] },
+    { "title": "Splits",
+      "items": [
+        { "title": "New panes open next to the one you're in", "text": "⌘D opens a new pane to the left of the focused pane, and ⌘⇧D opens one above it. The pane menu offers Split Left and Split Up, and the sidebar's + adds new panes to the left. Side panes that an agent opens still appear on the right." }
+      ] }
+  ]
+}
+</description>
+            <enclosure url="https://github.com/dzearing/ghoztty/releases/download/v1.60.0/Ghoztty-1.60.0-arm64.dmg" type="application/octet-stream" sparkle:edSignature="JzrVBgJlDcBSn8Iw8fWHqbDhoxfCYMbuipNCcXFunTHixNDZtf+TzDiv+pLSW0ojRyO1eFztIPvP1zzx+5p6Dg==" length="27958261" />
+        </item>
     </channel>
 </rss>
