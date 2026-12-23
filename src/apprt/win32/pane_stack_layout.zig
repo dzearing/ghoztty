@@ -321,121 +321,15 @@ pub const Restack = union(enum) {
     collapse: Side,
     /// One more: the nearest item tucked on that side comes back out.
     expand: Side,
+    /// Item `index`, on show, becomes a blade where it stands (a header
+    /// double-click, ... Minimize): at the row's edge when it is at an end of
+    /// the run, in the middle of the row when it is not (Mac 9bc4487641).
+    minimize: usize,
 };
 
-/// A row the user collapsed: `count` of its items on show from `start`,
-/// whether or not the row would fit side by side.
-pub const Pin = struct {
-    start: usize,
-    count: usize,
-
-    /// Bring item `index` on show: the run grows to take it in, and when more
-    /// than `fits` would then be on show, the items at the far end from it
-    /// give way. Null when that shows all `n` items.
-    pub fn restoring(p: Pin, index: usize, fits: usize, n: usize) ?Pin {
-        var lower = @min(p.start, index);
-        var upper = @max(p.start + p.count - 1, index);
-        const most = @max(1, fits);
-        if (upper - lower + 1 > most) {
-            if (index < p.start) upper = lower + most - 1 else lower = upper + 1 - most;
-        }
-        const pin: Pin = .{ .start = lower, .count = upper - lower + 1 };
-        return if (pin.count >= n) null else pin;
-    }
-
-    /// What is left of the pin when the items at `removed` leave a row of `n`
-    /// (a pane closed, stashed, or moved away): the items on show close up
-    /// over the slots the others left, and tucked ones stay tucked on their
-    /// sides. When nothing on show is left, the item before the run comes on
-    /// show — or, with nothing before it, the one after. Null when what is
-    /// left all shows, or is no row at all.
-    pub fn removing(p: Pin, gpa: Allocator, removed: []const usize, n: usize) Allocator.Error!?Pin {
-        var origin: std.ArrayListUnmanaged(?usize) = .empty;
-        defer origin.deinit(gpa);
-        for (0..n) |i| {
-            if (std.mem.indexOfScalar(usize, removed, i) == null) try origin.append(gpa, i);
-        }
-        return p.carrying(origin.items);
-    }
-
-    /// The pin when items join a row, at `added` of the `n` it has now (a
-    /// split, a pane dropped or restored into it): one beside the run or
-    /// inside it is on show with it, and one among the tucked items is tucked
-    /// with them. Adding never brings a tucked item out.
-    pub fn adding(p: Pin, gpa: Allocator, added: []const usize, n: usize) Allocator.Error!?Pin {
-        const origin = try gpa.alloc(?usize, n);
-        defer gpa.free(origin);
-        var next: usize = 0;
-        for (origin, 0..) |*o, i| {
-            if (std.mem.indexOfScalar(usize, added, i) != null) {
-                o.* = null;
-            } else {
-                o.* = next;
-                next += 1;
-            }
-        }
-        return p.carrying(origin);
-    }
-
-    /// The pin when the row's items become `origin`: each one's index in the
-    /// row before, or null for one that joined it. Items keep the side of the
-    /// run they were on, and a reorder keeps the same items on show.
-    pub fn carrying(p: Pin, origin: []const ?usize) ?Pin {
-        if (origin.len <= 1) return null;
-        const run_end = p.start + p.count; // exclusive
-        var first: ?usize = null;
-        var last: ?usize = null;
-        for (origin, 0..) |o, i| {
-            const o_v = o orelse continue;
-            if (o_v >= p.start and o_v < run_end) {
-                if (first == null) first = i;
-                last = i;
-            }
-        }
-        var pin: Pin = undefined;
-        if (first) |f| {
-            var lower = f;
-            var upper = last.?;
-            while (lower > 0 and origin[lower - 1] == null) lower -= 1;
-            while (upper < origin.len - 1 and origin[upper + 1] == null) upper += 1;
-            pin = .{ .start = lower, .count = upper - lower + 1 };
-        } else {
-            var before: usize = 0;
-            var i = origin.len;
-            while (i > 0) {
-                i -= 1;
-                if (origin[i]) |o| if (o < p.start) {
-                    before = i;
-                    break;
-                };
-            }
-            pin = .{ .start = before, .count = 1 };
-        }
-        return if (pin.count >= origin.len) null else pin;
-    }
-
-    /// What `change` makes of a row of `n` items showing `run`; null when it
-    /// shows the whole row again.
-    pub fn restacking(run: Range, n: usize, change: Restack) ?Pin {
-        var pin: Pin = undefined;
-        switch (change) {
-            .collapse => |side| {
-                if (run.count() <= 1) return .{ .start = run.lo, .count = run.count() };
-                pin = .{ .start = if (side == .leading) run.lo + 1 else run.lo, .count = run.count() - 1 };
-            },
-            .expand => |side| {
-                const s = if (side == .leading) (if (run.lo > 0) run.lo - 1 else 0) else run.lo;
-                pin = .{ .start = s, .count = @min(n - s, run.count() + 1) };
-            },
-        }
-        return if (pin.count >= n) null else pin;
-    }
-
-    pub fn eql(a: ?Pin, b: ?Pin) bool {
-        if (a == null or b == null) return a == null and b == null;
-        return a.?.start == b.?.start and a.?.count == b.?.count;
-    }
-};
+/// A row the user collapsed: the hull of its items on show and the blades
+/// inside it (T4575, Mac 9bc4487641). Its own file, `pane_stack_pin.zig`.
+pub const Pin = @import("pane_stack_pin.zig").Pin;
 
 /// What a gutter of `row` dragged to `position` (the gutter's centre, from
 /// the row's start) makes of the row: any gutter - a divider, a grip between
@@ -1970,67 +1864,6 @@ test "pane_stack_layout: dividers know their row" {
         try testing.expectEqualSlices(Id, &ids_1_to_3, key);
     }
     try testing.expect(!seen[0] and seen[1] and seen[2]);
-}
-
-test "pane_stack_layout: squeezing a pane tucks the outermost on that side" {
-    try testing.expect(Pin.eql(.{ .start = 0, .count = 2 }, Pin.restacking(.{ .lo = 0, .hi = 2 }, 3, .{ .collapse = .trailing })));
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 2 }, Pin.restacking(.{ .lo = 0, .hi = 2 }, 3, .{ .collapse = .leading })));
-    // Down to one card on show, never none.
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 1 }, Pin.restacking(.{ .lo = 1, .hi = 1 }, 3, .{ .collapse = .leading })));
-}
-
-test "pane_stack_layout: widened all the way a row is side by side again" {
-    try testing.expect(Pin.eql(null, Pin.restacking(.{ .lo = 0, .hi = 1 }, 3, .{ .expand = .trailing })));
-    try testing.expect(Pin.eql(.{ .start = 0, .count = 2 }, Pin.restacking(.{ .lo = 1, .hi = 1 }, 4, .{ .expand = .leading })));
-}
-
-test "pane_stack_layout: clicking a minimized pane restores just that one" {
-    const pin: Pin = .{ .start = 0, .count = 2 };
-    try testing.expect(Pin.eql(.{ .start = 0, .count = 3 }, pin.restoring(2, 3, 4)));
-    // A pane on show changes nothing.
-    try testing.expect(Pin.eql(pin, pin.restoring(1, 3, 4)));
-    // Room for everything: the row is side by side again.
-    try testing.expect(Pin.eql(null, (Pin{ .start = 0, .count = 1 }).restoring(1, 2, 2)));
-}
-
-test "pane_stack_layout: without room the far edge minimizes instead" {
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 2 }, (Pin{ .start = 0, .count = 2 }).restoring(2, 2, 4)));
-    try testing.expect(Pin.eql(.{ .start = 0, .count = 2 }, (Pin{ .start = 1, .count = 2 }).restoring(0, 2, 4)));
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 3 }, (Pin{ .start = 0, .count = 2 }).restoring(3, 3, 4)));
-}
-
-test "pane_stack_layout: a pane leaving the run closes up over its slot" {
-    const gpa = testing.allocator;
-    // a b [c d] e f: c closes. d takes the run alone, between the same strips.
-    const pin: Pin = .{ .start = 2, .count = 2 };
-    try testing.expect(Pin.eql(.{ .start = 2, .count = 1 }, try pin.removing(gpa, &.{2}, 6)));
-    try testing.expect(Pin.eql(.{ .start = 2, .count = 1 }, try pin.removing(gpa, &.{3}, 6)));
-    // A strip closes: the run keeps its panes, shifted when it was before them.
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 2 }, try pin.removing(gpa, &.{0}, 6)));
-    try testing.expect(Pin.eql(.{ .start = 2, .count = 2 }, try pin.removing(gpa, &.{5}, 6)));
-    // Everything left fits in the run: side by side again.
-    try testing.expect(Pin.eql(null, try (Pin{ .start = 0, .count = 2 }).removing(gpa, &.{2}, 3)));
-    // A row of one is no row.
-    try testing.expect(Pin.eql(null, try (Pin{ .start = 0, .count = 1 }).removing(gpa, &.{1}, 2)));
-}
-
-test "pane_stack_layout: the only pane on show closing brings out its neighbour before" {
-    const gpa = testing.allocator;
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 1 }, try (Pin{ .start = 2, .count = 1 }).removing(gpa, &.{2}, 5)));
-    // Nothing before it: the one after.
-    try testing.expect(Pin.eql(.{ .start = 0, .count = 1 }, try (Pin{ .start = 0, .count = 1 }).removing(gpa, &.{0}, 4)));
-}
-
-test "pane_stack_layout: a pane joining beside the run comes on show" {
-    const gpa = testing.allocator;
-    const pin: Pin = .{ .start = 2, .count = 1 };
-    try testing.expect(Pin.eql(.{ .start = 2, .count = 2 }, try pin.adding(gpa, &.{3}, 6)));
-    try testing.expect(Pin.eql(.{ .start = 2, .count = 2 }, try pin.adding(gpa, &.{2}, 6)));
-    // Among the strips, it is one of them.
-    try testing.expect(Pin.eql(.{ .start = 3, .count = 1 }, try pin.adding(gpa, &.{0}, 6)));
-    try testing.expect(Pin.eql(.{ .start = 2, .count = 1 }, try pin.adding(gpa, &.{5}, 6)));
-    // Inside a run of two: between them.
-    try testing.expect(Pin.eql(.{ .start = 1, .count = 3 }, try (Pin{ .start = 1, .count = 2 }).adding(gpa, &.{2}, 5)));
 }
 
 test "pane_stack_layout: rows list every chain outermost first" {

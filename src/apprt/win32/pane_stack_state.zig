@@ -260,7 +260,7 @@ pub const PaneStackState = struct {
             const p = e.pin orelse continue;
             const index = itemIndex(items, id) orelse continue;
             if (index >= p.start and index < p.start + p.count) continue;
-            const restored = p.restoring(index, e.capacity orelse p.count, items.len);
+            const restored = p.restoringContiguous(index, e.capacity orelse p.count, items.len);
             if (restored == null or restored.?.count != p.count) self.clearShares(e);
             e.pin = restored;
             if (restored == null) self.clearItems(e);
@@ -306,7 +306,7 @@ pub const PaneStackState = struct {
         defer if (sizes) |s| gpa.free(s);
         var p: ?Pin = null;
         for (0..@max(1, times)) |_| {
-            p = Pin.restacking(run, row.items.len, change);
+            p = Pin.restacking(run, .initEmpty(), row.items.len, change);
             const next = p orelse break;
             run = .{ .lo = next.start, .hi = next.start + next.count - 1 };
             // The panes still on show keep the sizes they had; a pane coming
@@ -396,6 +396,12 @@ pub const PaneStackState = struct {
             .expand => |side| switch (side) {
                 .leading => try list.insert(gpa, 0, average),
                 .trailing => try list.append(gpa, average),
+            },
+            // Which share leaves needs the run; until the gestures read the
+            // tucked pin (T4577) the tree's ratios size the row again.
+            .minimize => {
+                list.deinit(gpa);
+                return null;
             },
         }
         var sum: f64 = 0;

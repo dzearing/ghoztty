@@ -80,7 +80,7 @@ pub fn focusAfter(state: *const PaneStackState, m: Minimizing, pane: Id) ?Id {
             .leading => index + 1,
             .trailing => if (index == 0) return null else index - 1,
         },
-        .expand => return null,
+        .expand, .minimize => return null,
     };
     if (target >= m.row.items.len) return null;
     var best: ?Id = null;

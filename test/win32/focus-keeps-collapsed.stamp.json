@@ -1,16 +1,15 @@
 {
     "guard":  "focus-keeps-collapsed",
     "script":  "test/win32/focus-keeps-collapsed.ps1",
-    "generated":  "2026-12-16T17:57:32-08:00",
-    "commit":  "fee8f706c4",
+    "generated":  "2026-12-23T15:10:04-08:00",
+    "commit":  "60129fca0b",
     "uncommitted":  [
                         "src/apprt/win32/pane_stack_layout.zig",
-                        "src/apprt/win32/pane_stack_state.zig",
-                        "test/win32/focus-keeps-collapsed.ps1"
+                        "src/apprt/win32/pane_stack_state.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/pane_stack_layout.zig":  "704329b382b38b510573bc604c4e6c0a3e111f9cbba727171b7d641da2965d69",
-                  "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
+                  "src/apprt/win32/pane_stack_layout.zig":  "88e92e3d02a53e75c37fb728dcbe4a5abc93f70ca012b254d786fd09dfa66184",
+                  "src/apprt/win32/pane_stack_state.zig":  "e388de448fe44bf976c51f6912833c48454a055d3b02a965c4b5921798f641fe",
                   "test/win32/focus-keeps-collapsed.ps1":  "e4957df5486f8a99436dca05eb6966c8028472ad7ff54a681bc0986283fc304e"
               },
     "code":  {
