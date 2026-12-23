@@ -1310,6 +1310,8 @@ pub const UiaStrip = struct {
     view_addr: usize,
     rect: strip_uia.Rect,
     paint: usize,
+    /// Its close button (T4537), in screen pixels; null where none is laid.
+    close: ?strip_uia.Rect = null,
 };
 
 /// The strips a screen reader can reach now, in reading order: every tucked
@@ -1331,6 +1333,7 @@ pub fn uiaStrips(self: *Window, out: []UiaStrip) usize {
             .view_addr = @intFromPtr(s.view),
             .rect = .{ .left = tl.x, .top = tl.y, .right = br.x, .bottom = br.y },
             .paint = i,
+            .close = strip_close.screenRect(hwnd, s, self.scale),
         };
         m += 1;
     }

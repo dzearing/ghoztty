@@ -1,23 +1,27 @@
 {
     "guard":  "pane-stack-strip-uia",
     "script":  "test/win32/pane-stack-strip-uia.ps1",
-    "generated":  "2026-12-22T23:36:26-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-23T02:48:30-08:00",
+    "commit":  "6d152969e1",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_gutters_strips.zig"
+                        "src/apprt/win32/strip_uia.zig",
+                        "src/apprt/win32/strip_uia_provider.zig",
+                        "src/apprt/win32/window_gutters_strips.zig",
+                        "src/apprt/win32/window_wndproc.zig",
+                        "test/win32/lib/UiaProbe.ps1",
+                        "test/win32/pane-stack-strip-uia.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/strip_uia.zig":  "b3aa56a2be440c387364d480521c68a6e77ca45eb6a6b2940a8df1208ece2507",
-                  "src/apprt/win32/strip_uia_provider.zig":  "e359159e2fa480a4e9d7794c81a3b58d61efacb5981b70f45df9330c48d55fc3",
+                  "src/apprt/win32/strip_uia.zig":  "44da7a93960bd24eaadafa74d20f08926bc454f35a1f950adc18446d5f3a0dbb",
+                  "src/apprt/win32/strip_uia_provider.zig":  "a5a724699b5225630eccc9909530f146b69bdbdd5db13b6bbcab59bec8525355",
                   "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
-                  "src/apprt/win32/window_gutters_strips.zig":  "1a6ba9377f7b1651299ad820cf1929a23ee98b4c1aebfc7c45261942d50a82ac",
-                  "src/apprt/win32/window_wndproc.zig":  "36dd155fe9dc4a0d3348fe0bfff849aea9c07d75a3391f2b8a5d6cec1eecf9a2",
-                  "test/win32/lib/UiaProbe.ps1":  "43ac262e5020429d7e25fd13eb1982b7f36e904df442c585bcc1a48734771f3f",
-                  "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5"
+                  "src/apprt/win32/window_gutters_strips.zig":  "fdd77f337d1cc8c995b58bd95182177470ada48b81cec453d86dd98e05556e9a",
+                  "src/apprt/win32/window_wndproc.zig":  "dd60a5d52e1be67f7ab819385f872f1e64d4706dc036c1b06bf7e21aed51fd6f",
+                  "test/win32/lib/UiaProbe.ps1":  "789e4544609e4f47c22debbcbff29b9c4a7e647978fca4e809dba2fabf404e85",
+                  "test/win32/pane-stack-strip-uia.ps1":  "a083e739b32a447ee020022a098b593f35c674adcb4213305fd9d943851576ae"
               },
     "code":  {
-                 "test/win32/lib/UiaProbe.ps1":  "code1:bb761b8eb96c1753f2700c7927a9790e2d3760bbf70fee3fb7a4a8493443afed",
-                 "test/win32/pane-stack-strip-uia.ps1":  "code1:3b24561bf2f9b061660214141c8b57b98a0d957bc881324fb22eb1b73d65ab2d"
+                 "test/win32/lib/UiaProbe.ps1":  "code1:86af979f6cbd325e6e29571efb688ba1c1a0ed25e99dcef2a8e9ff52b03a613f",
+                 "test/win32/pane-stack-strip-uia.ps1":  "code1:fca5e6888cf8ccdc6a409f4a82e11d7e26d62b77be38ae2514ed59a7337ec0fa"
              }
 }

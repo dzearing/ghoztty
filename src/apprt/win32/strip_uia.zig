@@ -21,6 +21,14 @@ pub const name_prefix = "Tucked pane: ";
 /// Mac's `accessibilityHelp`.
 pub const help_text = "Brings the pane forward";
 
+/// The strip's close button's accessible name (T4537): Mac's
+/// `PaneHeaderCloseButton` label, the header's own - `Close Tab` when the pane
+/// shares its place with others (`tabs`, `Window.paneTabCount`), else
+/// `Close Pane`. Its help text is the same words, as Mac's `help:` is.
+pub fn closeName(tabs: usize) []const u8 {
+    return if (tabs > 1) "Close Tab" else "Close Pane";
+}
+
 /// The strip's accessible name: `Tucked pane: <label>`, where `label` is the
 /// name the strip shows (`Window.paneStripLabel`, the banner title first).
 /// Cut to `buf` when the label is longer than it, never past it.
@@ -114,6 +122,33 @@ pub fn hitTest(rects: []const Rect, paint: []const usize, x: i32, y: i32) ?usize
     return best;
 }
 
+/// Which part of a strip an element is (T4537): the strip itself, or the close
+/// button it wears - the strip's one child.
+pub const Part = enum { strip, close };
+
+/// Where a step from `part` of a strip in direction `dir` lands within that
+/// strip: the strip's first and last child is its close button when it has
+/// one (`has_close`), and the close button's parent is the strip. Null when
+/// the step leaves the strip - a sibling step from a strip is the window's
+/// (`navigate`), and the close button has no siblings and no children.
+pub fn navigateWithin(part: Part, has_close: bool, dir: NavigateDirection) ?Part {
+    return switch (part) {
+        .strip => switch (dir) {
+            .first_child, .last_child => if (has_close) .close else null,
+            else => null,
+        },
+        .close => if (dir == .parent) .strip else null,
+    };
+}
+
+/// The part of a strip under (x, y), a point inside it, given its close
+/// button `close`: the button where it covers the point, as the window's own click
+/// routing has it (`strip_close.closeAt` before the strip).
+pub fn partAt(close: ?Rect, x: i32, y: i32) Part {
+    if (close) |c| if (c.contains(x, y)) return .close;
+    return .strip;
+}
+
 /// The strip's part of its UIA runtime id (after `UiaAppendRuntimeId`): the
 /// pane's address folded into 31 bits. Unique among the strips on show as
 /// long as no two panes share their address's low bits past the allocator's
@@ -123,6 +158,33 @@ pub fn runtimeIdPart(view_addr: usize) i32 {
     const mixed = folded ^ (folded >> 31);
     const v: i32 = @intCast(mixed & 0x7FFF_FFFF);
     return if (v == 0) 1 else v;
+}
+
+test "strip_uia: the close button is named like Mac's header close" {
+    try testing.expectEqualStrings("Close Pane", closeName(0));
+    try testing.expectEqualStrings("Close Pane", closeName(1));
+    try testing.expectEqualStrings("Close Tab", closeName(2));
+}
+
+test "strip_uia: a strip's one child is its close button, whose parent is the strip" {
+    try testing.expectEqual(@as(?Part, .close), navigateWithin(.strip, true, .first_child));
+    try testing.expectEqual(@as(?Part, .close), navigateWithin(.strip, true, .last_child));
+    try testing.expectEqual(@as(?Part, null), navigateWithin(.strip, false, .first_child));
+    try testing.expectEqual(@as(?Part, null), navigateWithin(.strip, true, .next_sibling));
+    try testing.expectEqual(@as(?Part, null), navigateWithin(.strip, true, .parent));
+    try testing.expectEqual(@as(?Part, .strip), navigateWithin(.close, true, .parent));
+    try testing.expectEqual(@as(?Part, null), navigateWithin(.close, true, .next_sibling));
+    try testing.expectEqual(@as(?Part, null), navigateWithin(.close, true, .previous_sibling));
+    try testing.expectEqual(@as(?Part, null), navigateWithin(.close, true, .first_child));
+}
+
+test "strip_uia: a point on the close button is the button, elsewhere the strip" {
+    const close: Rect = .{ .left = 10, .top = 10, .right = 30, .bottom = 30 };
+    try testing.expectEqual(Part.close, partAt(close, 10, 10));
+    try testing.expectEqual(Part.close, partAt(close, 29, 29));
+    try testing.expectEqual(Part.strip, partAt(close, 30, 20));
+    try testing.expectEqual(Part.strip, partAt(close, 5, 50));
+    try testing.expectEqual(Part.strip, partAt(null, 20, 20));
 }
 
 test "strip_uia: a strip is named like Mac's, prefix then the label" {

@@ -29,6 +29,13 @@
 #       does not replace it)
 #   U6) Invoke on a strip brings that pane on show and focuses it (+list
 #       --json), and its strip leaves the tree
+#   U7) (T4537) each strip has one child: its close button, a Button with
+#       AutomationId 'TuckedPaneStripClose', named and helped like Mac's
+#       header close ('Close Pane'), offering Invoke, its rectangle a small
+#       square inside its strip's
+#   U8) (T4537) Invoke on a strip's close button closes that pane where it is:
+#       +list holds one pane fewer, the strip leaves the tree, and the caret
+#       has not moved
 #
 # -NegativeControl inverts U1 to "the window lists NO strip buttons" - the
 # answer before T2122 - and MUST fail.
@@ -71,7 +78,9 @@ function Say($m) { Write-Host $m }
 
 function Stop-RepoInstances { [void](Stop-RepoGhoztty -Exe $exe -SettleMs 700) }
 
-$appArgs = @('--config-default-files=false', '--session-persistence=false', '--macos-pane-style=flat')
+# No close confirmation (U8): a fresh shell has nothing running, and the
+# dialog is the header's close path's own business, not this script's.
+$appArgs = @('--config-default-files=false', '--session-persistence=false', '--macos-pane-style=flat', '--confirm-close-surface=false')
 
 function Get-Panes([IntPtr]$top) {
     return @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Sort-Object Left)
@@ -106,6 +115,19 @@ function Focused-Pane-Name {
         return (Walk-Focused $tab.splits)
     }
     return $null
+}
+function Count-Leaves($node) {
+    if ($null -eq $node) { return 0 }
+    if ($node.type -eq 'leaf') { return 1 }
+    return (Count-Leaves $node.left) + (Count-Leaves $node.right)
+}
+function Pane-Count {
+    $j = List-Json
+    foreach ($tab in @($j.data.windows[0].tabs | ForEach-Object { $_ })) {
+        if (-not $tab.selected) { continue }
+        return (Count-Leaves $tab.splits)
+    }
+    return -1
 }
 function Get-Strips($dump) {
     return @($dump.Children | Where-Object { $_.AutomationId -eq 'TuckedPaneStrip' })
@@ -189,7 +211,7 @@ try {
 
     # ---- U1..U5 -----------------------------------------------------------------
     Say '== U1-U5: what a screen reader finds'
-    $dump = Get-UiaDump -Window $top -Desktop $td
+    $dump = Get-UiaDump -Window $top -Desktop $td -DescendInto 'TuckedPaneStrip'
     if ($dump.Error) { Write-TestAssertedNothing -Reason "the UIA probe could not read the window: $($dump.Error)" }
     foreach ($c in @($dump.Children)) {
         Say ("      child: '{0}' type={1} id={2} class={3} invoke={4} at {5},{6} {7}x{8}" -f $c.Name, $c.Type, $c.AutomationId, $c.Class, $c.Invoke, $c.X, $c.Y, $c.W, $c.H)
@@ -226,6 +248,23 @@ try {
     $paneKids = @($dump.Children | Where-Object { $_.Class -eq 'GhozttyTerminal' })
     Assert ($paneKids.Count -ge $shown.Count) "U5: the panes on show are still the window's children ($($paneKids.Count) terminal children, $($shown.Count) on show)"
 
+    # ---- U7: each strip's close button ------------------------------------------
+    Say '== U7: the close button a strip wears'
+    $closeOk = 0
+    foreach ($st in $strips) {
+        $kids = @($st.Kids)
+        foreach ($k in $kids) {
+            Say ("      '{0}' child: '{1}' help='{2}' type={3} id={4} invoke={5} at {6},{7} {8}x{9}" -f $st.Name, $k.Name, $k.Help, $k.Type, $k.AutomationId, $k.Invoke, $k.X, $k.Y, $k.W, $k.H)
+        }
+        if ($kids.Count -ne 1) { continue }
+        $k = $kids[0]
+        $square = [math]::Abs($k.W - $k.H) -le 1 -and $k.W -gt 0 -and $k.W -le $st.W
+        $within = $k.X -ge $st.X -and ($k.X + $k.W) -le ($st.X + $st.W) -and $k.Y -ge $st.Y -and ($k.Y + $k.H) -le ($st.Y + $st.H)
+        if ($k.AutomationId -eq 'TuckedPaneStripClose' -and $k.Type -eq 'ControlType.Button' -and
+            $k.Name -eq 'Close Pane' -and $k.Help -eq 'Close Pane' -and $k.Invoke -and $square -and $within) { $closeOk++ }
+    }
+    Assert ($strips.Count -gt 0 -and $closeOk -eq $strips.Count) "U7: every strip has one child, a 'Close Pane' Button with Invoke, a square inside the strip ($closeOk of $($strips.Count))"
+
     # ---- U6: Invoke brings the pane forward ------------------------------------
     Say '== U6: Invoke'
     $before = Focused-Pane-Name
@@ -247,6 +286,34 @@ try {
     $left = @(Get-Strips $after | Where-Object { $_.Name -eq $want })
     Assert ($null -eq $after.Error -and $left.Count -eq 0) "U6: $($t.Name)'s strip left the tree ($(@(Get-Strips $after).Count) strip(s) now)"
     Assert ((@(Get-Strips $after).Count) -eq $tucked.Count) "U6: the row still tucks $($tucked.Count) - another pane took the strip ($(@(Get-Strips $after).Count))"
+
+    # ---- U8: Invoke on a strip's close button closes the pane --------------------
+    Say '== U8: Invoke on a close button'
+    $victim = @(Get-Strips $after | Where-Object { $_.Name -ne $want })
+    if ($victim.Count -eq 0) { Write-TestAssertedNothing -Reason 'no strip left to close after U6' }
+    $vName = $victim[0].Name
+    $countBefore = Pane-Count
+    $caretBefore = Focused-Pane-Name
+    $res = Invoke-UiaButton -Window $top -Desktop $td -AutomationId 'TuckedPaneStrip' -Name $vName -ChildAutomationId 'TuckedPaneStripClose'
+    Say "      invoke close on '$vName': $res ($countBefore pane(s), caret on '$caretBefore')"
+    Assert ($res -eq 'OK') "U8: the close button's Invoke is accepted ($res)"
+    $deadline = (Get-Date).AddSeconds(10)
+    $countAfter = $countBefore
+    do {
+        Start-Sleep -Milliseconds 300
+        $countAfter = Pane-Count
+    } while ($countAfter -ne ($countBefore - 1) -and (Get-Date) -lt $deadline)
+    # settle: a caret moving after the close would do so within the layout's glide.
+    Start-Sleep -Milliseconds 900
+    Assert ($countBefore -gt 0 -and $countAfter -eq ($countBefore - 1)) "U8: +list holds one pane fewer ($countBefore -> $countAfter)"
+    $caretAfter = Focused-Pane-Name
+    Assert ($null -ne $caretBefore -and $caretAfter -eq $caretBefore) "U8: the caret stayed on '$caretBefore' (+list says '$caretAfter')"
+    # Unnamed panes share a strip name (the shell's title), so the oracle is
+    # one strip of that name fewer, not none.
+    $sameBefore = @(Get-Strips $after | Where-Object { $_.Name -eq $vName }).Count
+    $closed = Get-UiaDump -Window $top -Desktop $td
+    $sameAfter = @(Get-Strips $closed | Where-Object { $_.Name -eq $vName }).Count
+    Assert ($null -eq $closed.Error -and $sameAfter -eq ($sameBefore - 1)) "U8: the closed pane's strip left the tree ('$vName': $sameBefore -> $sameAfter)"
 
     Complete-TestBody
 } catch {

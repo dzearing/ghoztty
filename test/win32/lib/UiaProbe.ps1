@@ -14,10 +14,14 @@
 #   . (Join-Path $PSScriptRoot 'lib\UiaProbe.ps1')
 #   $dump = Get-UiaDump -Window $hwnd -Desktop $td
 #   Invoke-UiaButton -Window $hwnd -Desktop $td -AutomationId TuckedPaneStrip -Name 'Tucked pane: s2'
+#   $dump = Get-UiaDump -Window $hwnd -Desktop $td -DescendInto TuckedPaneStrip
+#   Invoke-UiaButton -Window $hwnd -Desktop $td -AutomationId TuckedPaneStrip -Name 'Tucked pane: s2' -ChildAutomationId TuckedPaneStripClose
 #
 # Dump shape (one object):
 #   Children : @( @{ Name; Help; Type; AutomationId; Class; Invoke; X; Y; W; H } )
 #              - the window element's direct children, in raw-view order
+#              - with -DescendInto <AutomationId> (T4537), each child carrying
+#                that id also has Kids: its own children, the same shape
 #   Error    : $null, or why the probe could not read the window
 
 Set-StrictMode -Version Latest
@@ -80,15 +84,29 @@ public static class GhozttyUiaProbe {
             (inv is bool && (bool)inv) ? "1" : "0", rect });
     }
 
-    public static string Dump(string desktop, long hwnd) {
+    public static string Dump(string desktop, long hwnd) { return Dump(desktop, hwnd, null); }
+
+    // T4537: a child whose AutomationId is `descendId` is followed by its own
+    // children, each as a SUB line naming the child's index.
+    public static string Dump(string desktop, long hwnd, string descendId) {
         return OnDesktop(desktop, delegate() {
             var root = AutomationElement.FromHandle(new IntPtr(hwnd));
             var sb = new StringBuilder();
             var walker = TreeWalker.RawViewWalker;
             var child = walker.GetFirstChild(root);
             int guard = 0;
+            int index = 0;
             while (child != null && guard++ < 200) {
                 sb.AppendLine(Line(child));
+                if (!String.IsNullOrEmpty(descendId) && child.Current.AutomationId == descendId) {
+                    var sub = walker.GetFirstChild(child);
+                    int g2 = 0;
+                    while (sub != null && g2++ < 50) {
+                        sb.AppendLine("SUB|" + index + "|" + Line(sub).Substring(6));
+                        sub = walker.GetNextSibling(sub);
+                    }
+                }
+                index++;
                 child = walker.GetNextSibling(child);
             }
             return sb.ToString();
@@ -136,6 +154,11 @@ public static class GhozttyUiaProbe {
     }
 
     public static string InvokeByName(string desktop, long hwnd, string automationId, string name) {
+        return InvokeByName(desktop, hwnd, automationId, name, null);
+    }
+
+    // T4537: with `childId`, invoke the found element's child of that id.
+    public static string InvokeByName(string desktop, long hwnd, string automationId, string name, string childId) {
         return OnDesktop(desktop, delegate() {
             var root = AutomationElement.FromHandle(new IntPtr(hwnd));
             var walker = TreeWalker.RawViewWalker;
@@ -144,8 +167,14 @@ public static class GhozttyUiaProbe {
             while (child != null && guard++ < 200) {
                 var c = child.Current;
                 if (c.AutomationId == automationId && c.Name == name) {
+                    var target = child;
+                    if (!String.IsNullOrEmpty(childId)) {
+                        target = walker.GetFirstChild(child);
+                        while (target != null && target.Current.AutomationId != childId) target = walker.GetNextSibling(target);
+                        if (target == null) return "ERROR child not found";
+                    }
                     object p;
-                    if (!child.TryGetCurrentPattern(InvokePattern.Pattern, out p)) return "ERROR no Invoke pattern";
+                    if (!target.TryGetCurrentPattern(InvokePattern.Pattern, out p)) return "ERROR no Invoke pattern";
                     ((InvokePattern)p).Invoke();
                     return "OK";
                 }
@@ -164,34 +193,46 @@ function Get-UiaDesktopName($Desktop) {
     return [string]$Desktop.Name
 }
 
+function ConvertFrom-UiaLine([string[]]$f) {
+    $r = @($f[6] -split ',' | ForEach-Object { [int]$_ })
+    return [pscustomobject]@{
+        Name         = $f[0]
+        Help         = $f[1]
+        Type         = $f[2]
+        AutomationId = $f[3]
+        Class        = $f[4]
+        Invoke       = ($f[5] -eq '1')
+        X            = $r[0]
+        Y            = $r[1]
+        W            = $r[2]
+        H            = $r[3]
+        Kids         = @()
+    }
+}
+
 function Get-UiaDump {
     param(
         [Parameter(Mandatory = $true)][IntPtr]$Window,
-        $Desktop
+        $Desktop,
+        [string]$DescendInto = ''
     )
-    $raw = [GhozttyUiaProbe]::Dump((Get-UiaDesktopName $Desktop), [long]$Window)
+    $raw = [GhozttyUiaProbe]::Dump((Get-UiaDesktopName $Desktop), [long]$Window, $DescendInto)
     if ($null -eq $raw) { $raw = '' }
     if ($raw.StartsWith('ERROR')) {
         return [pscustomobject]@{ Children = @(); Error = $raw }
     }
-    $kids = @()
+    $kids = New-Object System.Collections.ArrayList
     foreach ($line in ($raw -split "`r?`n")) {
-        if (-not $line.StartsWith('CHILD|')) { continue }
-        $f = $line -split '\|'
-        $r = @($f[7] -split ',' | ForEach-Object { [int]$_ })
-        $kids += [pscustomobject]@{
-            Name         = $f[1]
-            Help         = $f[2]
-            Type         = $f[3]
-            AutomationId = $f[4]
-            Class        = $f[5]
-            Invoke       = ($f[6] -eq '1')
-            X            = $r[0]
-            Y            = $r[1]
-            W            = $r[2]
-            H            = $r[3]
+        if ($line.StartsWith('CHILD|')) {
+            $f = @($line -split '\|')
+            [void]$kids.Add((ConvertFrom-UiaLine $f[1..7]))
+        } elseif ($line.StartsWith('SUB|')) {
+            $f = @($line -split '\|')
+            $parent = $kids[[int]$f[1]]
+            $parent.Kids = @($parent.Kids) + @(ConvertFrom-UiaLine $f[2..8])
         }
     }
+    $kids = @($kids)
     return [pscustomobject]@{ Children = $kids; Error = $null }
 }
 
@@ -200,9 +241,10 @@ function Invoke-UiaButton {
         [Parameter(Mandatory = $true)][IntPtr]$Window,
         $Desktop,
         [Parameter(Mandatory = $true)][string]$AutomationId,
-        [Parameter(Mandatory = $true)][string]$Name
+        [Parameter(Mandatory = $true)][string]$Name,
+        [string]$ChildAutomationId = ''
     )
-    return [GhozttyUiaProbe]::InvokeByName((Get-UiaDesktopName $Desktop), [long]$Window, $AutomationId, $Name)
+    return [GhozttyUiaProbe]::InvokeByName((Get-UiaDesktopName $Desktop), [long]$Window, $AutomationId, $Name, $ChildAutomationId)
 }
 
 # T4080: is text containing $Needle reachable by UI Automation under $Window?

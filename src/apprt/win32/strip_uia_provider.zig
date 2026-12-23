@@ -42,6 +42,16 @@
 //! `Invoke` arrives over COM inside a message the window is already handling.
 //! It posts the request back (`Window.WM_APP_STRIP_INVOKE`) and returns, and
 //! the pane is brought forward from the message loop exactly as a click is.
+//!
+//! ## The close button (T4537)
+//!
+//! Each strip wears the pane header's close button (`strip_close`, T4533),
+//! and its element has that button as its one child: a Button named like
+//! Mac's (`Close Pane`, or `Close Tab` on a tabbed place), over the button's
+//! square, whose Invoke posts `strip_close.WM_APP_STRIP_CLOSE_INVOKE` and so
+//! closes the pane where it is, as a click on the button does. It is the same
+//! object type as the strip (`Strip`, `part = .close`), identified by its pane
+//! the same way.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
@@ -49,6 +59,7 @@ const w32 = @import("win32.zig");
 const com = @import("com.zig");
 const strip_uia = @import("strip_uia.zig");
 const Window = @import("Window.zig");
+const strip_close = @import("strip_close.zig");
 
 const GUID = com.GUID;
 const HRESULT = com.HRESULT;
@@ -86,6 +97,9 @@ const MAX_STRIPS = 64;
 /// The `AutomationId` / `ClassName` a test or a script can find a strip by.
 const automation_id = "TuckedPaneStrip";
 const class_name = "GhozttyTuckedPaneStrip";
+/// The same for a strip's close button (T4537).
+const close_automation_id = "TuckedPaneStripClose";
+const close_class_name = "GhozttyTuckedPaneStripClose";
 
 const IID_IRawElementProviderSimple: GUID = .{ .Data1 = 0xd6dd68d1, .Data2 = 0x86fd, .Data3 = 0x4332, .Data4 = .{ 0x86, 0x66, 0x9a, 0xbe, 0xde, 0xa2, 0xd2, 0x4c } };
 const IID_IRawElementProviderFragment: GUID = .{ .Data1 = 0xf7063da8, .Data2 = 0x8359, .Data3 = 0x439c, .Data4 = .{ 0x92, 0x97, 0xbb, 0xc5, 0x29, 0x9a, 0x7d, 0x87 } };
@@ -406,7 +420,7 @@ pub const Root = struct {
             return com.S_OK;
         }
         const to = strip_uia.navigate(list.len, from, d) orelse return com.S_OK;
-        const s = Strip.create(self, list[to].view_addr) catch return E_OUTOFMEMORY;
+        const s = Strip.create(self, list[to].view_addr, .strip) catch return E_OUTOFMEMORY;
         out.* = @ptrCast(&s.fragment);
         return com.S_OK;
     }
@@ -421,8 +435,11 @@ pub const Root = struct {
             rects[i] = s.rect;
             paint[i] = s.paint;
         }
-        const hit = strip_uia.hitTest(rects[0..list.len], paint[0..list.len], @intFromFloat(@floor(x)), @intFromFloat(@floor(y))) orelse return com.S_OK;
-        const s = Strip.create(self, list[hit].view_addr) catch return E_OUTOFMEMORY;
+        const px: i32 = @intFromFloat(@floor(x));
+        const py: i32 = @intFromFloat(@floor(y));
+        const hit = strip_uia.hitTest(rects[0..list.len], paint[0..list.len], px, py) orelse return com.S_OK;
+        const part = strip_uia.partAt(list[hit].close, px, py);
+        const s = Strip.create(self, list[hit].view_addr, part) catch return E_OUTOFMEMORY;
         out.* = @ptrCast(&s.fragment);
         return com.S_OK;
     }
@@ -434,7 +451,7 @@ fn indexOf(list: []const Window.UiaStrip, view_addr: usize) ?usize {
 }
 
 // ---------------------------------------------------------------------------
-// Strip: one tucked pane's strip.
+// Strip: one tucked pane's strip, or the close button it wears.
 // ---------------------------------------------------------------------------
 
 const Strip = struct {
@@ -447,6 +464,8 @@ const Strip = struct {
     /// The pane, by address: compared against the strips on show, never
     /// dereferenced here.
     view_addr: usize,
+    /// The strip itself, or its close button (T4537).
+    part: strip_uia.Part,
 
     const S = Thunks(Strip, "simple");
     const F = Thunks(Strip, "fragment");
@@ -493,17 +512,19 @@ const Strip = struct {
         .Release = F.release,
         .Navigate = struct {
             fn f(p: P, dir: i32, out: *?*anyopaque) callconv(.winapi) HRESULT {
-                const self = F.obj(p);
-                return self.root.navigateFrom(self.view_addr, dir, out);
+                return F.obj(p).navigate(dir, out);
             }
         }.f,
         .GetRuntimeId = struct {
             fn f(p: P, out: *?*SAFEARRAY) callconv(.winapi) HRESULT {
                 const self = F.obj(p);
                 out.* = null;
-                const sa = SafeArrayCreateVector(VT_I4, 0, 2) orelse return E_OUTOFMEMORY;
-                const parts = [2]i32{ UiaAppendRuntimeId, strip_uia.runtimeIdPart(self.view_addr) };
-                for (parts, 0..) |v, i| {
+                // A close button's id is its strip's plus one more part, so
+                // the two never collide.
+                const parts = [3]i32{ UiaAppendRuntimeId, strip_uia.runtimeIdPart(self.view_addr), 1 };
+                const len: u32 = if (self.part == .close) 3 else 2;
+                const sa = SafeArrayCreateVector(VT_I4, 0, len) orelse return E_OUTOFMEMORY;
+                for (parts[0..len], 0..) |v, i| {
                     const idx: i32 = @intCast(i);
                     if (com.failed(SafeArrayPutElement(sa, &idx, &v))) {
                         _ = SafeArrayDestroy(sa);
@@ -519,11 +540,15 @@ const Strip = struct {
                 const self = F.obj(p);
                 out.* = .{ .left = 0, .top = 0, .width = 0, .height = 0 };
                 const s = self.current() orelse return UIA_E_ELEMENTNOTAVAILABLE;
+                const r = switch (self.part) {
+                    .strip => s.rect,
+                    .close => s.close orelse return UIA_E_ELEMENTNOTAVAILABLE,
+                };
                 out.* = .{
-                    .left = @floatFromInt(s.rect.left),
-                    .top = @floatFromInt(s.rect.top),
-                    .width = @floatFromInt(s.rect.right - s.rect.left),
-                    .height = @floatFromInt(s.rect.bottom - s.rect.top),
+                    .left = @floatFromInt(r.left),
+                    .top = @floatFromInt(r.top),
+                    .width = @floatFromInt(r.right - r.left),
+                    .height = @floatFromInt(r.bottom - r.top),
                 };
                 return com.S_OK;
             }
@@ -559,15 +584,19 @@ const Strip = struct {
             fn f(p: P) callconv(.winapi) HRESULT {
                 const self = I.obj(p);
                 const w = self.root.window orelse return UIA_E_ELEMENTNOTAVAILABLE;
-                if (self.current() == null) return UIA_E_ELEMENTNOTAVAILABLE;
-                if (!w.uiaInvokeStrip(self.view_addr)) return UIA_E_ELEMENTNOTAVAILABLE;
+                const s = self.current() orelse return UIA_E_ELEMENTNOTAVAILABLE;
+                const posted = switch (self.part) {
+                    .strip => w.uiaInvokeStrip(self.view_addr),
+                    .close => s.close != null and strip_close.uiaInvoke(w, self.view_addr),
+                };
+                if (!posted) return UIA_E_ELEMENTNOTAVAILABLE;
                 return com.S_OK;
             }
         }.f,
     };
 
     /// Born with one reference: the caller's out-parameter's.
-    fn create(root: *Root, view_addr: usize) Allocator.Error!*Strip {
+    fn create(root: *Root, view_addr: usize, part: strip_uia.Part) Allocator.Error!*Strip {
         const self = try root.alloc.create(Strip);
         _ = root.addRef();
         self.* = .{
@@ -577,8 +606,24 @@ const Strip = struct {
             .refs = 1,
             .root = root,
             .view_addr = view_addr,
+            .part = part,
         };
         return self;
+    }
+
+    /// A step from this element: within its strip (the strip's child, the
+    /// button's parent), else among the strips, which only a strip takes.
+    fn navigate(self: *Strip, dir: i32, out: *?*anyopaque) HRESULT {
+        out.* = null;
+        const s = self.current() orelse return UIA_E_ELEMENTNOTAVAILABLE;
+        const d: strip_uia.NavigateDirection = @enumFromInt(dir);
+        if (strip_uia.navigateWithin(self.part, s.close != null, d)) |to| {
+            const e = Strip.create(self.root, self.view_addr, to) catch return E_OUTOFMEMORY;
+            out.* = @ptrCast(&e.fragment);
+            return com.S_OK;
+        }
+        if (self.part == .close) return com.S_OK;
+        return self.root.navigateFrom(self.view_addr, dir, out);
     }
 
     fn destroy(self: *Strip) void {
@@ -619,6 +664,7 @@ const Strip = struct {
     fn property(self: *Strip, prop: i32, out: *VARIANT) HRESULT {
         out.* = .{};
         const w = self.root.window orelse return UIA_E_ELEMENTNOTAVAILABLE;
+        if (self.part == .close) return self.closeProperty(w, prop, out);
         switch (prop) {
             UIA_NamePropertyId => {
                 var label_buf: [512]u8 = undefined;
@@ -630,6 +676,24 @@ const Strip = struct {
             UIA_ControlTypePropertyId => putI4(out, UIA_ButtonControlTypeId),
             UIA_AutomationIdPropertyId => return putBstr(out, automation_id),
             UIA_ClassNamePropertyId => return putBstr(out, class_name),
+            UIA_IsKeyboardFocusablePropertyId => putBool(out, false),
+            UIA_IsEnabledPropertyId => putBool(out, true),
+            UIA_IsInvokePatternAvailablePropertyId => putBool(out, true),
+            else => {},
+        }
+        return com.S_OK;
+    }
+
+    /// The close button's properties: Mac's label, which is also its help.
+    fn closeProperty(self: *Strip, w: *Window, prop: i32, out: *VARIANT) HRESULT {
+        switch (prop) {
+            UIA_NamePropertyId, UIA_HelpTextPropertyId => {
+                const n = strip_close.uiaName(w, self.view_addr) orelse return UIA_E_ELEMENTNOTAVAILABLE;
+                return putBstr(out, n);
+            },
+            UIA_ControlTypePropertyId => putI4(out, UIA_ButtonControlTypeId),
+            UIA_AutomationIdPropertyId => return putBstr(out, close_automation_id),
+            UIA_ClassNamePropertyId => return putBstr(out, close_class_name),
             UIA_IsKeyboardFocusablePropertyId => putBool(out, false),
             UIA_IsEnabledPropertyId => putBool(out, true),
             UIA_IsInvokePatternAvailablePropertyId => putBool(out, true),

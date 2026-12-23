@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-23T02:10:33-08:00",
-    "commit":  "6f72aa2da9",
+    "generated":  "2026-12-23T03:19:24-08:00",
+    "commit":  "29d4c5f082",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-glide.ps1"
+                        "test/win32/pane-stack-strip-uia.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -376,7 +376,7 @@
                   "test/win32/pane-stack-slide.ps1":  "66301ec5e15c5858966d5fb8b9f9bf3eeaf6fadbd2d64b56345ab0f934332680",
                   "test/win32/pane-stack-strip.ps1":  "8d93c403c9289e78513721e74ff484244c3d28bcf6affa0c463dd2fa03fb6292",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
-                  "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
+                  "test/win32/pane-stack-strip-uia.ps1":  "a083e739b32a447ee020022a098b593f35c674adcb4213305fd9d943851576ae",
                   "test/win32/pane-stack-unfold.ps1":  "97a01c4bc8e4e3ed0596f7478c858852b07d0026084a292aabdc0ebe121d616b",
                   "test/win32/pane-tab-drop.ps1":  "ffdf555b35227298fbceab81becd8a9ac1bfa546c9c03ccf26fba24c0c0d6ccf",
                   "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af",

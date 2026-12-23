@@ -522,6 +522,10 @@ pub fn windowWndProc(
             window.invokeStripFromUia(@bitCast(lparam));
             return 0;
         },
+        strip_close.WM_APP_STRIP_CLOSE_INVOKE => {
+            strip_close.invokeFromUia(window, @bitCast(lparam));
+            return 0;
+        },
         w32.WM_TIMER => {
             if (wparam == RESIZE_TRACE_FLUSH_TIMER_ID) {
                 window.resizeTraceFlushTick(hwnd);

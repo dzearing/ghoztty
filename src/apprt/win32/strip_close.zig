@@ -13,6 +13,11 @@
 //!   strip drag (`window_wndproc` asks `closeAt` before the strip).
 //! - The strip's name stops before it (`pane_stack_strip.labelSpan`).
 //!
+//! A screen reader finds it too (T4537): the strip's UI Automation element
+//! (`strip_uia_provider`) has it as its one child, a Button named like Mac's
+//! (`strip_uia.closeName`) whose Invoke posts `WM_APP_STRIP_CLOSE_INVOKE` back
+//! to the message loop, where `invokeFromUia` presses it as a click does.
+//!
 //! It is the shared chrome button (T4559): the GDI fallback paints it with
 //! `chrome_button_paint.paint` (`paintGdi`), and the desk, which lays names
 //! into its picture from cached coverage (T2871, `layDeskStripNames`), lays
@@ -32,6 +37,7 @@ const chrome_button = @import("chrome_button.zig");
 const chrome_button_paint = @import("chrome_button_paint.zig");
 const color_math = @import("color_math.zig");
 const window_gutters_strips = @import("window_gutters_strips.zig");
+const strip_uia = @import("strip_uia.zig");
 
 const TuckedStrip = window_gutters_strips.TuckedStrip;
 const Rgb = color_math.Rgb;
@@ -70,6 +76,48 @@ fn buttonOf(s: TuckedStrip, scale: f32) ?pane_stack_strip.Rect {
 
 fn contains(r: pane_stack_strip.Rect, x: i32, y: i32) bool {
     return x >= r.left and x < r.right and y >= r.top and y < r.bottom;
+}
+
+/// A screen reader invoked a strip's close button (T4537): lParam is the pane,
+/// by address. Posted from inside a UI Automation call, so the press runs from
+/// the message loop, as a click's does.
+pub const WM_APP_STRIP_CLOSE_INVOKE: u32 = w32.WM_APP + 62;
+
+/// The close button of strip `s` in screen pixels, for the strip's UI
+/// Automation element (`Window.uiaStrips`); null where it lays none.
+pub fn screenRect(hwnd: w32.HWND, s: TuckedStrip, scale: f32) ?strip_uia.Rect {
+    const r = buttonOf(s, scale) orelse return null;
+    var tl: w32.POINT = .{ .x = r.left, .y = r.top };
+    var br: w32.POINT = .{ .x = r.right, .y = r.bottom };
+    _ = w32.ClientToScreen(hwnd, &tl);
+    _ = w32.ClientToScreen(hwnd, &br);
+    return .{ .left = tl.x, .top = tl.y, .right = br.x, .bottom = br.y };
+}
+
+/// The accessible name of strip `view_addr`'s close button, or null when it is
+/// not a strip on show any more.
+pub fn uiaName(win: *Window, view_addr: usize) ?[]const u8 {
+    const view = win.uiaStripView(view_addr) orelse return null;
+    return strip_uia.closeName(win.paneTabCount(view));
+}
+
+/// A screen reader invoked strip `view_addr`'s close button: post it back to
+/// the message loop. False when the window cannot take it.
+pub fn uiaInvoke(win: *Window, view_addr: usize) bool {
+    const hwnd = win.hwnd orelse return false;
+    return w32.PostMessageW(hwnd, WM_APP_STRIP_CLOSE_INVOKE, 0, @bitCast(view_addr)) != 0;
+}
+
+/// `WM_APP_STRIP_CLOSE_INVOKE`: press the close button of strip `view_addr`,
+/// if it is still a strip - the layout may have moved on since the ask. May
+/// free the pane and the window: nothing after.
+pub fn invokeFromUia(win: *Window, view_addr: usize) void {
+    const view = win.uiaStripView(view_addr) orelse {
+        log.info("strip close invoke from UI Automation ignored: no longer a tucked strip", .{});
+        return;
+    };
+    log.info("strip close invoked from UI Automation", .{});
+    press(win, view);
 }
 
 /// The tucked pane whose close button is under window point (x, y): only the
