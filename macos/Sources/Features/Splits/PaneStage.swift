@@ -40,8 +40,9 @@ struct PaneStage: NSViewRepresentable {
     /// In paint order (the tree's leaf order, which `PaneLayout` guarantees).
     let cards: [Card]
     let size: CGSize
-    /// Each stack's visible run: when only these change, the cards slide.
-    let runs: [ClosedRange<Int>]
+    /// Each stack's items on show (its run, and the blades inside it): when
+    /// only these change, the cards slide.
+    let runs: [PaneLayout.Pin]
     /// A divider or grip drag is under way (`PaneStackState.isGesturing`).
     let isGesturing: Bool
     /// Told when a drag ends, so a glide settles though nothing redraws the
@@ -69,7 +70,7 @@ struct PaneStage: NSViewRepresentable {
 
 final class PaneStageView: NSView {
     private var cards: [UUID: PaneCardView] = [:]
-    private var lastRuns: [ClosedRange<Int>]?
+    private var lastRuns: [PaneLayout.Pin]?
     private var lastSize: CGSize?
 
     /// A strip let go of mid-drag gliding back to its place (`settle`).
@@ -175,7 +176,7 @@ final class PaneStageView: NSView {
     }
 
     func apply(
-        cards: [PaneStage.Card], environment: EnvironmentValues, size: CGSize, runs: [ClosedRange<Int>],
+        cards: [PaneStage.Card], environment: EnvironmentValues, size: CGSize, runs: [PaneLayout.Pin],
         isGesturing: Bool, style: PaneStage.Style
     ) {
         // A change in which cards are on show glides (`glide`), and so does
@@ -243,6 +244,8 @@ final class PaneStageView: NSView {
                 return view
             }()
             view.apply(card, environment: environment, style: style)
+            // Nothing glides, so nothing makes room: a new pane is simply there.
+            if observed?.arrivals.removeValue(forKey: id) != nil { view.alphaValue = 1 }
             order.append(view)
             observed?.drawnCards[id] = card.leaf.isTucked ? nil : card.leaf.frame
         }
@@ -320,7 +323,7 @@ final class PaneStageView: NSView {
 
     /// Tests: whether the cards are gliding, and the runs last laid out.
     var isGlidingForTesting: Bool { glide != nil }
-    var runsForTesting: [ClosedRange<Int>]? { lastRuns }
+    var runsForTesting: [PaneLayout.Pin]? { lastRuns }
 
     /// How quickly a glide closes on its target: about 90% in 0.1s.
     static let glideTime: CFTimeInterval = 0.045
@@ -479,10 +482,24 @@ final class PaneStageView: NSView {
         let k = waiting || !ease || !laidOut ? 0 : 1 - exp(-(now - glide.last) / Self.glideTime)
         glide.last = now
         var settled = true
+        // A pane new to the window (`PaneStackState.arrivals`) is not drawn
+        // while the others make room for it; once they are all but there
+        // (`arrivalLanded`), it fades in where it is.
+        let arrivals = observed?.arrivals ?? [:]
+        let landed = glide.targets.allSatisfy { id, card in
+            guard arrivals[id] == nil, let drawn = glide.drawn[id] else { return true }
+            let to = Self.target(card.leaf)
+            return abs(drawn.minX - to.minX) <= Self.arrivalLanded && abs(drawn.minY - to.minY) <= Self.arrivalLanded
+                && abs(drawn.maxX - to.maxX) <= Self.arrivalLanded && abs(drawn.maxY - to.maxY) <= Self.arrivalLanded
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (id, card) in glide.targets {
             guard let view = cards[id], let from = glide.drawn[id] else { continue }
+            if let began = arrivals[id] {
+                settled = false
+                view.alphaValue = arrivalOpacity(id, began: began, landed: landed, now: now)
+            }
             let to = Self.target(card.leaf)
             func ease(_ a: CGFloat, _ b: CGFloat) -> CGFloat { abs(b - a) < 0.5 ? b : a + (b - a) * k }
             let next = CGRect(
@@ -580,6 +597,27 @@ final class PaneStageView: NSView {
         NotificationCenter.default.post(name: Self.didStep, object: self)
     }
 
+    /// How near its place every other card must be before a new pane fades
+    /// in: by then the eye reads the room as made, and nothing fades in
+    /// under or over a card still moving.
+    static let arrivalLanded: CGFloat = 4
+
+    /// How long a new pane takes to fade in, eased out (fast, then
+    /// settling), so it reads as arriving.
+    static let arrivalFade: CFTimeInterval = 0.32
+
+    /// A new pane's opacity this step: none until the room is made
+    /// (`landed`), then the fade — over, it is a card like any other.
+    private func arrivalOpacity(_ id: UUID, began: CFTimeInterval, landed: Bool, now: CFTimeInterval) -> CGFloat {
+        guard began > 0 else {
+            if landed { observed?.arrivals[id] = now }
+            return 0
+        }
+        let t = Swift.min(1, (now - began) / Self.arrivalFade)
+        if t >= 1 { observed?.arrivals[id] = nil }
+        return CGFloat(1 - pow(1 - t, 3))
+    }
+
     /// Posted after every glide step, and when a glide ends.
     static let didStep = Notification.Name("PaneStageViewDidStep")
 
@@ -622,6 +660,8 @@ final class PaneStageView: NSView {
         CATransaction.setDisableActions(true)
         for (id, card) in glide.targets {
             guard let view = cards[id] else { continue }
+            view.alphaValue = 1
+            observed?.arrivals[id] = nil
             view.glideAnchor = nil
             // Placed first, so a card that went into its strip keeps its
             // content at the size it was held at.

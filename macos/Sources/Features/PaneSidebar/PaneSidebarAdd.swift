@@ -77,17 +77,18 @@ extension BaseTerminalController {
 /// the palette, a pane's context menu, the sidebar's + — app-wide, for the
 /// window row's + to repeat. Programmatic splits (`ghoztty +split`,
 /// AppleScript, App Intents) call `newSplit` directly and never get here, so
-/// an agent laying out panes doesn't skew it. Defaults to right.
+/// an agent laying out panes doesn't skew it. Defaults to left: a new pane
+/// opens before the focused one, as ⌘D does.
 @MainActor
 enum PaneSplitMemory {
-    private(set) static var lastManual: SplitTree<PaneView>.NewDirection = .right
+    private(set) static var lastManual: SplitTree<PaneView>.NewDirection = .left
 
     static func noteManualSplit(_ direction: SplitTree<PaneView>.NewDirection) {
         lastManual = direction
     }
 
     /// Tests only: back to the default.
-    static func reset() { lastManual = .right }
+    static func reset() { lastManual = .left }
 }
 
 extension SplitTree<PaneView>.NewDirection {

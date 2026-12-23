@@ -6,12 +6,12 @@ import QuartzCore
 ///
 /// Bringing a tucked pane forward is not an operation of its own: it is
 /// FOCUSING the pane, however that happens (a click on its tab, `goto_split`,
-/// the pane sidebar, `ghoztty://focus/…`), and the row slides to show it. A row
-/// the user is not working in keeps showing the panes they last looked at
-/// there, because those are still the most recent of its panes.
+/// the pane sidebar, `ghoztty://focus/…`): that pane comes on show, and no
+/// other — the blades between it and the panes on show stay blades, in the
+/// middle of the row (`PaneLayout.Pin`). A row the user is not working in
+/// keeps showing the panes they last looked at there.
 ///
-/// Ephemeral: a relaunch starts from the focused pane, like the window does,
-/// with every row side by side again where it fits.
+/// Saved with the window (`Persisted`), so a relaunch puts every blade back.
 final class PaneStackState: ObservableObject {
     /// Pane ids, most recently focused first.
     @Published private(set) var recency: [UUID] = []
@@ -61,21 +61,98 @@ final class PaneStackState: ObservableObject {
         recency = Self.noting(id, in: recency)
     }
 
-    /// A pane minimized in a collapsed row (one of `keys`) comes back: the
-    /// run grows to take it in, sharing the space out evenly, and only when
-    /// that won't fit does a pane on the far edge minimize to make room. A
-    /// pane already in the run stays put, even when the window is too small
-    /// to show all of it: the layout shows the part around the focus.
+    /// A pane minimized in a collapsed row (one of `keys`) comes back, and
+    /// no other: it comes on show where it is, the space shared out evenly,
+    /// and the blades between it and the panes on show stay blades
+    /// (`Pin.restoring`). Only when the row has no room for it does a pane
+    /// on show give way: the one used least recently, swept to the row's
+    /// edge (`sweepToEdge`). A pane already on show stays put, even when the
+    /// window is too small to show all of the row: the layout shows the part
+    /// around the focus.
     private func bringOnShow(_ id: UUID, in keys: [Set<UUID>]) {
         for key in keys where key.contains(id) {
             guard let pin = pins[key], let items = pinnedItems[key],
                   let index = items.firstIndex(where: { $0.contains(id) }),
-                  !(pin.start..<(pin.start + pin.count)).contains(index)
+                  !pin.shows(index)
             else { continue }
-            let restored = pin.restoring(index, fits: capacity[key] ?? pin.count, of: items.count)
-            if restored?.count != pin.count { shares[key] = nil }
-            pins[key] = restored
-            if restored == nil { pinnedItems[key] = nil }
+            let rank = itemRank(items)
+            let made = if let room = room[key], room.items == items.count {
+                pin.restoringGivingWay(index, of: items.count, fits: room.fits, rank: rank)
+            } else {
+                pin.restoringGivingWay(
+                    index, of: items.count, fits: { [most = pin.shown.count + 1] in $0.shown.count <= most },
+                    rank: rank)
+            }
+            if made.pin?.shown.count != pin.shown.count { shares[key] = nil }
+            pins[key] = made.pin
+            if made.pin == nil { pinnedItems[key] = nil }
+            if let restored = made.pin { sweepToEdge(items, gaveWay: made.gaveWay, showing: restored) }
+        }
+    }
+
+    /// How recently each of a row's items had focus: its panes' best rank.
+    private func itemRank(_ items: [[UUID]]) -> (Int) -> Int? {
+        let ranks = Dictionary(uniqueKeysWithValues: recency.enumerated().map { ($1, $0) })
+        return { index in items.indices.contains(index) ? items[index].compactMap { ranks[$0] }.min() : nil }
+    }
+
+    /// Moves a row's items into a new order — `order[new]` is the item's
+    /// index in `items` — in the window's tree, which this state does not
+    /// own: the controller sets it (`BaseTerminalController.sweepRow`).
+    /// Held weakly by whoever sets it: it must not capture the controller.
+    var sweep: ((_ items: [[UUID]], _ order: [Int]) -> Void)?
+
+    /// The items of a row (`items`, showing `pin`) that gave way to make
+    /// room are swept to its edge, beside the panes on show, with the
+    /// strips already there (`Pin.sweeping`). The tree change that moves
+    /// them comes back through `rowsDidChange`, which carries the pin by the
+    /// panes, so they are strips at the edge from then on.
+    private func sweepToEdge(_ items: [[UUID]], gaveWay: [Int], showing pin: PaneLayout.Pin) {
+        guard !gaveWay.isEmpty else { return }
+        let order = PaneLayout.Pin.sweeping(gaveWay, on: Set(pin.shown), of: items.count).order
+        guard order != Array(items.indices) else { return }
+        sweep?(items, order)
+    }
+
+    /// Every row's room as last laid out on screen, side by side or stacked,
+    /// by its panes (`PaneLayout.Result.rooms`): whether a pane joining a row
+    /// fits beside the others.
+    private var rowRooms: [Set<UUID>: PaneLayout.Room] = [:]
+
+    func noteRooms(_ rooms: [Set<UUID>: PaneLayout.Room]) {
+        rowRooms = rooms
+    }
+
+    /// Panes that joined the window landed in a row that has no room for
+    /// them beside the panes it showed (a split, an agent's side pane, a
+    /// restore into it): what the user asked for is on show, so panes on show
+    /// give way — the ones used least recently, never the new ones or the
+    /// focused one — and are swept to the row's edge. A row that did not fit
+    /// before either (a window too small for it) is left to the layout.
+    private func makeRoom(forArrivalsFrom old: [[[UUID]]], to new: [[[UUID]]], pinsBefore: [Set<UUID>: PaneLayout.Pin]) {
+        let before = Set(old.flatMap { $0.joined() })
+        for row in new where row.count > 1 {
+            let key = Set(row.joined())
+            let arrived = key.subtracting(before)
+            guard !arrived.isEmpty, let roomBefore = rowRooms[key.subtracting(arrived)] else { continue }
+            let oldOn = pinsBefore[key.subtracting(arrived)]
+                .map { Set($0.shown) } ?? Set(0..<roomBefore.items)
+            guard let oldPin = PaneLayout.Pin(shown: oldOn), roomBefore.fits(oldPin) else { continue }
+            var room = roomBefore
+            room.items = row.count
+            let on = pins[key].map { Set($0.shown) } ?? Set(row.indices)
+            guard let pin = PaneLayout.Pin(shown: on), !room.fits(pin) else { continue }
+            var keep = Set(row.indices.filter { !Set(row[$0]).isDisjoint(with: arrived) })
+            for id in [recency.first, featured].compactMap({ $0 }) {
+                if let i = row.firstIndex(where: { $0.contains(id) }) { keep.insert(i) }
+            }
+            let made = PaneLayout.Pin.makingRoom(on: on, keep: keep, fits: room.fits, rank: itemRank(row))
+            guard !made.gaveWay.isEmpty, let pinned = PaneLayout.Pin(shown: made.on) else { continue }
+            pins[key] = pinned
+            pinnedItems[key] = row
+            shares[key] = nil
+            self.room[key] = room
+            sweepToEdge(row, gaveWay: made.gaveWay, showing: pinned)
         }
     }
 
@@ -100,38 +177,47 @@ final class PaneStackState: ObservableObject {
             pins[other] = nil
             pinnedItems[other] = nil
         }
-        var run = row.run, sizes: [CGFloat]? = row.sizes
+        var run = row.run, tucked = row.tucked
+        // The panes still on show keep the sizes they had; a pane coming
+        // back gets an average slot.
+        var sizes: [Int: CGFloat] = row.sizes.count == row.shown.count
+            ? Dictionary(uniqueKeysWithValues: zip(row.shown, row.sizes)) : [:]
         var pin: PaneLayout.Pin?
         for _ in 0..<Swift.max(1, times) {
-            pin = PaneLayout.Pin.restacking(run, of: row.items.count, change)
+            pin = PaneLayout.Pin.restacking(run, tucked: tucked, of: row.items.count, change)
             guard let next = pin else { break }
-            run = next.start...(next.start + next.count - 1)
-            // The panes still on show keep the sizes they had; a pane coming
-            // back gets an average slot.
-            sizes = sizes.flatMap { Self.shares($0, change) }
+            run = next.hull
+            tucked = next.tucked
         }
         pins[key] = pin
         pinnedItems[key] = pin == nil ? nil : row.items
-        shares[key] = pin == nil ? nil : sizes
+        shares[key] = pin.flatMap { pin in
+            guard !sizes.isEmpty else { return nil }
+            let average = sizes.values.reduce(0, +) / CGFloat(sizes.count)
+            for i in pin.shown where sizes[i] == nil { sizes[i] = average }
+            let kept = pin.shown.map { sizes[$0]! }
+            let total = kept.reduce(0, +)
+            return total > 0 ? kept.map { $0 / total } : nil
+        }
     }
 
-    /// The row as a gutter drag leaves it (`PaneLayout.dragged`): `run` on
-    /// show at `sizes`, the rest strips. All of it on show is no collapse at
-    /// all (the tree's ratios size it).
-    func show(_ row: PaneLayout.Row<UUID>, run: ClosedRange<Int>, sizes: [CGFloat]) {
+    /// The row as a gutter drag leaves it (`PaneLayout.dragged`): `run`
+    /// on show at `sizes` but for its `tucked` blades, the rest strips. All
+    /// of it on show is no collapse at all (the tree's ratios size it).
+    func show(_ row: PaneLayout.Row<UUID>, run: ClosedRange<Int>, tucked: Set<Int> = [], sizes: [CGFloat]) {
         let key = row.key
         for other in pins.keys where !other.isDisjoint(with: key)
             && !other.isSubset(of: key) && !other.isSuperset(of: key) {
             pins[other] = nil
             pinnedItems[other] = nil
         }
-        guard run.count < row.items.count else {
+        let pin = PaneLayout.Pin(start: run.lowerBound, count: run.count, tucked: tucked)
+        guard !pin.showsAll(of: row.items.count) else {
             if pins[key] != nil { pins[key] = nil }
             if shares[key] != nil { shares[key] = nil }
             pinnedItems[key] = nil
             return
         }
-        let pin = PaneLayout.Pin(start: run.lowerBound, count: run.count)
         let total = sizes.reduce(0, +)
         let new = total > 0 ? sizes.map { $0 / total } : nil
         if pins[key] != pin { pins[key] = pin }
@@ -164,16 +250,16 @@ final class PaneStackState: ObservableObject {
         fileprivate let pins: [Set<UUID>: PaneLayout.Pin]
         fileprivate let shares: [Set<UUID>: [CGFloat]]
         fileprivate let items: [Set<UUID>: [[UUID]]]
-        fileprivate let capacity: [Set<UUID>: Int]
+        fileprivate let room: [Set<UUID>: PaneLayout.Room]
     }
 
-    var saved: Saved { Saved(pins: pins, shares: shares, items: pinnedItems, capacity: capacity) }
+    var saved: Saved { Saved(pins: pins, shares: shares, items: pinnedItems, room: room) }
 
     func restore(_ saved: Saved) {
         if pins != saved.pins { pins = saved.pins }
         if shares != saved.shares { shares = saved.shares }
         pinnedItems = saved.items
-        capacity = saved.capacity
+        room = saved.room
     }
 
     /// A drag on a divider or stack grip is under way. Nothing slides or fades
@@ -228,6 +314,24 @@ final class PaneStackState: ObservableObject {
 
     private var glideRequest: (carried: [UUID: UUID], at: CFTimeInterval)?
 
+    /// Panes new to the window (a split, an agent's side pane, a pane moved
+    /// in from another window, an undone close), by when each began to fade
+    /// in — 0 while it waits. A new pane arrives in two beats, so it is
+    /// plain where it lands: first the room is made, only the panes that
+    /// give way moving, while it is not drawn; then, the others all but
+    /// landed, it fades in where it is, never sliding (`PaneStageView`).
+    /// Here, not in a stage: the grid builds a new stage for every tree
+    /// change, and a sweep (`sweep`) is one more mid-arrival. Not published.
+    var arrivals: [UUID: CFTimeInterval] = [:]
+
+    /// `ids` joined the window: they fade in once the room is made, and the
+    /// change glides (`noteGlide`) unless a glide was asked for already.
+    func noteArrivals(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        for id in ids { arrivals[id] = 0 }
+        if glideRequest == nil { noteGlide() }
+    }
+
     /// Where each pane's card was last drawn as a card, in the grid's
     /// coordinates: a stage built for a new tree glides from here
     /// (`noteGlide`). Not published.
@@ -238,22 +342,9 @@ final class PaneStackState: ObservableObject {
         shares[row.key] = new
     }
 
-    static func shares(_ sizes: [CGFloat], _ change: PaneLayout.Restack) -> [CGFloat]? {
-        guard !sizes.isEmpty else { return nil }
-        var sizes = sizes
-        switch change {
-        case .collapse(.leading) where sizes.count > 1: sizes.removeFirst()
-        case .collapse(.trailing) where sizes.count > 1: sizes.removeLast()
-        case .collapse: break
-        case .expand(.leading): sizes.insert(sizes.reduce(0, +) / CGFloat(sizes.count), at: 0)
-        case .expand(.trailing): sizes.append(sizes.reduce(0, +) / CGFloat(sizes.count))
-        }
-        let total = sizes.reduce(0, +)
-        return total > 0 ? sizes.map { $0 / total } : nil
-    }
-
-    /// How many items of each pinned row fit on show at once, as last laid out.
-    private var capacity: [Set<UUID>: Int] = [:]
+    /// How much room each pinned row has, as last laid out: what decides
+    /// whether one more of its items fits on show.
+    private var room: [Set<UUID>: PaneLayout.Room] = [:]
 
     /// The stacked rows as last laid out on screen: where a strip being
     /// dragged lives (`PaneDragSession`).
@@ -274,15 +365,14 @@ final class PaneStackState: ObservableObject {
     var laidOutPin: (Set<UUID>) -> PaneLayout.Pin? {
         let pins = pins, stacks = stacks
         return { key in
-            pins[key] ?? stacks.first { Set($0.items.joined()) == key }
-                .map { PaneLayout.Pin(start: $0.run.lowerBound, count: $0.run.count) }
+            pins[key] ?? stacks.first { Set($0.items.joined()) == key }.map(\.pin)
         }
     }
 
     /// The grid's stacked rows, as it lays them out.
     func noteStacks(_ stacks: [PaneLayout.Stack<UUID>]) {
         self.stacks = stacks
-        for stack in stacks { noteItems(stack.items, fits: stack.fits) }
+        for stack in stacks { noteItems(stack.items, fits: stack.fits, room: stack.room) }
     }
 
     /// The run a stacked row of exactly these items showed when last laid
@@ -296,17 +386,19 @@ final class PaneStackState: ObservableObject {
     func stackMinimizing(_ id: UUID) -> PaneLayout.Stack<UUID>? {
         stacks.filter { stack in
             guard let index = stack.items.firstIndex(where: { $0.contains(id) }) else { return false }
-            return !stack.run.contains(index)
+            return !stack.shows(index)
         }.min { $0.items.joined().count < $1.items.joined().count }
     }
 
-    /// The layout's current order of a pinned row's items, and how many of
-    /// them fit on show.
-    func noteItems(_ items: [[UUID]], fits: Int) {
+    /// The layout's current order of a pinned row's items, and the room
+    /// it has: `room` as laid out, or — without one — room for `fits`
+    /// cards in a run.
+    func noteItems(_ items: [[UUID]], fits: Int, room: PaneLayout.Room? = nil) {
         let key = Set(items.joined())
         guard pins[key] != nil else { return }
         if pinnedItems[key] != items { pinnedItems[key] = items }
-        capacity[key] = fits
+        self.room[key] = room ?? PaneLayout.Room(
+            extent: CGFloat(fits), card: 1, gap: 0, peek: 0, items: items.count)
     }
 
     /// The window's rows changed, from `old` to `new` (`PaneLayout.rows`).
@@ -331,22 +423,16 @@ final class PaneStackState: ObservableObject {
     private var arrivingMinimized: UUID?
 
     func rowsDidChange(from old: [[[UUID]]], to new: [[[UUID]]]) {
+        let pinsBefore = pins
         var carried = Self.carried(pins, shares, pinnedItems, from: old, to: new)
         if let id = arrivingMinimized {
             arrivingMinimized = nil
             for (key, row) in carried {
                 guard let pin = row.pin, let index = row.items.firstIndex(where: { $0.contains(id) }),
-                      pin.count > 1 else { continue }
-                let shown = pin.start..<(pin.start + pin.count)
-                guard shown.contains(index) else { continue }
-                // It joined at an end of the run: the run gives that end up.
-                if index == shown.lowerBound {
-                    carried[key]?.pin = PaneLayout.Pin(start: pin.start + 1, count: pin.count - 1)
-                } else if index == shown.upperBound - 1 {
-                    carried[key]?.pin = PaneLayout.Pin(start: pin.start, count: pin.count - 1)
-                } else {
-                    continue
-                }
+                      pin.shows(index), pin.shown.count > 1 else { continue }
+                // It joined among the panes on show: it is a blade where it
+                // landed — at the run's edge, or between two of them.
+                carried[key]?.pin = PaneLayout.Pin(shown: pin.shown.filter { $0 != index })
                 carried[key]?.shares = nil
             }
         }
@@ -354,7 +440,11 @@ final class PaneStackState: ObservableObject {
             if pins[key] != row.pin { pins[key] = row.pin }
             if shares[key] != row.shares { shares[key] = row.shares }
             pinnedItems[key] = row.pin == nil ? nil : row.items
-            capacity[key] = row.pin == nil ? nil : capacity[row.from]
+            room[key] = row.pin == nil ? nil : room[row.from].map { room in
+                var room = room
+                room.items = row.items.count
+                return room
+            }
         }
         // A row that is not on screen any more has no collapse: what it
         // became carries it. (Undo brings the old one back exactly, from a
@@ -365,7 +455,7 @@ final class PaneStackState: ObservableObject {
         for key in pins.keys where !keys.contains(key) {
             pins[key] = nil
             shares[key] = nil
-            capacity[key] = nil
+            room[key] = nil
         }
         for key in shares.keys where !keys.contains(key) { shares[key] = nil }
         // A focus change slides only rows on screen (the layout notes them
@@ -377,6 +467,7 @@ final class PaneStackState: ObservableObject {
         // is the one that wins where both cannot be on show.
         if let focused = recency.first { bringOnShow(focused, in: Array(carried.keys)) }
         if let featured { bringOnShow(featured, in: Array(carried.keys)) }
+        makeRoom(forArrivalsFrom: old, to: new, pinsBefore: pinsBefore)
     }
 
     /// Where the caret goes when the rows change from `old` to `new` (a
@@ -391,7 +482,7 @@ final class PaneStackState: ObservableObject {
             guard let pin = carried[key].map({ $0.pin }) ?? pins[key],
                   let index = row.firstIndex(where: { $0.contains(id) })
             else { continue }
-            let target = Swift.min(Swift.max(index, pin.start), pin.start + pin.count - 1)
+            let target = pin.nearestShown(to: index)
             guard target != index else { continue }
             id = row[target].min { (rank(of: $0) ?? .max) < (rank(of: $1) ?? .max) } ?? id
         }
@@ -405,7 +496,7 @@ final class PaneStackState: ObservableObject {
             guard let pin = pins[Set(row.joined())], let index = row.firstIndex(where: { $0.contains(id) }) else {
                 return false
             }
-            return !(pin.start..<(pin.start + pin.count)).contains(index)
+            return !pin.shows(index)
         }
     }
 
@@ -435,11 +526,12 @@ final class PaneStackState: ObservableObject {
                 // The slots on show keep their sizes when they are the same
                 // slots; a slot that joined the run shares it out evenly.
                 let sizes: [CGFloat]? = carried.flatMap { carried in
-                    guard let old = shares[key], old.count == pin.count else { return nil }
-                    let slots = (carried.start..<(carried.start + carried.count))
-                        .compactMap { origin[$0].map { $0 - pin.start } }
+                    let before = pin.shown
+                    guard let old = shares[key], old.count == before.count else { return nil }
+                    let slots = carried.shown
+                        .compactMap { origin[$0].flatMap { before.firstIndex(of: $0) } }
                         .filter(old.indices.contains)
-                    guard slots.count == carried.count else { return nil }
+                    guard slots.count == carried.shown.count else { return nil }
                     // A slot that became several (a column merged into the
                     // row) shares its size out among them.
                     let sizes = slots.map { slot in old[slot] / CGFloat(slots.filter { $0 == slot }.count) }
@@ -466,11 +558,9 @@ final class PaneStackState: ObservableObject {
     /// The run two pins of a row of `n` both show; nil is the whole row. When
     /// they share nothing, the first.
     private static func intersecting(_ a: PaneLayout.Pin?, _ b: PaneLayout.Pin?, of n: Int) -> PaneLayout.Pin? {
-        let x = a.map { $0.start..<($0.start + $0.count) } ?? 0..<n
-        let y = b.map { $0.start..<($0.start + $0.count) } ?? 0..<n
-        let both = x.clamped(to: y)
-        guard !both.isEmpty else { return a }
-        return both.count >= n ? nil : PaneLayout.Pin(start: both.lowerBound, count: both.count)
+        let x = Set(a?.shown ?? Array(0..<n)), y = Set(b?.shown ?? Array(0..<n))
+        guard let both = PaneLayout.Pin(shown: x.intersection(y)) else { return a }
+        return both.showsAll(of: n) ? nil : both
     }
 
     /// Each of `row`'s items' index in `items`, a collapsed row before the
@@ -568,6 +658,10 @@ final class PaneStackState: ObservableObject {
             var count: Int
             /// The run's slot shares, when the user sized them.
             var shares: [Double]?
+            /// The items inside the run that are blades, between items on
+            /// show. Additive: an older app ignores it and shows them, and a
+            /// row saved by one has none.
+            var tucked: [Int]?
         }
     }
 
@@ -580,7 +674,8 @@ final class PaneStackState: ObservableObject {
             guard indices.count == key.count else { return nil }
             return Persisted.Row(
                 leaves: indices.sorted(), start: pin.start, count: pin.count,
-                shares: shares[key].map { $0.map(Double.init) })
+                shares: shares[key].map { $0.map(Double.init) },
+                tucked: pin.tucked.isEmpty ? nil : pin.tucked.sorted())
         }
         .sorted { $0.leaves.lexicographicallyPrecedes($1.leaves) }
         let recency = recency.compactMap { position[$0] }
@@ -597,7 +692,7 @@ final class PaneStackState: ObservableObject {
             let ids = row.leaves.compactMap(id)
             guard ids.count == row.leaves.count, row.count >= 1, row.start >= 0 else { continue }
             let key = Set(ids)
-            pins[key] = PaneLayout.Pin(start: row.start, count: row.count)
+            pins[key] = PaneLayout.Pin(start: row.start, count: row.count, tucked: Set(row.tucked ?? []))
             shares[key] = row.shares.map { $0.map { CGFloat($0) } }
         }
         let restored = persisted.recency.compactMap(id)

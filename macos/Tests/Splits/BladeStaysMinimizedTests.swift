@@ -348,6 +348,39 @@ struct BladeStaysMinimizedTests {
         #expect(entries.first?.paneStack == nil)
     }
 
+    /// Blades in the middle of a row ride the saved state additively: a
+    /// newer app writes them as `tucked`, a row saved without it (an older
+    /// app) has none, and an older app's decoder — which knows only the run
+    /// — still reads a newer one (it shows those panes on show).
+    @Test func midRowBladesRoundTripAdditively() throws {
+        let old = (0..<4).map { _ in UUID() }, new = (0..<4).map { _ in UUID() }
+        let state = PaneStackState()
+        state.show(.init(items: old.map { [$0] }, run: 0...3), run: 0...3, tucked: [1, 2], sizes: [500, 700])
+        let saved = try #require(state.persisted(leaves: old))
+        #expect(saved.rows.first?.tucked == [1, 2])
+        let data = try JSONEncoder().encode(saved)
+
+        let restored = PaneStackState()
+        restored.adopt(try JSONDecoder().decode(PaneStackState.Persisted.self, from: data), leaves: new)
+        #expect(restored.pin(for: Set(new)) == .init(start: 0, count: 4, tucked: [1, 2]))
+        #expect(restored.isMinimized(new[1], in: [new.map { [$0] }]))
+        #expect(!restored.isMinimized(new[3], in: [new.map { [$0] }]))
+
+        // What an older app decodes it with: no `tucked`.
+        struct OlderRow: Decodable { var leaves: [Int]; var start: Int; var count: Int; var shares: [Double]? }
+        struct Older: Decodable { var rows: [OlderRow]; var recency: [Int] }
+        let older = try JSONDecoder().decode(Older.self, from: data)
+        #expect(older.rows.first.map { ($0.start, $0.count) } ?? (-1, -1) == (0, 4))
+
+        // A row an older app saved: no blades between.
+        let json = #"{"rows":[{"leaves":[0,1,2,3],"start":0,"count":3}],"recency":[0]}"#
+        let fromOlder = try JSONDecoder().decode(PaneStackState.Persisted.self, from: Data(json.utf8))
+        #expect(fromOlder.rows.first?.tucked == nil)
+        let adopted = PaneStackState()
+        adopted.adopt(fromOlder, leaves: new)
+        #expect(adopted.pin(for: Set(new)) == .init(start: 0, count: 3))
+    }
+
     /// Saved and taken back, a window's collapses name the same panes by
     /// position, whatever their ids are now.
     @Test func theStackStateRoundTripsByLeafPosition() {

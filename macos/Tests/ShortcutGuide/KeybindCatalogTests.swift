@@ -44,8 +44,9 @@ struct KeybindCatalogTests {
         let catalog = KeybindCatalog(config: try #require(config.config))
         #expect(!catalog.effective.isEmpty)
         #expect(catalog.allRows.filter(\.isCustomized).isEmpty)
-        let split = try #require(catalog.row(forAction: "new_split:right"))
-        #expect(split.title == "Split Right")
+        // ⌘D opens the new pane before the focused one.
+        let split = try #require(catalog.row(forAction: "new_split:left"))
+        #expect(split.title == "Split Left")
         #expect(split.category == .panes)
         #expect(split.bindings.map(\.trigger.canonical) == ["super+d"])
         // The guide opens itself with ⌘/.
@@ -108,7 +109,7 @@ struct KeybindCatalogTests {
         let order = ShortcutCategory.allCases
         #expect(zip(cats, cats.dropFirst()).allSatisfy { order.firstIndex(of: $0)! <= order.firstIndex(of: $1)! })
         let panes = rows.filter { $0.category == .panes }.map(\.title)
-        #expect(panes.firstIndex(of: "Split Right")! < panes.firstIndex(of: "Split Down")!)
+        #expect(panes.firstIndex(of: "Split Left")! < panes.firstIndex(of: "Split Up")!)
         let windows = rows.filter { $0.category == .windows }.map(\.title)
         #expect(windows.first == "New Window")
     }
@@ -143,11 +144,11 @@ struct KeybindCatalogTests {
         func titles(_ q: String) -> [String] {
             catalog.rows().filter { KeybindCatalog.matches($0, query: q) }.map(\.title)
         }
-        #expect(titles("⌘D") == ["Split Right"])
+        #expect(titles("⌘D") == ["Split Left"])
         #expect(titles("cmd shift p").contains("Command Palette"))
         #expect(titles("shift+cmd+p").contains("Command Palette"))
         #expect(titles("stash").contains("Stash Pane"))
-        #expect(titles("split").contains("Split Down"))
+        #expect(titles("split").contains("Split Up"))
         #expect(titles("⌘3").contains("Go to Tab"))
         #expect(titles("⌥⌘←").contains("Focus Pane"))
         #expect(titles("esc").contains("Close Find"))

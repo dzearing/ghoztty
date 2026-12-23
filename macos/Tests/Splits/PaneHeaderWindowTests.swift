@@ -182,8 +182,9 @@ struct PaneHeaderWindowTests {
         let window = try #require(controller.window)
         window.makeKeyAndOrderFront(nil)
         #expect(controller.canMinimizePane(c))
-        // A pane in the middle of a run can't be a strip without moving.
-        #expect(!controller.canMinimizePane(b))
+        // A pane in the middle of a run may be minimized too: it becomes a
+        // blade where it stands (BladesStayPutTests).
+        #expect(controller.canMinimizePane(b))
         await Self.click(Self.headerPoint(of: c), in: window, clicks: 2)
         await Self.settle(0.8)
         let rows = PaneLayout.rows(controller.surfaceTree.visibleTree.root)

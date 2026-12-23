@@ -222,15 +222,16 @@ struct PaneSidebarAddWindowTests {
         other.window?.makeKeyAndOrderFront(nil)
         await settle(0.3)
 
-        // Default: right — and the window comes forward with the new pane focused.
-        #expect(PaneSplitMemory.lastManual == .right)
+        // Default: left, before the focused pane — and the window comes
+        // forward with the new pane focused.
+        #expect(PaneSplitMemory.lastManual == .left)
         main.addPaneFromSidebar()
         #expect(await poll(timeout: 5) { main.surfaceTree.count == 2 })
         let second = try #require(main.surfaceTree.first { $0 !== first })
         #expect(await poll(timeout: 5) { isFocused(main.window) }, "its window raised")
         #expect(await poll(timeout: 5) { main.focusedSurface === second.surfaceView }, "the new pane focused")
         var a = try #require(slot(first, in: main)), b = try #require(slot(second, in: main))
-        #expect(b.minX >= a.maxX - 0.5 && b.minY == a.minY, "to the right: \(a) \(b)")
+        #expect(b.maxX <= a.minX + 0.5 && b.minY == a.minY, "to the left: \(a) \(b)")
 
         // A split by hand (the Split Down menu item / Cmd-Shift-D) is remembered...
         main.splitDown(self)

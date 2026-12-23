@@ -67,12 +67,13 @@ sidebar's icon set (`PaneSidebarIcon`).
 - A **click** focuses the pane, synchronously (`PaneHeaderCommands.focus`):
   `Ghostty.moveFocus` lands a turn later, after a double-click's minimize,
   and would bring the blade straight back out.
-- A **double-click** minimizes the pane into a blade
-  (`BaseTerminalController.minimizePane`): its row collapses by one on the
-  pane's side, the same restack a gutter drag makes, and the caret moves to
-  the nearest pane on show. Only a pane at an end of its row's run can be a
-  strip (a run is contiguous); elsewhere the double-click focuses and the
-  menu item is disabled.
+- A **double-click** minimizes the pane into a blade where it stands
+  (`BaseTerminalController.minimizePane`, `Restack.minimize`): at its row's
+  edge from an end of the run, between its neighbours from the middle
+  ([stacked-panes.md → Blades in the middle of a row](stacked-panes.md#blades-in-the-middle-of-a-row)),
+  and the caret moves to the nearest pane on show. A pane that is the only
+  one on show in its row can't be minimized; there the double-click focuses
+  and the menu item is disabled.
 - **Right-click** opens the ⋯ menu.
 
 ## ⓘ and the banner
@@ -87,7 +88,8 @@ Every item runs an existing command on the header's pane
 (`PaneHeaderCommands.menu`), with the keybind the config gives that action
 shown beside it: Rename Pane…, Show/Hide Banner and Edit Banner… (or Set
 Banner… on a pane without one), Pane Color… (terminals); Split
-Right / Split Down; Minimize to Blade; Hero Mode; Move to New Window
+Left / Split Up (a new pane opens before this one, pushing the row over —
+stacked-panes.md → New panes); Minimize to Blade; Hero Mode; Move to New Window
 (disabled on a window's last pane, `PaneMoveCoordinator.canPopOut`); Stash
 Pane; Copy Pane ID / Clear Scrollback (terminals) or Open in Browser (a
 website or HTML file, `ViewerView.browserURL`), Reveal in Finder, Copy

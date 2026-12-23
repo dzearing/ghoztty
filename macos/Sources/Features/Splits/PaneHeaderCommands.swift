@@ -117,11 +117,13 @@ enum PaneHeaderCommands {
             menu.addItem(.separator())
         }
 
-        add("Split Right", symbol: "rectangle.righthalf.inset.filled", action: "new_split:right") {
-            controller?.splitPane(pane, .right)
+        // A new pane opens before this one — left of it, or above it — and
+        // pushes the row over.
+        add("Split Left", symbol: "rectangle.lefthalf.inset.filled", action: "new_split:left") {
+            controller?.splitPane(pane, .left)
         }
-        add("Split Down", symbol: "rectangle.bottomhalf.inset.filled", action: "new_split:down") {
-            controller?.splitPane(pane, .down)
+        add("Split Up", symbol: "rectangle.tophalf.inset.filled", action: "new_split:up") {
+            controller?.splitPane(pane, .up)
         }
         if tabs.count > 1 {
             add("Move Tab to Own Pane", symbol: "rectangle.split.2x1") {
@@ -209,20 +211,19 @@ extension BaseTerminalController {
     }
 
     /// The row `pane` would minimize in, and how: the innermost row in which
-    /// the pane is an item of its own, with the pane at one end of the run
-    /// on show and something else on show beside it. A run is contiguous, so
-    /// a pane in its middle can't be a strip without moving.
+    /// the pane is an item of its own, with the pane on show and something
+    /// else on show beside it. It becomes a blade where it stands — at the
+    /// row's edge from an end of the run, in the middle of the row from
+    /// anywhere else.
     private func minimizing(_ pane: PaneView) -> (row: PaneLayout.Row<UUID>, change: PaneLayout.Restack)? {
         guard let layout = paneStackState.layoutGrid?() else { return nil }
         let rows = layout.dividers.map(\.row) + layout.stackHandles.map(\.row)
         let candidates = rows.filter { $0.items.contains([pane.id]) }
         guard let row = candidates.min(by: { $0.key.count < $1.key.count }),
               let index = row.items.firstIndex(of: [pane.id]),
-              row.run.contains(index), row.run.count > 1
+              row.shown.contains(index), row.shown.count > 1
         else { return nil }
-        if index == row.run.lowerBound { return (row, .collapse(.leading)) }
-        if index == row.run.upperBound { return (row, .collapse(.trailing)) }
-        return nil
+        return (row, .minimize(index))
     }
 
     /// Whether `pane` can be minimized into a blade (`minimizePane`).
@@ -231,9 +232,9 @@ extension BaseTerminalController {
         !heroModeState.isActive && minimizing(pane) != nil
     }
 
-    /// Minimize `pane` into a blade at its row's edge: the row collapses by
-    /// one on the pane's side (the same restack a gutter drag makes), and the
-    /// caret, if it was there, moves to the nearest pane still on show.
+    /// Minimize `pane` into a blade where it stands: at its row's edge from
+    /// an end of the run, between its neighbours from the middle. The caret,
+    /// if it was there, moves to the nearest pane still on show.
     func minimizePane(_ pane: PaneView) {
         guard let (row, change) = minimizing(pane) else { return }
         performSplitAction(.restack(row, change))

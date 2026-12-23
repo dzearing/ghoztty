@@ -735,10 +735,12 @@ struct PaneStackWindowTests {
 
     /// The user's repro: a pane they minimized at the edge of a collapsed
     /// row (the manager, minimized on the right) opens a side pane of its
-    /// own, an agent's `+split --view`, beyond it. The side pane comes on show
-    /// beside the run instead, and the strips the user minimized stay
-    /// minimized. It used to land beyond the strip, and the run, which is
-    /// contiguous, grew to take it in and brought the strip back out.
+    /// own, an agent's `+split --view`, beyond it. The side pane comes on
+    /// show there, beside its caller, and the strips the user minimized stay
+    /// minimized — the ones between it and the run now blades in the middle
+    /// of the row. It used to bring the strips back out: a run was
+    /// contiguous, so it grew to take the side pane in (and then, to keep
+    /// them in, the side pane was moved beside the run instead).
     @Test(arguments: [(5, false), (5, true), (0, false), (0, true)])
     func aSidePaneFromAMinimizedPaneLeavesTheStripsMinimized(strip: Int, terminal: Bool) async throws {
         let (controller, window, panes) = try await collapsedRow(.right)
@@ -764,6 +766,9 @@ struct PaneStackWindowTests {
         #expect(!strips(window).contains(added.id), "the side pane is on show")
         #expect(strips(window) == minimized, "the strips stay minimized: \(strips(window))")
         #expect(panes[3].isFocusedPane, "the caret stays where it was")
+        let leaves = controller.surfaceTree.map(\.id)
+        #expect(leaves.firstIndex(of: added.id) == (strip == 0 ? 0 : leaves.count - 1),
+                "beside its caller, in tree order")
     }
 
     // MARK: - A drag that goes on squeezing
