@@ -844,6 +844,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = a card in a click's glide holds its pane at the larger of its start and target size (Mac's rule), so a neighbour that widens takes its final size as the glide starts, which pane-stack-unfold.ps1's default run and every other stack harness run under; set, every gliding card is held at the size it slid from and resized only on landing (the pre-T4385 shape) so -HoldControl can prove U6 goes red. Debug builds only (T4385)."
         },
+        "GHOZTTY_TEST_HEADER_QUIET": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "unset = a glide with pane headers showing lays every tick, so each header is laid at its card as it is drawn, which pane-sidebar-glide.ps1's default run and every other stack harness run under; set, a glide whose panes are all declared to the compositor goes quiet under the headers again (the pre-T4410 shape: headers laid only at the start and the landing) so -HeaderQuietControl can prove the T4410 asserts go red. Debug builds only (T4410)."
+        },
         "GHOZTTY_TEST_SCREEN_READER": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

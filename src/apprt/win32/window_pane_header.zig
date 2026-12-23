@@ -255,6 +255,14 @@ pub fn paintRearrangeHeaders(self: *Window, hdc: w32.HDC) void {
     var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
     const n = self.collectPaneSlots(&slots);
     for (slots[0..n]) |slot| self.paintRearrangeHeader(hdc, slot.view, slot.rect, pal, ib);
+    // pane-sidebar-glide.ps1's oracle (T4410, Mac 5d120b9f1d): through a
+    // glide each header is laid at its card as drawn - every tick, and across
+    // the card's width, not the held pane's.
+    if (comptime builtin.mode == .Debug) if (self.stack_slide) |*sl| for (slots[0..n]) |slot| {
+        const pane = sl.placed(pane_stack_grid.viewId(slot.view)) orelse continue;
+        const l = self.paneHeaderLayout(slot.view, slot.rect) orelse continue;
+        log.debug("pane header glide band={d}..{d} card={d}..{d} pane={d}..{d}", .{ l.band.left, l.band.right, slot.rect.left, slot.rect.right, pane.left, pane.right });
+    };
 }
 
 pub fn toIconRect(r: rearrange_header.Rect) icon_button.Rect {

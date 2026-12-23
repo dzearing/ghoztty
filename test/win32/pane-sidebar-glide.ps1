@@ -48,7 +48,16 @@
 #      compositor's too: declared motion=ease, held under the visual, landed
 #      declared. Under GHOZTTY_GLIDE_DECLARE=0 it MUST fail.
 #
-#   powershell -NoProfile -File test\win32\pane-sidebar-glide.ps1 [-Tree [-OwnClock]]
+#   2/3 also (T4410, Mac 5d120b9f1d): each pane header follows its card
+#      through the glide - laid again at the card's place on the way, not
+#      left where the glide started until it landed (with every pane declared
+#      to the compositor the glide's ticks went quiet and laid nothing), and
+#      across the card as drawn, not the wider pane held under it (expanding).
+#      Oracle: the debug `pane header glide band= card= pane=` line.
+#      -HeaderQuietControl (GHOZTTY_TEST_HEADER_QUIET=1, the glide quiet
+#      under the headers again) is its negative control and MUST fail.
+#
+#   powershell -NoProfile -File test\win32\pane-sidebar-glide.ps1 [-Tree [-OwnClock]] [-HeaderQuietControl]
 # @timing-sensitive
 param(
     # This checkout's build, wherever it sits (T2860): lane B's tree grades
@@ -57,7 +66,8 @@ param(
     [switch]$NegativeControl,
     [switch]$Interactive,
     [switch]$Tree,
-    [switch]$OwnClock
+    [switch]$OwnClock,
+    [switch]$HeaderQuietControl
 )
 
 $ErrorActionPreference = 'Continue'
@@ -220,6 +230,28 @@ function Test-GlidePainted($Done) {
     $d = @($Done)[0]
     return ($d.Steps -ge 2 -and $d.Frames -ge $d.Steps - 1)
 }
+# T4410: the pane headers' paints through one glide (`pane header glide`
+# lines): how many distinct places the headers were laid at, whether every
+# band lay across its card (2 px), and - where the card is narrower than the
+# pane held under it - whether the band followed the card rather than the pane.
+function Get-HeaderGlide([string[]]$Lines) {
+    $rows = @(foreach ($l in $Lines) {
+            if ($l -match 'pane header glide band=(-?\d+)\.\.(-?\d+) card=(-?\d+)\.\.(-?\d+) pane=(-?\d+)\.\.(-?\d+)') {
+                [pscustomobject]@{ BL = [int]$Matches[1]; BR = [int]$Matches[2]; CL = [int]$Matches[3]; CR = [int]$Matches[4]; PL = [int]$Matches[5]; PR = [int]$Matches[6] }
+            }
+        })
+    $spans = @($rows | Where-Object { [math]::Abs($_.BL - $_.CL) -le 2 -and [math]::Abs($_.BR - $_.CR) -le 2 }).Count
+    $held = @($rows | Where-Object { ($_.PR - $_.PL) -gt ($_.CR - $_.CL) + 4 })
+    $heldOk = @($held | Where-Object { ($_.BR - $_.BL) -lt ($_.PR - $_.PL) - 4 }).Count
+    [pscustomobject]@{
+        Paints = $rows.Count
+        Places = @($rows | ForEach-Object { $_.BL } | Select-Object -Unique).Count
+        Spans = ($rows.Count -gt 0 -and $spans -eq $rows.Count)
+        Held = $held.Count
+        HeldOk = ($held.Count -gt 0 -and $heldOk -eq $held.Count)
+        Text = "$($rows.Count) paints at $(@($rows | ForEach-Object { $_.BL } | Select-Object -Unique).Count) places, $spans across their card, $heldOk of $($held.Count) over a wider held pane at the card's width"
+    }
+}
 function New-LogLines([int]$From) { @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $From) }
 function Get-LogCount { @(Get-Content $errlog -ErrorAction SilentlyContinue).Count }
 
@@ -236,6 +268,8 @@ $env:GHOZTTY_STACK_SLIDE_MS = "$glideMs"
 $savedOwn = $env:GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK
 if ($OwnClock) { $env:GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK = '1' }
 if ($OwnClock -and -not $Tree) { "  -OwnClock is an arm of -Tree"; exit 2 }
+$savedHeaderQuiet = $env:GHOZTTY_TEST_HEADER_QUIET
+if ($HeaderQuietControl) { $env:GHOZTTY_TEST_HEADER_QUIET = '1' }
 $follows = if ($OwnClock) { 'false' } else { 'true' }
 $motion = if ($OwnClock) { 'ease' } else { 'follow' }
 # The composition pane tree (T2827's arm): the window's chrome host, its pane
@@ -257,6 +291,7 @@ try {
     [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 500)
     Assert-GhozttyPrivateEndpoint -Exe $Exe
     if ($NegativeControl) { "  NEGATIVE CONTROL: both motions at 0 ms (a snap) - this run MUST fail" }
+    if ($HeaderQuietControl) { "  HEADER NEGATIVE CONTROL: the glide goes quiet under the pane headers (T4410) - this run MUST fail" }
     $errlog = Join-Path $tmp 'app-stderr.log'
     $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog -Arguments @('--session-persistence=false', '--macos-pane-style=flat')
     Start-Sleep -Seconds 3
@@ -342,6 +377,10 @@ try {
     Assert "...and the grid's (both cards)" (@($new | Where-Object { $_ -match 'pane grid glides for the sidebar column: cards=2' }).Count -ge 1)
     Assert "...and the column's landing" (@($new | Where-Object { $_ -match "pane sidebar column glide done width=$panelW" }).Count -eq 1)
     Assert "...which drew the panel once, not once a frame (T2403; $(Get-GlideDrawn $new))" ((Get-GlideDrawn $new) -eq '1')
+    $hg = Get-HeaderGlide $new
+    Assert "the pane headers were laid again at their cards on the way, not held where the glide started (T4410; $($hg.Text))" ($hg.Places -ge 12)
+    Assert "...each across its card as drawn (T4410)" ($hg.Spans)
+    Assert "...and at the card's width over the wider pane held under it, not the pane's (T4410, Mac 5d120b9f1d)" ($hg.HeldOk)
 
     "== 3: collapsing glides back"
     $mark = Get-LogCount
@@ -365,6 +404,9 @@ try {
     Assert "the log names the column's glide (panel -> rail)" (@($new | Where-Object { $_ -match "pane sidebar column glide mini from=$panelW to=$railW ms=$glideMs" }).Count -eq 1)
     Assert "...and the grid's" (@($new | Where-Object { $_ -match 'pane grid glides for the sidebar column: cards=2' }).Count -ge 1)
     Assert "...and drew the rail once, not once a frame (T2403; $(Get-GlideDrawn $new))" ((Get-GlideDrawn $new) -eq '1')
+    $hg = Get-HeaderGlide $new
+    Assert "the pane headers followed their cards back, laid on the way (T4410; $($hg.Text))" ($hg.Places -ge 12)
+    Assert "...each across its card as drawn (T4410)" ($hg.Spans)
 
     "== 4: hiding glides the grid; the column just goes"
     $mark = Get-LogCount
@@ -523,10 +565,11 @@ if ($null -ne $savedSlide) { $env:GHOZTTY_STACK_SLIDE_MS = $savedSlide }
 else { Remove-Item env:GHOZTTY_STACK_SLIDE_MS -ErrorAction SilentlyContinue }
 foreach ($v in $savedTree.Keys) { [Environment]::SetEnvironmentVariable($v, $savedTree[$v]) }
 [Environment]::SetEnvironmentVariable('GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK', $savedOwn)
+[Environment]::SetEnvironmentVariable('GHOZTTY_TEST_HEADER_QUIET', $savedHeaderQuiet)
 
 Complete-TestBody  # T1039: the run reached the end of its body
 
-if ($script:failures -eq 0 -and -not $NegativeControl -and -not $Tree) {
+if ($script:failures -eq 0 -and -not $NegativeControl -and -not $Tree -and -not $HeaderQuietControl) {
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard pane-sidebar-glide -Repo $repo 2>&1 | ForEach-Object { "  $_" }

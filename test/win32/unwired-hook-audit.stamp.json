@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-23T01:00:45-08:00",
-    "commit":  "2fa9d32562",
+    "generated":  "2026-12-23T02:13:31-08:00",
+    "commit":  "6f72aa2da9",
     "uncommitted":  [
 
                     ],
@@ -750,7 +750,7 @@
                   "src/apprt/win32/window_mode.zig":  "00649db1d8e0a4eb9f1f0dee317e7fb4bf8370526eff8c695a59265f00613308",
                   "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",
                   "src/apprt/win32/window_pane_handoff.zig":  "c193ab4d9370e30e2ea63b906f719aa2a119233f4a85665f882957db1d33d812",
-                  "src/apprt/win32/window_pane_header.zig":  "18ae3049280c470f364e80b8882688f19d359443248128191a480c841e17d6c2",
+                  "src/apprt/win32/window_pane_header.zig":  "d0d7be8101fa2756e0d5def27bc9b7a2d1575c8cb4e0151a25b2ffb538651c21",
                   "src/apprt/win32/window_pane_header_cmds.zig":  "426f5b1fd96b625f0a1d61a86c94a5ccf2f778b50aa4160641866b5b9d106315",
                   "src/apprt/win32/window_pane_sidebar.zig":  "797c5242b6f0d25adb94472ad2828128c39e83d090be8374ae1aebd448f8034d",
                   "src/apprt/win32/window_placement.zig":  "bacb6516f8f2367c869bd63f85d2722fc0145907560f5dab4deac07554a2cb6e",
@@ -758,7 +758,7 @@
                   "src/apprt/win32/window_resize.zig":  "8b339c55f8141a15876bf18c6286237b911b9a13847167d195caa1702ffdd2c4",
                   "src/apprt/win32/window_sizing.zig":  "6168e4e03c4df33dd96f1a3a2460aaec9971bde91dabea011e80742d73801867",
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",
-                  "src/apprt/win32/window_stack_slide.zig":  "861f82c410490c9671444321ef7172a8ab8f206a8fdd7c5d8dd6b3f03e4b99c2",
+                  "src/apprt/win32/window_stack_slide.zig":  "02f50367b12b522305d55b0f33e7b980bb69d4aabc5c41eca5d508d1688cc500",
                   "src/apprt/win32/window_stack_state.zig":  "6719c9046c0c621aae91d71915f4f18cd89e83c86f0100cb091b94ca7d55bcba",
                   "src/apprt/win32/window_strip_faces.zig":  "e4210136d5509e3b60df93d523fbb0dc61830766106c4354c9b518f61a295841",
                   "src/apprt/win32/window_tab_bar_input.zig":  "349eeb4088b6023182aa6edc336068741648dbf5c3fe484bb7094f901bfa0ef4",
@@ -1783,7 +1783,7 @@
                   "test/win32/pane-sidebar-drag.ps1":  "38c424de1a14690691600843ea0f37518b91c1f4fd6371cac360c9ab51c73e77",
                   "test/win32/pane-sidebar-elevated.ps1":  "64bfa46e8237a7b0af928f99ccc24d0e3e0e0164050f179c709c35f8e2930852",
                   "test/win32/pane-sidebar-foreign-drag.ps1":  "41896d62e9125f29db942863219ea8c7ed996119e9fb003f3067ee1d31a5f379",
-                  "test/win32/pane-sidebar-glide.ps1":  "595621a67a38a2da7d7afead2f42ac584a6df75ea2d72c9d9c7787b745a79404",
+                  "test/win32/pane-sidebar-glide.ps1":  "6808c093dad4e9be4628e19f2310150f28d493405a830fdf061e8220be246411",
                   "test/win32/pane-sidebar-hover-resync.ps1":  "a05c2b4894385ba80ac8343db8817baf84fb27cabef9dd769164ebc54e27e551",
                   "test/win32/pane-sidebar-hue.ps1":  "e16752438e73a0fba3b18501d6d4938a239099517bdf9c02dd4d87e0a8e9ff69",
                   "test/win32/pane-sidebar-icon-align.ps1":  "23827c46683eed9aa93182078f95c2bb72437c67e1053fc5efa18e220e45cf35",

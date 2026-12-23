@@ -1136,6 +1136,22 @@ pub fn landingTimerOn(self: *const Window) bool {
     return v;
 }
 
+var header_quiet_state: ?bool = null;
+
+/// pane-sidebar-glide.ps1's header negative control (T4410): a debug build
+/// with `GHOZTTY_TEST_HEADER_QUIET=1` lets a glide go quiet under the pane
+/// headers again, as before T4410.
+fn headerQuietControl() bool {
+    if (comptime builtin.mode != .Debug) return false;
+    if (header_quiet_state) |v| return v;
+    var buf: [8]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const raw = std.process.getEnvVarOwned(fba.allocator(), "GHOZTTY_TEST_HEADER_QUIET") catch null;
+    const v = if (raw) |r| std.mem.eql(u8, r, "1") else false;
+    header_quiet_state = v;
+    return v;
+}
+
 /// Whether everything glide `s` still moves is on the compositor (T2828):
 /// every card on its way with its pane's path declared (or its pane hidden
 /// under a face) and, going into or out of its strip, its face declared;
@@ -1144,6 +1160,12 @@ pub fn landingTimerOn(self: *const Window) bool {
 /// landing declares a face again. One card or strip stepped from frames is
 /// enough to keep the layout pass on every tick.
 pub fn glideAllDeclared(self: *Window, s: *const pane_stack_slide.Slide) bool {
+    // The pane headers (T4410, Mac 5d120b9f1d) are GDI painters over the
+    // desk, laid by the layout pass at each card as it is drawn. A quiet tick
+    // lays nothing, so through a sidebar glide every header stood where the
+    // glide started while its terminal slid away under it, and jumped to its
+    // card on the landing. While any shows, every tick is laid.
+    if (!headerQuietControl() and self.rearrangeHeadersBox() != null) return false;
     if (self.stack_slide_column) {
         const sb = self.sidebar orelse return false;
         if (!sb.columnDeclared()) return false;
