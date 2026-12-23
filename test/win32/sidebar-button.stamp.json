@@ -1,0 +1,26 @@
+{
+    "guard":  "sidebar-button",
+    "script":  "test/win32/sidebar-button.ps1",
+    "generated":  "2026-12-22T16:12:10-08:00",
+    "commit":  "d545e93097",
+    "uncommitted":  [
+                        "src/apprt/win32/chrome_button_paint.zig",
+                        "src/apprt/win32/sidebar_paint_heads.zig",
+                        "src/apprt/win32/sidebar_paint_rows.zig",
+                        "src/apprt/win32/sidebar_paint_tiles.zig",
+                        "test/win32/sidebar-button.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/chrome_button.zig":  "8a87c00bbfed47150b06d250d5e53713cef15e2e72fd21ce1dfe107980ad89e9",
+                  "src/apprt/win32/chrome_button_paint.zig":  "a312c0ab225988dd3bb9e9adec3eaca4a9b2b17c9c63aa91b212b1358242c09f",
+                  "src/apprt/win32/sidebar_paint_heads.zig":  "8fcc27fc6b3e16a46754d7dfd0ef59b2ca544a1d56b5fc92cedc11cd68205b3f",
+                  "src/apprt/win32/sidebar_paint_rows.zig":  "519a4b838a7f7a29f24ba3e1f686e8b997545ddc485ece6147febdb08ebf680e",
+                  "src/apprt/win32/sidebar_paint_tiles.zig":  "1ff4f9186f3678c5ea3f98d8997739ccc67de0c9e5f1f2d678530f2a887ac176",
+                  "test/win32/lib/HoverCapture.ps1":  "fdb63098ca016597beab9d7dcf5214b0623e4c9190cd42af9735e7c34ed86ded",
+                  "test/win32/sidebar-button.ps1":  "6f1f56cd0dba6909e09b83820ba94a6b88bf51f19e5ea2230670cd8306b7b732"
+              },
+    "code":  {
+                 "test/win32/lib/HoverCapture.ps1":  "code1:a36ff5253997702dbbd9c75768367fcdfcf5f4777fd60bca20bfa9d3f7e2af52",
+                 "test/win32/sidebar-button.ps1":  "code1:729de7a29e2532e6339de15821782339e33407970280d4daa5065483cbfae1c3"
+             }
+}

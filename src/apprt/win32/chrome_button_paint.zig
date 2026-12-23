@@ -35,11 +35,34 @@ fn fillRound(hdc: w32.HDC, r: icon_button.Rect, radius: i32, color: u32) void {
 /// painted square is centered in it) at `scale`.
 pub fn paint(hdc: w32.HDC, scale: f32, box: icon_button.Rect, glyph: icon_button.Glyph, b: Button) void {
     if (box.isEmpty()) return;
-    const sp = chrome_button.spec(b, box, scale);
     // `lightsFill(glyph)` keeps the T204 neuter's positive control working:
     // under the neuter only the "+" and the menu light.
+    const sp = paintFrame(hdc, scale, box, b, icon_button.lightsFill(glyph));
+    // `glyphTarget`, not the square: the two differ only under T204_NEUTERED,
+    // and that difference is what tab-strip.ps1's centering assertions measure.
+    icon_paint.glyph(hdc, sp.metrics, icon_button.glyphTarget(sp.metrics, box, glyph), glyph, ref(sp.ink));
+}
+
+/// The button without its mark (T4550): its state fill and focus ring, and
+/// back the `Spec` whose `square` and `ink` the caller draws its mark with.
+/// For a site whose mark is not an `icon_button.Glyph` - the sidebar's font
+/// glyphs and two-window / sidebar symbols - so the button is still this
+/// component's and only the mark is the site's. The caller draws the mark in
+/// `inkRef(spec)` and nothing else.
+pub fn frame(hdc: w32.HDC, scale: f32, box: icon_button.Rect, b: Button) chrome_button.Spec {
+    return paintFrame(hdc, scale, box, b, true);
+}
+
+/// The COLORREF a mark is drawn in.
+pub fn inkRef(sp: chrome_button.Spec) u32 {
+    return ref(sp.ink);
+}
+
+fn paintFrame(hdc: w32.HDC, scale: f32, box: icon_button.Rect, b: Button, lights: bool) chrome_button.Spec {
+    const sp = chrome_button.spec(b, box, scale);
+    if (box.isEmpty()) return sp;
     if (sp.fill) |f| {
-        if (icon_button.lightsFill(glyph)) fillRound(hdc, f.rect, f.radius, ref(f.color));
+        if (lights) fillRound(hdc, f.rect, f.radius, ref(f.color));
     }
     if (sp.ring) |ring| {
         // The ring as an outer rounded fill with the inner one punched back to
@@ -54,7 +77,5 @@ pub fn paint(hdc: w32.HDC, scale: f32, box: icon_button.Rect, glyph: icon_button
         };
         fillRound(hdc, inner, @max(ring.radius - ring.width, 0), ref(under));
     }
-    // `glyphTarget`, not the square: the two differ only under T204_NEUTERED,
-    // and that difference is what tab-strip.ps1's centering assertions measure.
-    icon_paint.glyph(hdc, sp.metrics, icon_button.glyphTarget(sp.metrics, box, glyph), glyph, ref(sp.ink));
+    return sp;
 }

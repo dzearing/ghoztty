@@ -50,6 +50,7 @@ const type_ramp = @import("type_ramp.zig");
 const list_selection = @import("list_selection.zig");
 const icon_button = @import("icon_button.zig");
 const icon_button_paint = @import("icon_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const pane_drop = @import("pane_drop.zig");
 const drop_highlight = @import("drop_highlight.zig");
@@ -314,7 +315,13 @@ pub fn logRimCache(self: *PaneSidebar) void {
 }
 
 /// What a pane's pill drew its glyph on.
-pub const Pill = struct { icon: pane_sidebar.Rect, under: color_math.Rgb };
+pub const Pill = struct {
+    icon: pane_sidebar.Rect,
+    under: color_math.Rgb,
+    /// The row painted a fill of its own; else `under` is the bare wash and a
+    /// hover button reads the card's material instead (T4550).
+    filled: bool = false,
+};
 
 /// A pane's pill - a full row's, or a rail tile's, which is the row without
 /// its text (T2279, Mac 75dc046e3): the selection or hover fill and its
@@ -358,7 +365,7 @@ pub fn paintPill(self: *PaneSidebar, hdc: w32.HDC, r: pane_sidebar.Rect, e: Entr
         // Mac's `photo` is drawn 1.5 pt under the row's symbol size.
         .glyph => |cp| glyph(hdc, self.scale, icon_r, cp, row_symbol_dip - 1.5, ink),
     }
-    return .{ .icon = icon_r, .under = under };
+    return .{ .icon = icon_r, .under = under, .filled = sel.fill != null };
 }
 
 /// A stashed pane's bell (Mac: a 7 pt accent dot until it is restored).
@@ -372,6 +379,12 @@ pub fn paintBellDot(self: *PaneSidebar, hdc: w32.HDC, cx: i32, cy: i32, t: Theme
 /// A pane's mark ink (T2278, Mac `iconColor`): its hue, at full strength on
 /// the focused row of a focused window and on a hovered one, quieter
 /// elsewhere, over `under`.
+/// What a row's hover button at `b` sits on (T4550): the row's fill, or the
+/// card's material where the row paints none.
+pub fn buttonUnder(self: *const PaneSidebar, pill: Pill, b: pane_sidebar.Rect, t: Theme) color_math.Rgb {
+    return if (pill.filled) pill.under else self.materialUnder(b, t);
+}
+
 pub fn hueInk(self: *const PaneSidebar, e: Entry, under: color_math.Rgb, hovered: bool, emphasized: bool, t: Theme) u32 {
     _ = self;
     const strong = (e.selected and emphasized) or hovered;
@@ -419,10 +432,6 @@ pub fn hoverIs(self: *const PaneSidebar, hit: pane_sidebar.Hit) bool {
     return std.meta.eql(self.hover, hit);
 }
 
-/// The design system's disabled glyph (§2.2): the foreground 40% of the way
-/// toward the background, with no fill in any state.
-pub const disabled_toward_bg: f64 = 0.4;
-
 /// Whether a click on the toggle would do anything: the panel's always
 /// collapses; the rail's expands only where the panel fits (Mac
 /// `.disabled(!canExpand)`).
@@ -434,17 +443,9 @@ pub fn toggleEnabled(self: *const PaneSidebar) bool {
 /// close-pane glyph on the panel - the glyph says which way it goes, as
 /// Mac's outline/filled `.sidebar` does - on the same pixels in both.
 pub fn paintToggle(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    const enabled = self.toggleEnabled();
-    const state: icon_button.State = if (!enabled or !self.hoverIs(.toggle))
-        .normal
-    else if (std.meta.eql(self.pressed, pane_sidebar.Hit.toggle)) .pressed else .hover;
-    if (icon_button.paintsFill(state)) {
-        const inset = pane_sidebar.px(2, self.scale); // design system: fill inset xs
-        const f: pane_sidebar.Rect = .{ .left = l.toggle.left + inset, .top = l.toggle.top + inset, .right = l.toggle.right - inset, .bottom = l.toggle.bottom - inset };
-        fillRound(hdc, f, pane_sidebar.px(4, self.scale), rgb(shade(t.surface, icon_button.fillDelta(state, t.dark))));
-    }
-    const ink = if (enabled) t.text else rgb(color_math.mix(t.surface, unrgb(t.text), 1.0 - disabled_toward_bg));
-    symbol(hdc, self.scale, l.toggle, .{ .sidebar = self.mode == .expanded }, header_symbol_dip, ink);
+    // The shared button (T4550); a rail that cannot expand shows it disabled.
+    const sp = self.paintButton(hdc, .toggle, l.toggle, .standard, self.materialUnder(l.toggle, t), self.toggleEnabled());
+    symbol(hdc, self.scale, l.toggle, .{ .sidebar = self.mode == .expanded }, header_symbol_dip, chrome_button_paint.inkRef(sp));
 }
 
 /// The expanded list (T2290, Mac 0a547522d): the rail's own raised card at
@@ -600,14 +601,14 @@ pub fn paintRowBody(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Lay
         if (row_menu.rowOffersStash(e.own)) {
             const button = l.rowButton(i, self.scale);
             text_right = button.left - sm;
-            self.paintRowButton(hdc, .{ .item_button = i }, button, if (e.section == .stashed) glyph_restore else glyph_stash, pill.under, t);
+            self.paintRowButton(hdc, .{ .item_button = i }, button, if (e.section == .stashed) glyph_restore else glyph_stash, self.buttonUnder(pill, button, t), t);
         }
         const pencil = l.rowRename(i, self.scale);
         if (pencil.width() > 0) {
             text_right = pencil.left - sm;
-            self.paintRowButton(hdc, .{ .item_rename = i }, pencil, glyph_rename, pill.under, t);
+            self.paintRowButton(hdc, .{ .item_rename = i }, pencil, glyph_rename, self.buttonUnder(pill, pencil, t), t);
         }
-        self.paintRowButton(hdc, .{ .item_close = i }, x, glyph_close, pill.under, t);
+        self.paintRowButton(hdc, .{ .item_close = i }, x, glyph_close, self.buttonUnder(pill, x, t), t);
     } else if (e.bell and e.section == .stashed and !editing) {
         // Mac's accessory: a stashed pane's bell dot.
         const d = @max(pane_sidebar.px(7, self.scale), 3);

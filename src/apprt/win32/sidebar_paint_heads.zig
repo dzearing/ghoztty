@@ -50,6 +50,7 @@ const type_ramp = @import("type_ramp.zig");
 const list_selection = @import("list_selection.zig");
 const icon_button = @import("icon_button.zig");
 const icon_button_paint = @import("icon_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const pane_drop = @import("pane_drop.zig");
 const drop_highlight = @import("drop_highlight.zig");
@@ -165,15 +166,10 @@ pub fn paintSearch(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layo
     }
 
     if (l.search_text) {
+        // The shared compact button, on the field's well (T4550).
         const b = l.search_clear;
-        const state: icon_button.State = if (self.hoverIs(.search_clear))
-            (if (std.meta.eql(self.pressed, pane_sidebar.Hit.search_clear)) .pressed else .hover)
-        else
-            .normal;
-        if (icon_button.paintsFill(state)) {
-            fillRound(hdc, b, radius, rgb(shade(well, icon_button.fillDelta(state, t.dark))));
-        }
-        glyph(hdc, s, b, glyph_close_circle, 13, t.secondary);
+        const sp = self.paintButton(hdc, .search_clear, b, .compact, well, true);
+        glyph(hdc, s, b, glyph_close_circle, 13, chrome_button_paint.inkRef(sp));
     }
 }
 
@@ -201,35 +197,20 @@ pub fn searchCaretAt(self: *PaneSidebar, x: i32) usize {
 /// The all-windows toggle (Mac's `.windows(filled:)` header button): two
 /// stacked windows, the front one filled while every window is shown. On/off
 /// is read from the glyph, never from a fill (Mac `PaneSidebarHeaderButton`),
-/// so the button fills only under the pointer, like its neighbours.
+/// so the button fills only under the pointer, like its neighbours. The
+/// shared button (T4550), standard size, its mark in the button's grey ink.
 pub fn paintScope(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     if (l.scope.width() <= 0) return;
-    const state: icon_button.State = if (self.hoverIs(.scope))
-        (if (std.meta.eql(self.pressed, pane_sidebar.Hit.scope)) .pressed else .hover)
-    else
-        .normal;
-    const inset = pane_sidebar.px(2, self.scale); // design system: fill inset xs
-    const f: pane_sidebar.Rect = .{ .left = l.scope.left + inset, .top = l.scope.top + inset, .right = l.scope.right - inset, .bottom = l.scope.bottom - inset };
-    if (icon_button.paintsFill(state)) {
-        fillRound(hdc, f, pane_sidebar.px(4, self.scale), rgb(shade(t.surface, icon_button.fillDelta(state, t.dark))));
-    }
-    symbol(hdc, self.scale, l.scope, .{ .windows = self.all_windows }, header_symbol_dip, t.text);
+    const sp = self.paintButton(hdc, .scope, l.scope, .standard, self.materialUnder(l.scope, t), true);
+    symbol(hdc, self.scale, l.scope, .{ .windows = self.all_windows }, header_symbol_dip, chrome_button_paint.inkRef(sp));
 }
 
-/// The header's new-window + (T2323, Mac's `.plus` header button): a plain
-/// icon button beside the all-windows toggle, never checked.
+/// The header's new-window + (T2323, Mac's `.plus` header button): the shared
+/// button (T4550) beside the all-windows toggle, never checked.
 pub fn paintAdd(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     if (l.add.width() <= 0) return;
-    const state: icon_button.State = if (self.hoverIs(.add))
-        (if (std.meta.eql(self.pressed, pane_sidebar.Hit.add)) .pressed else .hover)
-    else
-        .normal;
-    const inset = pane_sidebar.px(2, self.scale); // design system: fill inset xs
-    const f: pane_sidebar.Rect = .{ .left = l.add.left + inset, .top = l.add.top + inset, .right = l.add.right - inset, .bottom = l.add.bottom - inset };
-    if (icon_button.paintsFill(state)) {
-        fillRound(hdc, f, pane_sidebar.px(4, self.scale), rgb(shade(t.surface, icon_button.fillDelta(state, t.dark))));
-    }
-    symbol(hdc, self.scale, l.add, .plus, header_symbol_dip, t.text);
+    const sp = self.paintButton(hdc, .add, l.add, .standard, self.materialUnder(l.add, t), true);
+    symbol(hdc, self.scale, l.add, .plus, header_symbol_dip, chrome_button_paint.inkRef(sp));
 }
 
 /// The tray's header: its hairline, and - in the panel - its `STASHED`
@@ -353,6 +334,10 @@ pub fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k:
     // Renamed in place (T2339): the count stays, the buttons stay away.
     const editing = self.renamingHead(hd, g);
     var under = t.surface;
+    // What a hover button sits on (T4550): the row's own fill when it paints
+    // one, else the card's material - never the bare wash, which the sheen
+    // has already lifted.
+    var filled = false;
     const folded = if (project) self.folded_projects.contains(g.project_key) else self.groupFolded(g.key, self.filterActive());
     const selection = self.headDrawnSelection(hd, g);
     const selected = selection != .none;
@@ -362,6 +347,7 @@ pub fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k:
         if (sel.fill) |f| {
             if (!self.paint_text_only) fillRound(hdc, hd.rect, pane_sidebar.px(toc.row_corner_dip, self.scale), rgb(f));
             under = f;
+            filled = true;
         }
         if (!self.paint_text_only) if (sel.indicator) |c| {
             const r = hd.rect;
@@ -406,9 +392,9 @@ pub fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k:
         if (self.caption_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
         const w = textWidth(hdc, cw[0..cn]);
         if (buttons) {
-            self.paintRowButton(hdc, .{ .head_rename = k }, pencil, glyph_rename, under, t);
-            self.paintRowButton(hdc, .{ .head_add = k }, plus, glyph_add, under, t);
-            self.paintRowButton(hdc, .{ .head_close = k }, x, glyph_close, under, t);
+            self.paintRowButton(hdc, .{ .head_rename = k }, pencil, glyph_rename, if (filled) under else self.materialUnder(pencil, t), t);
+            self.paintRowButton(hdc, .{ .head_add = k }, plus, glyph_add, if (filled) under else self.materialUnder(plus, t), t);
+            self.paintRowButton(hdc, .{ .head_close = k }, x, glyph_close, if (filled) under else self.materialUnder(x, t), t);
         } else drawText(hdc, cw[0..cn], liftedText(.{ .left = right - w, .top = text_r.top, .right = right, .bottom = text_r.bottom }, self.metrics.caption_drop), t.secondary, w32.DT_VCENTER | w32.DT_RIGHT);
         right = @min(right - w, if (buttons) pencil.left else x.left) - sm;
     }

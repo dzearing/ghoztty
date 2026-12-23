@@ -1,3 +1,6 @@
+# @parallel-unsafe - its hover captures read a frame the move never changed
+# (10 red rows) beside three other workers on 2026-12-22 and passed alone
+# (T4550's due sweep): the strip probes are pixel-timing under box load.
 # The one shared chrome button (T4549): the tab strip's "+", its shell-list
 # chevron, its menu button and the selected tab's close "x" are all painted by
 # `chrome_button_paint.paint`, so they come out as ONE button.

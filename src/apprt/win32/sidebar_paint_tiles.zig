@@ -50,6 +50,8 @@ const type_ramp = @import("type_ramp.zig");
 const list_selection = @import("list_selection.zig");
 const icon_button = @import("icon_button.zig");
 const icon_button_paint = @import("icon_button_paint.zig");
+const chrome_button = @import("chrome_button.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const pane_drop = @import("pane_drop.zig");
 const drop_highlight = @import("drop_highlight.zig");
@@ -93,29 +95,49 @@ pub fn fromRef(c: u32) color_math.Rgb {
     return .{ .r = @truncate(c), .g = @truncate(c >> 8), .b = @truncate(c >> 16) };
 }
 
-/// One of a hovered row's compact buttons (stash / restore, or the x, T2280):
-/// the glyph, on the icon-button hover fill while the pointer is on it. The x
-/// is an ordinary button, not trash mode's red disc - it closes undoably.
-/// Every item button - a row's stash/restore and x, a header's x - in one
-/// style (T2298, Mac 345be6b02 `PaneSidebarItemButton`): a circle of the
-/// ink washed over what it sits on, deeper under the pointer (8% -> 18%),
-/// and a glyph that brightens from secondary to primary, so it reads as
-/// clickable before it is hovered. Mac's on-accent variant has no Windows
-/// counterpart: the selected row here is a neutral fill, never an accent
-/// pill (T828).
+/// One of a hovered row's buttons - a row's stash / restore, pencil and x, a
+/// header's pencil, + and x - as the shared button (T4550): the compact
+/// variant on whatever the row's fill is. It used to be its own painter, a
+/// circle washed over what it sat on even at rest (T2298, Mac
+/// `PaneSidebarItemButton`) with a glyph that brightened on hover; the user
+/// asked for one button everywhere (T4549), so it is now the tab strip's
+/// button at the row's size: no fill at rest, a 4 DIP rounded fill under the
+/// pointer, the same grey mark in every state.
 pub fn paintRowButton(self: *PaneSidebar, hdc: w32.HDC, hit: pane_sidebar.Hit, b: pane_sidebar.Rect, g: u16, under: color_math.Rgb, t: Theme) void {
-    const hot = self.hoverIs(hit);
-    const pressed = hot and std.meta.eql(self.pressed, hit);
-    const wash: f64 = if (pressed) item_button_wash_pressed else if (hot) item_button_wash_hover else item_button_wash_rest;
-    fillRound(hdc, b, @divTrunc(b.width(), 2), rgb(color_math.mix(under, t.ink, wash)));
-    glyph(hdc, self.scale, b, g, 10, if (hot) t.text else t.secondary);
+    _ = t;
+    const sp = self.paintButton(hdc, hit, b, .compact, under, true);
+    glyph(hdc, self.scale, b, g, 10, chrome_button_paint.inkRef(sp));
 }
 
-/// The item button's wash (Mac `PaneSidebarItemButton.wash`), and a deeper
-/// one while it is held.
-pub const item_button_wash_rest: f64 = 0.08;
-pub const item_button_wash_hover: f64 = 0.18;
-pub const item_button_wash_pressed: f64 = 0.26;
+/// The shared button's frame (`chrome_button_paint.frame`) for the sidebar
+/// control `hit` laid out in `box`, its state read from the pointer: what
+/// every sidebar button paints first, the caller drawing its mark after in
+/// the returned spec's ink. A disabled button never lights.
+pub fn paintButton(self: *PaneSidebar, hdc: w32.HDC, hit: pane_sidebar.Hit, box: pane_sidebar.Rect, variant: chrome_button.Variant, surface: color_math.Rgb, enabled: bool) chrome_button.Spec {
+    const hot = enabled and self.hoverIs(hit);
+    const state: chrome_button.State = if (!enabled)
+        .disabled
+    else if (hot and std.meta.eql(self.pressed, hit)) .pressed else if (hot) .hover else .normal;
+    return chrome_button_paint.frame(hdc, self.scale, pane_sidebar.toIcon(box), .{
+        .variant = variant,
+        .state = state,
+        .surface = .{ .color = surface },
+    });
+}
+
+/// What the card's material actually shows at the centre of `r` (T4550):
+/// the surface a button on the card sits on. `Theme.surface` is the card's
+/// wash alone, and the material adds a specular sheen over it, so a hover
+/// shaded off the wash came out a third of the strip's step against the card
+/// a person sees. The wash when there is no material to read.
+pub fn materialUnder(self: *const PaneSidebar, r: pane_sidebar.Rect, t: Theme) color_math.Rgb {
+    const bits = self.card.bits orelse return t.surface;
+    const x = r.centerX();
+    const y = r.centerY();
+    if (x < 0 or y < 0 or x >= self.card.w or y >= self.card.h) return t.surface;
+    const px = bits[@as(usize, @intCast(y)) * @as(usize, @intCast(self.card.w)) + @as(usize, @intCast(x))];
+    return .{ .r = @truncate(px >> 16), .g = @truncate(px >> 8), .b = @truncate(px) };
+}
 
 /// The pointer is on row `i` or one of its buttons.
 pub fn rowHovered(self: *const PaneSidebar, i: usize) bool {
@@ -138,7 +160,11 @@ pub fn paintMini(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout
     for (l.rules[0..l.rule_count]) |r| fillRect(hdc, r, ruleColor(t));
     // This window's header with its text taken away (T2324): its + alone,
     // always shown, on the card's material.
-    if (l.rail_add.width() > 0 and !self.paint_bare) self.paintRowButton(hdc, .rail_add, l.rail_add, glyph_add, t.surface, t);
+    // The standard button on the rail (T4550), its + the panel header's.
+    if (l.rail_add.width() > 0 and !self.paint_bare) {
+        const sp = self.paintButton(hdc, .rail_add, l.rail_add, .standard, self.materialUnder(l.rail_add, t), true);
+        PaneSidebar.symbol(hdc, self.scale, l.rail_add, .plus, PaneSidebar.header_symbol_dip, chrome_button_paint.inkRef(sp));
+    }
 
     const emphasized = self.isEmphasized();
     const clip = clipOf(hdc);

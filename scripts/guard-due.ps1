@@ -7631,6 +7631,24 @@ $GuardTable = @(
             'test\win32\chrome-button.ps1'
         )
     },
+    # T4550: the sidebar's buttons (toggle, header +, all-windows, rail +, a
+    # header's hover x and +) are the shared button - no fill at rest, the
+    # strip "+"'s hover step, rounded and inset, its size - in the GDI and
+    # composited chrome at 1.0 and 1.5 scale.
+    [pscustomobject]@{
+        Name   = 'sidebar-button'
+        Script = 'test\win32\sidebar-button.ps1'
+        Stamp  = 'test\win32\sidebar-button.stamp.json'
+        Covers = @(
+            'src\apprt\win32\chrome_button.zig',
+            'src\apprt\win32\chrome_button_paint.zig',
+            'src\apprt\win32\sidebar_paint_tiles.zig',
+            'src\apprt\win32\sidebar_paint_heads.zig',
+            'src\apprt\win32\sidebar_paint_rows.zig',
+            'test\win32\lib\HoverCapture.ps1',
+            'test\win32\sidebar-button.ps1'
+        )
+    },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints
     # the whole pane one color class at a time - and nothing else loads it.
     [pscustomobject]@{

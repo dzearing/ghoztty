@@ -29,6 +29,8 @@ const toc = @import("viewer_toc_layout.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const order_mod = @import("pane_sidebar_order.zig");
 const banner_markdown = @import("banner_markdown.zig");
+const chrome_button = @import("chrome_button.zig");
+const icon_button = @import("icon_button.zig");
 
 // ---------------------------------------------------------------------------
 // Modes and the column
@@ -83,10 +85,26 @@ pub const project_header_dip: f32 = 32;
 /// in the middle of it.
 pub const rail_group_gap_dip: f32 = 8;
 
-/// The standard icon button the header's buttons are drawn as.
-pub const button_dip: f32 = 28;
+/// The standard button the header's and the rail's buttons are drawn as: the
+/// shared component's size (T4550), never a number of the sidebar's own.
+pub const button_dip: f32 = chrome_button.Variant.standard.sideDip();
 /// The compact button a row's hover action is drawn as (dense list rows).
-pub const row_button_dip: f32 = 20;
+pub const row_button_dip: f32 = chrome_button.Variant.compact.sideDip();
+
+/// The click target of a button painted in `square`: the shared component's
+/// hit box, `square` grown to the variant's minimum (32 DIP standard, 24
+/// compact; T4550). Hit-testing the painted square left every sidebar button
+/// 4 DIP short of the design system's target.
+pub fn buttonHit(square: Rect, variant: chrome_button.Variant, scale: f32) Rect {
+    if (square.width() <= 0 or square.height() <= 0) return square;
+    const h = icon_button.hitBox(chrome_button.metrics(variant, scale), toIcon(square));
+    return .{ .left = h.left, .top = h.top, .right = h.right, .bottom = h.bottom };
+}
+
+/// A sidebar rect as the shared button's.
+pub fn toIcon(r: Rect) icon_button.Rect {
+    return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
+}
 /// Between a row's two hover buttons (Mac `trailingButtonSpacing`).
 pub const row_button_gap_dip: f32 = 4;
 /// The design system's default inset (`sm`).
@@ -1222,7 +1240,7 @@ fn layoutMini(l: *Layout, tm: TextMetrics, scale: f32, insets: RailInsets) void 
         // window, since this list is windows - in a slot a window header's
         // exact extent, as this window's rail + is (`addThisWindowHeads`).
         const extent = tile + 2 * rowHalfGap(scale);
-        const b = px(row_button_dip, scale);
+        const b = px(button_dip, scale);
         const x = c.left + @divTrunc(c.width() - b, 2);
         const by = l.header.bottom + @divTrunc(extent - b, 2);
         l.rail_add = .{ .left = x, .top = by, .right = x + b, .bottom = by + b };
@@ -1300,7 +1318,7 @@ pub fn addThisWindowHeads(l: *Layout, folded: bool, group: ?bool, tm: TextMetric
         extent += below;
     };
     if (l.mode == .mini) {
-        const b = px(row_button_dip, scale);
+        const b = px(button_dip, scale);
         const x = c.left + @divTrunc(c.width() - b, 2);
         const y = top + @divTrunc(extent - b, 2);
         l.rail_add = .{ .left = x, .top = y, .right = x + b, .bottom = y + b };
@@ -1524,34 +1542,34 @@ pub fn tintedItem(hover: Hit, held: bool) ?usize {
 
 pub fn hitTest(l: *const Layout, x: i32, y: i32, scale: f32) Hit {
     if (l.mode == .hidden) return .none;
-    if (l.toggle.contains(x, y)) return .toggle;
+    if (buttonHit(l.toggle, .standard, scale).contains(x, y)) return .toggle;
     const rows = l.mode == .expanded;
-    if (rows and l.scope.contains(x, y)) return .scope;
-    if (rows and l.add.contains(x, y)) return .add;
+    if (rows and buttonHit(l.scope, .standard, scale).contains(x, y)) return .scope;
+    if (rows and buttonHit(l.add, .standard, scale).contains(x, y)) return .add;
 
     if (rows and l.search.contains(x, y)) {
-        return if (l.search_text and l.search_clear.contains(x, y)) .search_clear else .search;
+        return if (l.search_text and buttonHit(l.search_clear, .compact, scale).contains(x, y)) .search_clear else .search;
     }
     // Below the controls everything scrolls (T1878): what the scroll moved
     // out of the viewport is out of reach, whatever its rect says.
     if (l.viewport.height() > 0 and !l.viewport.contains(x, y)) return .none;
-    if (l.rail_add.contains(x, y)) return .rail_add;
+    if (buttonHit(l.rail_add, .standard, scale).contains(x, y)) return .rail_add;
 
     for (l.heads[0..l.head_count], 0..) |hd, k| {
         const hit_r = rowHitRect(l, hd.rect);
         if (!hit_r.contains(x, y)) continue;
-        if (rows and l.headClose(k, scale).contains(x, y)) return .{ .head_close = k };
-        if (rows and l.headAdd(k, scale).contains(x, y)) return .{ .head_add = k };
-        if (rows and l.headRename(k, scale).contains(x, y)) return .{ .head_rename = k };
+        if (rows and buttonHit(l.headClose(k, scale), .compact, scale).contains(x, y)) return .{ .head_close = k };
+        if (rows and buttonHit(l.headAdd(k, scale), .compact, scale).contains(x, y)) return .{ .head_add = k };
+        if (rows and buttonHit(l.headRename(k, scale), .compact, scale).contains(x, y)) return .{ .head_rename = k };
         return if (x < hd.label_x) .{ .head_fold = k } else .{ .head = k };
     }
     for (0..l.count) |i| {
         if (!l.shown(i)) continue;
         const hit_r = rowHitRect(l, l.items[i]);
         if (!hit_r.contains(x, y)) continue;
-        if (rows and l.rowClose(i, scale).contains(x, y)) return .{ .item_close = i };
-        if (rows and l.rowButton(i, scale).contains(x, y)) return .{ .item_button = i };
-        if (rows and l.rowRename(i, scale).contains(x, y)) return .{ .item_rename = i };
+        if (rows and buttonHit(l.rowClose(i, scale), .compact, scale).contains(x, y)) return .{ .item_close = i };
+        if (rows and buttonHit(l.rowButton(i, scale), .compact, scale).contains(x, y)) return .{ .item_button = i };
+        if (rows and buttonHit(l.rowRename(i, scale), .compact, scale).contains(x, y)) return .{ .item_rename = i };
         return .{ .item = i };
     }
     return .none;
@@ -1610,14 +1628,19 @@ pub fn pinnedGripInGutter(elevated: bool) bool {
 /// The header's and the rows' buttons sit `sm` from the panel's edge, inside
 /// the band: a press on one of them is that button's, never a resize.
 fn onButton(l: *const Layout, x: i32, y: i32, scale: f32) bool {
-    if (l.toggle.contains(x, y) or l.scope.contains(x, y) or l.add.contains(x, y)) return true;
+    // The buttons' hit boxes (T4550), the same ones `hitTest` reads, so a
+    // press the button takes is never also an edge drag.
+    if (buttonHit(l.toggle, .standard, scale).contains(x, y) or buttonHit(l.scope, .standard, scale).contains(x, y) or
+        buttonHit(l.add, .standard, scale).contains(x, y)) return true;
     for (0..l.count) |i| {
-        if (l.shown(i) and (l.rowClose(i, scale).contains(x, y) or l.rowButton(i, scale).contains(x, y) or
-            l.rowRename(i, scale).contains(x, y))) return true;
+        if (l.shown(i) and (buttonHit(l.rowClose(i, scale), .compact, scale).contains(x, y) or
+            buttonHit(l.rowButton(i, scale), .compact, scale).contains(x, y) or
+            buttonHit(l.rowRename(i, scale), .compact, scale).contains(x, y))) return true;
     }
     for (0..l.head_count) |k| {
-        if (l.headClose(k, scale).contains(x, y) or l.headAdd(k, scale).contains(x, y) or
-            l.headRename(k, scale).contains(x, y)) return true;
+        if (buttonHit(l.headClose(k, scale), .compact, scale).contains(x, y) or
+            buttonHit(l.headAdd(k, scale), .compact, scale).contains(x, y) or
+            buttonHit(l.headRename(k, scale), .compact, scale).contains(x, y)) return true;
     }
     return false;
 }
@@ -1679,6 +1702,21 @@ fn rowHitRect(l: *const Layout, r: Rect) Rect {
 const testing = std.testing;
 const scroll = @import("pane_sidebar_scroll.zig");
 const scales = [_]f32{ 1.0, 1.25, 1.5, 2.0 };
+
+test "T4550: the sidebar's button sizes are the shared component's, and every hit box meets its minimum" {
+    try testing.expectEqual(chrome_button.Variant.standard.sideDip(), button_dip);
+    try testing.expectEqual(chrome_button.Variant.compact.sideDip(), row_button_dip);
+    for (scales) |s| {
+        const sq: Rect = .{ .left = 100, .top = 100, .right = 100 + px(row_button_dip, s), .bottom = 100 + px(row_button_dip, s) };
+        const h = buttonHit(sq, .compact, s);
+        try testing.expect(h.width() >= px(24, s) and h.height() >= px(24, s));
+        try testing.expectEqual(sq.centerX(), h.centerX());
+        const big: Rect = .{ .left = 0, .top = 0, .right = px(button_dip, s), .bottom = px(button_dip, s) };
+        try testing.expect(buttonHit(big, .standard, s).width() >= px(32, s));
+        // An absent button stays absent: no hit box grows out of nothing.
+        try testing.expectEqual(Rect{}, buttonHit(.{}, .compact, s));
+    }
+}
 
 test "pane_sidebar: mode follows pin, hidden and the narrow-window fallback" {
     try testing.expectEqual(Mode.hidden, mode(true, true, 1200));
@@ -2340,11 +2378,11 @@ test "pane_sidebar: on the rail this window's header is its + alone, so toggling
             try testing.expectEqual(@as(i32, 0), rail.indent[i]);
         }
         try testing.expectEqual(bare_rule.left, rail.section_rule.?.left);
-        // The + is the compact item button, centred in the card and in the
-        // header's band - level with the header's own +.
+        // The + is the standard button (T4550: the rail's buttons are the
+        // header's size), centred in the card and in the header's band.
         const b = rail.rail_add;
-        try testing.expectEqual(px(row_button_dip, s), b.width());
-        try testing.expectEqual(px(row_button_dip, s), b.height());
+        try testing.expectEqual(px(button_dip, s), b.width());
+        try testing.expectEqual(px(button_dip, s), b.height());
         try testing.expect(@abs(b.centerX() - rail.card.centerX()) <= 1);
         try testing.expect(@abs(b.centerY() - panel.heads[0].rect.centerY()) <= 1);
         try testing.expectEqual(Hit.rail_add, hitTest(&rail, b.centerX(), b.centerY(), s));
@@ -2820,8 +2858,8 @@ test "T2407: all windows' rail opens with a + above every window, in a window he
         const f = outlineFixture(s);
         const l = layoutWith(.mini, px(68, s), px(900, s), &f.items, &f.lines, f.tm, s);
         const b = l.rail_add;
-        try testing.expectEqual(px(row_button_dip, s), b.width());
-        try testing.expectEqual(px(row_button_dip, s), b.height());
+        try testing.expectEqual(px(button_dip, s), b.width());
+        try testing.expectEqual(px(button_dip, s), b.height());
         try testing.expect(@abs(b.centerX() - l.card.centerX()) <= 1);
         // Below the header, above the first window's first tile.
         try testing.expect(b.top >= l.header.bottom);
@@ -3105,8 +3143,10 @@ test "T2298: a window's and a project's header x sit in the rows' x column, leve
             try testing.expectEqual(row_x.left, hx.left);
             try testing.expect(@abs(hx.centerY() - hd.chevron.centerY()) <= 1);
             try testing.expectEqual(Hit{ .head_close = k }, hitTest(&l, hx.centerX(), hx.centerY(), s));
-            // Beside it the header is still the header.
-            try testing.expectEqual(Hit{ .head = k }, hitTest(&l, hx.left - 2, hx.centerY(), s));
+            // Beside it the header is still the header: past its hit box on
+            // the trailing side (T4550: the compact 24 DIP target; on the
+            // leading side the + takes the gap).
+            try testing.expectEqual(Hit{ .head = k }, hitTest(&l, buttonHit(hx, .compact, s).right, hx.centerY(), s));
             // A press on it is the button's, never an edge drag.
             try testing.expect(onButton(&l, hx.centerX(), hx.centerY(), s));
         }
@@ -3136,7 +3176,10 @@ test "T2323: a header's hover + sits one button and a gap before its x, level wi
             try testing.expectEqual(l.rowButton(0, s).left, ha.left);
             try testing.expectEqual(Hit{ .head_add = k }, hitTest(&l, ha.centerX(), ha.centerY(), s));
             try testing.expectEqual(Hit{ .head_close = k }, hitTest(&l, hx.centerX(), hx.centerY(), s));
-            try testing.expectEqual(Hit{ .head = k }, hitTest(&l, ha.left - 2, ha.centerY(), s));
+            // The gap between the + and the x is no dead zone (T4550: the
+            // compact 24 DIP targets meet in it).
+            try testing.expectEqual(Hit{ .head_add = k }, hitTest(&l, ha.right, ha.centerY(), s));
+            try testing.expectEqual(Hit{ .head_close = k }, hitTest(&l, hx.left - 1, hx.centerY(), s));
             try testing.expect(onButton(&l, ha.centerX(), ha.centerY(), s));
         }
         try testing.expectEqual(Rect{}, l.headAdd(l.head_count, s));
@@ -3160,7 +3203,8 @@ test "T2339: the pencil leads every header's buttons and a terminal row's - penc
             try testing.expectEqual(ha.left - gap, hr.right);
             try testing.expect(hr.left > l.heads[k].label_x);
             try testing.expectEqual(Hit{ .head_rename = k }, hitTest(&l, hr.centerX(), hr.centerY(), s));
-            try testing.expectEqual(Hit{ .head = k }, hitTest(&l, hr.left - 2, hr.centerY(), s));
+            // Just past its hit box (T4550: the compact 24 DIP target).
+            try testing.expectEqual(Hit{ .head = k }, hitTest(&l, buttonHit(hr, .compact, s).left - 1, hr.centerY(), s));
             try testing.expect(onButton(&l, hr.centerX(), hr.centerY(), s));
         }
         try testing.expectEqual(Rect{}, l.headRename(l.head_count, s));

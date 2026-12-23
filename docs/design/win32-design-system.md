@@ -89,7 +89,18 @@ its glyph, its variant (standard / compact), its state and the surface it sits
 on - and never a colour, a radius or a size; the fill is shaded from the
 surface and the glyph ink is derived from it, so a button on the tab bar and
 one on a banner card come out as the same button. A surface that paints its
-own fill, corner or glyph colour is a defect even when it looks right. The
+own fill, corner or glyph colour is a defect even when it looks right.
+
+A button whose mark is not an `icon_button.Glyph` (a font glyph, a drawn
+sidebar symbol) still takes its button from the component:
+`chrome_button_paint.frame` paints the fill and focus ring and hands back the
+spec, and the site draws only its mark, in `inkRef(spec)` (T4550, the
+sidebar). "The surface it sits on" means the pixels a person sees under it: on
+a card with a sheen that is the card's material at the button, never the
+card's flat wash (`PaneSidebar.materialUnder`), or the hover comes out weaker
+than the strip's. Layouts take their sizes from `chrome_button.Variant`, and
+hit-test the component's hit box (`icon_button.hitBox`: 32 DIP standard, 24
+compact), not the painted square. The
 retired per-site painter `Window.paintIconButton` (which still takes a glyph
 colour) keeps its last callers only until T4550 / T4551 move them, and T4552
 then refuses any new one.
