@@ -1049,3 +1049,11 @@ as the digest that showed them.
 - Fix garbled characters in one click (mojibake in output gets a "show as UTF-8" offer)
 - Taskbar previews show which pane needs you (taskbar thumbnails outline a busy or failed pane)
 - Gentle white on HDR screens (terminal white held to SDR paper-white on an HDR display)
+
+## 2026-12-23
+
+- Visual Studio's build tools in one click (new-pane menu offers Developer PowerShell for each installed Visual Studio)
+- Every button says what it does (hover any chrome button for its name and shortcut, one tooltip style from the shared button)
+- An update that has waited too long asks (new angle on "a new build is ready": after a day with no idle moment, the title bar asks once - now or on close)
+- Tab through every button in the window (new angle on sidebar keyboard actions: Tab/Shift+Tab through tab strip, pane header and strip buttons with a focus ring; Space presses)
+- A busy day is one update, not nine (several releases in a day are offered once as the newest; reported fixes still arrive at once)
