@@ -1,0 +1,18 @@
+{
+  "version": "1.60.0",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "A screen reader can close a minimized pane from its strip." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A pane header travels with its pane through a sidebar glide instead of standing still and jumping when it lands." },
+        { "text": "Updates now install themselves while Unreal Editor is open: a program's keep-awake mouse nudge no longer counts as you being at the PC." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A strip's close button now comes in with its name while a pane folds into it." }
+      ] }
+  ]
+}
