@@ -21,6 +21,7 @@ const chrome_theme = @import("chrome_theme.zig");
 const dial_failure = @import("dial_failure.zig");
 const color_math = @import("color_math.zig");
 const icon_button = @import("icon_button.zig");
+const text_button = @import("text_button.zig");
 const type_ramp = @import("type_ramp.zig");
 
 pub const Rgb = color_math.Rgb;
@@ -631,7 +632,6 @@ pub const Metrics = struct {
     /// painted edge to the Kill square's. Its height is the Kill square's, so
     /// the two controls share one vertical frame (§2.1).
     action_pad_x: i32,
-    action_radius: i32,
     action_gap: i32,
     /// `CreateFontW` heights for the two roles used here.
     body_font_h: i32,
@@ -678,8 +678,8 @@ pub fn metrics(scale: f32) Metrics {
         .kill_w = icon.target,
         .kill_hit_w = icon.target + icon.hit_pad * 2,
         .kill_gap = px(8, scale),
-        .action_pad_x = px(8, scale),
-        .action_radius = px(4, scale),
+        // The shared text button's own padding (T4560).
+        .action_pad_x = text_button.padX(scale),
         .action_gap = px(4, scale),
         .body_font_h = body.height,
         .caption_font_h = caption.height,
@@ -1698,7 +1698,7 @@ test "Show for a session open here, Resume for one that is not, nothing for an e
 
 test "the button's spacing numbers are on the 4 DIP scale (T1746)" {
     const m = metrics(1.0);
-    for ([_]i32{ m.action_pad_x, m.action_radius, m.action_gap }) |v| {
+    for ([_]i32{ m.action_pad_x, m.action_gap }) |v| {
         try testing.expect(v == 2 or v == 4 or v == 8 or v == 12 or v == 16 or v == 24);
     }
 }

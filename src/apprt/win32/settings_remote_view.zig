@@ -32,6 +32,7 @@ const layout = @import("settings_window_layout.zig");
 const notes_render = @import("whats_new_notes.zig");
 const panel_theme = @import("panel_theme.zig");
 const w32 = @import("win32.zig");
+const settings_button = @import("settings_button.zig");
 
 const log = std.log.scoped(.settings);
 
@@ -237,20 +238,9 @@ pub fn runHostSettings(w: *SettingsWindow) void {
     log.info("settings remote machines: host settings saved for {s}", .{id});
 }
 
-/// A bordered button whose right edge is `right`, centred on `band`.
+/// A push button whose right edge is `right`, centred on `band`.
 fn button(w: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, right: i32, top: i32, band: i32, label: []const u8, kind: Hit.Kind, key: []const u8, index: usize, draw: bool) i32 {
-    const fh = layout.px(dip.field_h, w.scale);
-    const pad = layout.px(dip.filter_pad_x, w.scale);
-    const tw = w.text.measure(hdc, label, .{}, .caption).cx;
-    const bw = tw + 2 * pad;
-    const r: Rect = .{ .x = right - bw, .y = top + @divTrunc(band - fh, 2), .w = bw, .h = fh };
-    if (draw) {
-        SettingsWindow.roundRect(hdc, r, layout.px(dip.radius, w.scale), cr(p.field), cr(p.boundary), w.hair());
-        const ch = w.text.lineHeight(.caption);
-        _ = w.text.drawText(hdc, r.x + pad, r.y + @divTrunc(fh - ch, 2), label, .{}, .caption, cr(p.text), true);
-        w.hit(.{ .rect = r, .kind = kind, .key = key, .index = index });
-    }
-    return bw;
+    return settings_button.text(w, hdc, p, right, top, band, label, .{ .kind = kind, .key = key, .index = index }, draw);
 }
 
 /// The checking dot: amber (Mac's yellow), the panel's good green, or

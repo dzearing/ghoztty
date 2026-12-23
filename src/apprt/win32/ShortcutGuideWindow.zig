@@ -46,6 +46,11 @@ const notes_render = @import("whats_new_notes.zig");
 const panel_theme = @import("panel_theme.zig");
 const panel_frame_memory = @import("panel_frame_memory.zig");
 const system_colors = @import("system_colors.zig");
+const chrome_theme = @import("chrome_theme.zig");
+const list_selection = @import("list_selection.zig");
+const toc = @import("viewer_toc_layout.zig");
+const text_button = @import("text_button.zig");
+const text_button_paint = @import("text_button_paint.zig");
 const w32 = @import("win32.zig");
 
 const log = std.log.scoped(.win32);
@@ -688,24 +693,23 @@ fn paint(self: *ShortcutGuideWindow, hdc_screen: w32.HDC) void {
 fn paintSidebar(self: *ShortcutGuideWindow, hdc: w32.HDC, f: layout.Frame, p: panel_theme.Panel) void {
     fillRect(hdc, f.sidebar, cr(p.header));
     const pad = layout.px(dip.gap, self.scale);
-    const radius = layout.px(dip.radius_button, self.scale);
     var slots_buf: [Category.count + 1]?Category = undefined;
     const slots = self.sidebarSlots(&slots_buf);
     for (slots, 0..) |slot, i| {
         const r = self.slotRect(f, i);
         const selected = slot == self.category;
         const count = if (slot) |c| self.counts[@intFromEnum(c)] else self.all_count;
-        if (selected) roundRect(hdc, r, radius, cr(p.select), null, 1);
+        const under = self.paintListRow(hdc, r, p.header, p.accent, .{ .selected = selected, .focused = true, .focus_visible = false });
         const lh = self.text.lineHeight(.body);
         const ty = r.y + @divTrunc(r.h - lh, 2);
-        const fg = if (selected) cr(p.text_on_select) else if (count == 0 and slot != null) cr(p.secondary) else cr(p.text);
+        const fg = if (selected) cr(chrome_theme.textOn(under)) else if (count == 0 and slot != null) cr(p.secondary) else cr(p.text);
         _ = self.text.drawText(hdc, r.x + pad, ty, if (slot) |c| c.title() else "All Shortcuts", .{ .bold = selected }, .body, fg, true);
         if (count > 0) {
             var nb: [16]u8 = undefined;
             const ns = std.fmt.bufPrint(&nb, "{d}", .{count}) catch "";
             const cw = self.text.measure(hdc, ns, .{}, .caption).cx;
             const ch = self.text.lineHeight(.caption);
-            _ = self.text.drawText(hdc, r.x + r.w - pad - cw, r.y + @divTrunc(r.h - ch, 2), ns, .{}, .caption, if (selected) cr(p.secondary_on_select) else cr(p.secondary), true);
+            _ = self.text.drawText(hdc, r.x + r.w - pad - cw, r.y + @divTrunc(r.h - ch, 2), ns, .{}, .caption, if (selected) cr(chrome_theme.textSecondaryOn(under)) else cr(p.secondary), true);
         }
         if (i == 0) {
             // The "Categories" label between All and the first category.
@@ -717,6 +721,7 @@ fn paintSidebar(self: *ShortcutGuideWindow, hdc: w32.HDC, f: layout.Frame, p: pa
 
     // "Show unbound actions".
     const box = f.check;
+    const radius = layout.px(dip.radius_button, self.scale);
     if (self.include_unbound) {
         roundRect(hdc, box, radius, cr(p.accent), null, 1);
         const mark = "\u{2713}";
@@ -803,12 +808,11 @@ fn paintList(self: *ShortcutGuideWindow, hdc: w32.HDC, f: layout.Frame, p: panel
 fn paintRow(self: *ShortcutGuideWindow, hdc: w32.HDC, p: panel_theme.Panel, row: Row, index: usize, r: Rect) void {
     const selected = self.selection == index;
     const hovered = self.hover == index;
-    const radius = layout.px(dip.radius_button, self.scale);
     const tight = layout.px(dip.tight, self.scale);
     const inner: Rect = .{ .x = r.x, .y = r.y + @divTrunc(tight, 2), .w = r.w, .h = r.h - tight };
-    if (selected) roundRect(hdc, inner, radius, cr(p.select), null, 1) else if (hovered) roundRect(hdc, inner, radius, cr(p.card), null, 1);
-    const text_c = if (selected) cr(p.text_on_select) else cr(p.text);
-    const sec_c = if (selected) cr(p.secondary_on_select) else cr(p.secondary);
+    const under = self.paintListRow(hdc, inner, p.bg, p.accent, .{ .selected = selected, .focused = true, .hovered = hovered, .focus_visible = false });
+    const text_c = if (selected) cr(chrome_theme.textOn(under)) else cr(p.text);
+    const sec_c = if (selected) cr(chrome_theme.textSecondaryOn(under)) else cr(p.secondary);
 
     const pad_x = layout.px(dip.row_pad_x, self.scale);
     const pad_y = layout.px(dip.row_pad_y, self.scale);
@@ -822,17 +826,20 @@ fn paintRow(self: *ShortcutGuideWindow, hdc: w32.HDC, p: panel_theme.Panel, row:
     const caps_w = self.paintCaps(hdc, p, row, r.x + r.w - pad_x, r.y, r.h, selected, false);
     var text_right = r.x + r.w - pad_x - caps_w - layout.px(dip.margin, self.scale);
 
-    // Run, offered on the selected or hovered runnable row.
+    // Run, offered on the selected or hovered runnable row: the shared text
+    // button (T4560), on the row's own fill.
     if (row.runnable and (selected or hovered)) {
         const label = "\u{25B6} Run";
         const lw = self.text.measure(hdc, label, .{}, .caption).cx;
-        const bh = layout.px(dip.cap_h, self.scale);
-        const bw = lw + 2 * layout.px(dip.button_pad_x, self.scale);
+        const bh = text_button.height(self.scale);
+        const bw = text_button.width(lw, self.scale);
         const br: Rect = .{ .x = text_right - bw, .y = r.y + @divTrunc(r.h - bh, 2), .w = bw, .h = bh };
-        const hot = hovered and self.hover_run;
-        roundRect(hdc, br, radius, if (hot) cr(p.accent) else cr(p.field), cr(p.accent), @max(1, layout.px(1, self.scale)));
+        const sp = text_button_paint.frame(hdc, self.scale, .{ .left = br.x, .top = br.y, .right = br.x + br.w, .bottom = br.y + br.h }, .right, lw, .{
+            .state = if (hovered and self.hover_run) .hover else .normal,
+            .surface = .{ .color = under, .accent = p.accent },
+        });
         const ch = self.text.lineHeight(.caption);
-        _ = self.text.drawText(hdc, br.x + layout.px(dip.button_pad_x, self.scale), br.y + @divTrunc(bh - ch, 2), label, .{}, .caption, if (hot) cr(p.on_accent) else cr(p.accent), true);
+        _ = self.text.drawText(hdc, sp.text_left, br.y + @divTrunc(bh - ch, 2), label, .{}, .caption, text_button_paint.inkRef(sp), true);
         self.run_rect = br;
         text_right = br.x - layout.px(dip.gap, self.scale);
     }
@@ -858,6 +865,21 @@ fn paintRow(self: *ShortcutGuideWindow, hdc: w32.HDC, p: panel_theme.Panel, row:
     _ = w32.RestoreDC(hdc, saved);
 }
 
+/// A list row's selection or hover fill and its accent indicator - the guide's
+/// category list and shortcut rows are list rows, painted the way every list
+/// on the platform is (`list_selection`, design system 2.2; T4560). Returns
+/// what the row's content sits on.
+fn paintListRow(self: *ShortcutGuideWindow, hdc: w32.HDC, r: Rect, surface: panel_theme.Rgb, accent: panel_theme.Rgb, st: list_selection.RowState) panel_theme.Rgb {
+    const sel = list_selection.rowPaint(surface, accent, st);
+    const radius: i32 = @intFromFloat(@round(toc.row_corner_dip * self.scale));
+    if (sel.fill) |f| roundRect(hdc, r, radius, cr(f), null, 1);
+    if (sel.indicator) |c| {
+        const bar = toc.selectionIndicator(r.h, self.scale);
+        roundRect(hdc, .{ .x = r.x + bar.left, .y = r.y + bar.top, .w = bar.width, .h = bar.height }, bar.radius, cr(c), null, 1);
+    }
+    return sel.fill orelse surface;
+}
+
 fn badge(self: *ShortcutGuideWindow, hdc: w32.HDC, x: i32, y: i32, label: []const u8, fill: u32, fg: u32, border: ?u32) i32 {
     const pad = layout.px(dip.badge_pad_x, self.scale);
     const lw = self.text.measure(hdc, label, .{ .bold = true }, .caption).cx;
@@ -875,7 +897,7 @@ fn paintCaps(self: *ShortcutGuideWindow, hdc: w32.HDC, p: panel_theme.Panel, row
     var arena_state: std.heap.ArenaAllocator = .init(self.app.core_app.alloc);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const sec_c = if (selected) cr(p.secondary_on_select) else cr(p.secondary);
+    const sec_c = if (selected) cr(chrome_theme.textSecondaryOn(list_selection.selectionFillFocused(p.bg))) else cr(p.secondary);
     if (!row.isBound()) {
         const note = if (row.unbound_by_user) "Unbound in your config" else "Not bound";
         const nw = self.text.measure(hdc, note, .{ .italic = true }, .caption).cx;

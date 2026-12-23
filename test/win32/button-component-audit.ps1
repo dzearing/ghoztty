@@ -18,6 +18,11 @@
          fill with no hover, the component's own files, comments, strings and
          test blocks are not.
 
+      A6-A9 (T4560). A text button painted by hand - a function named for a
+         button that fills and draws its label - is a `text-button` finding,
+         once per function; a labelled badge is not, and neither is a fill
+         primitive's own declaration.
+
       B. The ratchet against fixture baselines: a new site (NEW), a fixed site
          the baseline still allows (STALE), an entry or count added against
          HEAD's baseline (GREW), a total over the seed (SEED), an entry with no
@@ -132,6 +137,59 @@ $exempt2 = Get-ButtonPaintFindings -Name 'tab_shape.zig' -Lines $fx
 AssertEq 'A3 tabs (tab_shape.zig) are a named non-button control' 0 @($exempt2).Count
 $planted = Get-ButtonPaintFindings -Name $plantName -Lines $plantText
 AssertEq 'A4 the scratch offender is one hover-fill finding' '3:hover-fill' (($planted | ForEach-Object { "$($_.Line):$($_.Kind)" }) -join ',')
+$tb = @'
+fn button(w: *W, hdc: HDC, label: []const u8) i32 {
+    SettingsWindow.roundRect(hdc, r, 4, cr(p.field), cr(p.boundary), 1);
+    _ = w.text.drawText(hdc, r.x, r.y, label, .{}, .caption, cr(p.text), true);
+    fillRect(hdc, under, c);
+    return r.w;
+}
+fn badge(hdc: HDC, label: []const u8) i32 {
+    roundRect(hdc, r, 4, fill, null, 1);
+    _ = self.text.drawText(hdc, x, y, label, .{}, .caption, fg, true);
+    return r.w;
+}
+pub fn drawAction(hdc: HDC, verb: []const u8) void {
+    fillRound(hdc, box, 4, face);
+    drawTextCentered(hdc, verb, &r);
+}
+fn iconButton(hdc: HDC) void {
+    fillRound(hdc, box, 4, face);
+}
+pub fn fillRound(hdc: HDC, r: Rect, radius: i32, color: u32) void {
+    const hovered = false;
+}
+fn chromeButton(hdc: HDC, label: []const u8) void {
+    const sp = text_button_paint.frame(hdc, scale, box, .right, lw, .{ .surface = s });
+    _ = w.text.drawText(hdc, sp.text_left, y, label, .{}, .caption, text_button_paint.inkRef(sp), true);
+}
+'@ -split "`n" | ForEach-Object { $_.TrimEnd("`r") }
+$tbFound = Get-ButtonPaintFindings -Name 'tb.zig' -Lines $tb
+$tbDesc = (($tbFound | ForEach-Object { "$($_.Line):$($_.Kind)" }) -join ',')
+AssertEq 'A6 a hand-painted text button is one text-button finding per function (button, drawAction); the badge, the fill-only iconButton, the declaration and the component call are not' '2:text-button,13:text-button' $tbDesc
+$tbExempt = Get-ButtonPaintFindings -Name 'text_button_paint.zig' -Lines $tb
+AssertEq 'A7 the text button component''s own files are exempt' 0 @($tbExempt).Count
+$pre = @'
+fn drawKill(hdc: HDC, hovered: bool) void {
+    _ = hovered;
+}
+
+pub fn fillRound(hdc: HDC, r: Rect, radius: i32, color: u32) void {
+    paintIt(hdc, r, radius, color);
+}
+'@ -split "`n" | ForEach-Object { $_.TrimEnd("`r") }
+$preFound = Get-ButtonPaintFindings -Name 'pre.zig' -Lines $pre
+AssertEq 'A8 a fill helper''s DECLARATION two lines under a hovered parameter is not a finding' 0 @($preFound).Count
+# The real pre-T4560 sites, from git: the detector would have caught them.
+$histHits = 0
+foreach ($hn in 'settings_advanced_view.zig', 'settings_remote_view.zig', 'session_roster_paint.zig') {
+    $hl = @(& git -C $Repo show "fa565fb085:src/apprt/win32/$hn" 2>$null)
+    if ($hl.Count -gt 0) {
+        $hr = Get-ButtonPaintFindings -Name $hn -Lines $hl
+        foreach ($x in $hr) { if ($x.Kind -eq 'text-button') { $histHits++ } }
+    }
+}
+AssertEq 'A9 the three hand-painted text buttons T4560 migrated (Settings x2, the chooser verb) are found in their pre-T4560 source' 3 $histHits
 $none = Get-ButtonPaintFindings -Name 'empty.zig' -Lines @()
 AssertEq 'A5 an empty file has no findings (and the empty result is not a phantom item)' 0 @($none | Where-Object { $_ }).Count
 
@@ -186,11 +244,15 @@ if ($UpdateBaseline) {
     $files = [ordered]@{}
     foreach ($prop in $obj.files.PSObject.Properties) {
         $n = $prop.Name; $v = $prop.Value
-        $h = 0; $f = 0
-        if ($cur.ContainsKey($n)) { $h = [Math]::Min([int]$v.helper, $cur[$n]['helper']); $f = [Math]::Min([int]$v.'hover-fill', $cur[$n]['hover-fill']) }
-        if (($h + $f) -eq 0) { Write-Host "  dropped $n (no sites left)"; continue }
-        if ($h -ne [int]$v.helper -or $f -ne [int]$v.'hover-fill') { Write-Host "  lowered $n to helper=$h hover-fill=$f" }
-        $files[$n] = [ordered]@{ 'helper' = $h; 'hover-fill' = $f; 'owner' = [string]$v.owner; 'why' = [string]$v.why }
+        $h = 0; $f = 0; $tx = 0
+        if ($cur.ContainsKey($n)) {
+            $h = [Math]::Min([int]$v.helper, $cur[$n]['helper'])
+            $f = [Math]::Min([int]$v.'hover-fill', $cur[$n]['hover-fill'])
+            $tx = [Math]::Min([int]$v.'text-button', $cur[$n]['text-button'])
+        }
+        if (($h + $f + $tx) -eq 0) { Write-Host "  dropped $n (no sites left)"; continue }
+        if ($h -ne [int]$v.helper -or $f -ne [int]$v.'hover-fill' -or $tx -ne [int]$v.'text-button') { Write-Host "  lowered $n to helper=$h hover-fill=$f text-button=$tx" }
+        $files[$n] = [ordered]@{ 'helper' = $h; 'hover-fill' = $f; 'text-button' = $tx; 'owner' = [string]$v.owner; 'why' = [string]$v.why }
     }
     # Written by hand in the committed shape - one line per file - because
     # PS5.1's ConvertTo-Json re-indents the whole document into a column-aligned
@@ -199,7 +261,11 @@ if ($UpdateBaseline) {
     $q = { param($s) '"' + ([string]$s).Replace('\', '\\').Replace('"', '\"') + '"' }
     $rows = @(foreach ($n in $files.Keys) {
         $e = $files[$n]
-        '        ' + (& $q $n) + ': { "helper": ' + $e['helper'] + ', "hover-fill": ' + $e['hover-fill'] +
+        # "text-button" only where it is non-zero (T4560), so the lines that
+        # never had one keep their committed shape.
+        $txt = ''
+        if ($e['text-button'] -gt 0) { $txt = ', "text-button": ' + $e['text-button'] }
+        '        ' + (& $q $n) + ': { "helper": ' + $e['helper'] + ', "hover-fill": ' + $e['hover-fill'] + $txt +
             ', "owner": ' + (& $q $e['owner']) + ', "why": ' + (& $q $e['why']) + ' }'
     })
     $lines = @('{', ('    "note": ' + (& $q $obj.note) + ','), ('    "generated": ' + (& $q (Get-Date -Format 'yyyy-MM-dd')) + ','), '    "files": {')
@@ -299,7 +365,7 @@ foreach ($want in @('window_caption.zig:helper', 'activity_paint.zig:hover-fill'
     $f, $k = $want -split ':'
     Assert "E3 the scan judged $want" (@($sweep | Where-Object { $_.File -eq $f -and $_.Kind -eq $k }).Count -ge 1)
 }
-foreach ($clean in @('pane_sidebar.zig', 'sidebar_paint_rows.zig', 'chrome_button_paint.zig')) {
+foreach ($clean in @('pane_sidebar.zig', 'sidebar_paint_rows.zig', 'chrome_button_paint.zig', 'ShortcutGuideWindow.zig', 'session_roster_paint.zig', 'settings_advanced_view.zig', 'settings_remote_view.zig', 'settings_button.zig')) {
     Assert "E4 $clean (on the component or a list row) has no findings" (@($sweep | Where-Object { $_.File -eq $clean }).Count -eq 0)
 }
 

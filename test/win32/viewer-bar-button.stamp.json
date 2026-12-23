@@ -1,15 +1,14 @@
 {
     "guard":  "viewer-bar-button",
     "script":  "test/win32/viewer-bar-button.ps1",
-    "generated":  "2026-12-22T23:47:36-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-23T01:05:45-08:00",
+    "commit":  "2fa9d32562",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_button.zig",
                         "src/apprt/win32/chrome_button_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_button.zig":  "e84172de1816580da44683206f2469736f4199bf9db94408cde64947a3562dff",
-                  "src/apprt/win32/chrome_button_paint.zig":  "99015f6b1e5038480e30329e2e933ddef4d58f3281c9498f3ea524d496e4bc30",
+                  "src/apprt/win32/chrome_button_paint.zig":  "fcab8fe43350bb31979443a617c04e29e14038ea8a8a6ce95669f89791b99e22",
                   "src/apprt/win32/viewer_find.zig":  "2d1018fde968a349c12070c0c51b34590cd495f70b7000cc639e2627a118efc0",
                   "src/apprt/win32/ViewerFindBar.zig":  "85e94e4893f15d514f09d9972cb486c40165132568abdc3a501a432d21b5817c",
                   "src/apprt/win32/ViewerNavBar.zig":  "10a9e2de884c9668877eb7bb530b97d8302f012fc10537a978a24e6dc5ed7880",

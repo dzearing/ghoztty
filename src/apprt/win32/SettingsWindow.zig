@@ -80,6 +80,7 @@ const theme_grid = @import("settings_theme_grid.zig");
 const controls = @import("settings_controls.zig");
 const preview_view = @import("settings_preview_view.zig");
 const remote_view = @import("settings_remote_view.zig");
+const settings_button = @import("settings_button.zig");
 const DirectoryProbe = @import("DirectoryProbe.zig");
 const folder_dialog = @import("folder_dialog.zig");
 const wsl_distros = @import("wsl_distros.zig");
@@ -327,6 +328,8 @@ sf_edit: ?ShellFolderEdit = null,
 
 // Pointer state.
 hover_key: ?[]const u8 = null,
+/// The button under the pointer, which paints lit (T4560).
+hot_hit: ?settings_button.HotId = null,
 hover_hand: bool = false,
 scroll: i32 = 0,
 content_h: i32 = 0,
@@ -3055,12 +3058,12 @@ fn paintRow(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, item: Ite
         }
         const icon = layout.px(dip.icon_hit, self.scale);
         const shown = self.doc_key != null and std.mem.eql(u8, self.doc_key.?, key);
-        x += self.iconButton(hdc, x, cy, line_band, icon, "\u{24D8}", if (shown) cr(p.accent) else cr(p.secondary), .info, key);
+        x += settings_button.mark(self, hdc, p, x, cy, line_band, icon, "\u{24D8}", shown, .{ .kind = .info, .key = key });
         // Mac shows Reset on hover; it is also shown while the row is edited,
         // and while the keyboard is on the row, so Tab can reach it (T2678).
         const kb_here = if (self.kb) |kt| std.mem.eql(u8, kt.key(), key) else false;
         if (r.isSetInFile(key) and (hovered or editing or kb_here)) {
-            _ = self.iconButton(hdc, x, cy, line_band, icon, "\u{21BA}", cr(p.accent), .reset, key);
+            _ = settings_button.mark(self, hdc, p, x, cy, line_band, icon, "\u{21BA}", false, .{ .kind = .reset, .key = key });
         }
 
         // A curated key on a raw row links to its page (Mac's "<Page> >").
@@ -3609,13 +3612,13 @@ fn paintTheme(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, y: i32,
             }
             const icon = layout.px(dip.icon_hit, self.scale);
             const shown = self.doc_key != null and std.mem.eql(u8, self.doc_key.?, "theme");
-            x += self.iconButton(hdc, x, cy, band, icon, "\u{24D8}", if (shown) cr(p.accent) else cr(p.secondary), .info, "theme");
+            x += settings_button.mark(self, hdc, p, x, cy, band, icon, "\u{24D8}", shown, .{ .kind = .info, .key = "theme" });
             const hovered = self.hover_key != null and std.mem.eql(u8, self.hover_key.?, "theme");
             // ...and while the keyboard is on the (i), so Tab reaches Reset
             // as on every curated row (T2678).
             const kb_here = if (self.kb) |kt| std.mem.eql(u8, kt.key(), "theme") else false;
             if (r.isSetInFile("theme") and (hovered or kb_here)) {
-                _ = self.iconButton(hdc, x, cy, band, icon, "\u{21BA}", cr(p.accent), .reset, "theme");
+                _ = settings_button.mark(self, hdc, p, x, cy, band, icon, "\u{21BA}", false, .{ .kind = .reset, .key = "theme" });
             }
         }
         const labels = [_][]const u8{ "Light & dark themes", "One theme" };
@@ -4082,15 +4085,6 @@ fn paintDoc(self: *SettingsWindow, hdc: w32.HDC, x: i32, top: i32, width: i32, d
     return y - top;
 }
 
-fn iconButton(self: *SettingsWindow, hdc: w32.HDC, x: i32, top: i32, band: i32, size: i32, glyph: []const u8, color: u32, kind: Hit.Kind, key: []const u8) i32 {
-    const r: Rect = .{ .x = x, .y = top + @divTrunc(band - size, 2), .w = size, .h = size };
-    const gw = self.text.measure(hdc, glyph, .{}, .body).cx;
-    const lh = self.text.lineHeight(.body);
-    _ = self.text.drawText(hdc, r.x + @divTrunc(r.w - gw, 2), r.y + @divTrunc(r.h - lh, 2), glyph, .{}, .body, color, true);
-    self.hit(.{ .rect = r, .kind = kind, .key = key });
-    return size + layout.px(dip.tight, self.scale);
-}
-
 /// A text field: `text` (or the placeholder, dimmed), the caret when
 /// focused, clipped to the box and scrolled so the caret stays in view.
 fn paintField(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, r: Rect, text: []const u8, placeholder: []const u8, focused: bool, caret: usize, mono: bool, disabled: bool) void {
@@ -4432,11 +4426,10 @@ fn onMouseMove(self: *SettingsWindow, x: i32, y: i32) void {
     self.updateHoverTip(x, y);
     const over = self.rowAt(x, y);
     const changed = if (over) |o| (self.hover_key == null or !std.mem.eql(u8, o, self.hover_key.?)) else self.hover_key != null;
-    if (changed) {
-        self.hover_key = over;
-        self.invalidate();
-    }
     const h = self.hitAt(x, y);
+    const hot_changed = settings_button.track(self, h);
+    if (changed) self.hover_key = over;
+    if (changed or hot_changed) self.invalidate();
     const cursor = if (h) |hh| switch (hh.kind) {
         .field, .add_field, .theme_filter, .sf_folder => w32.IDC_IBEAM,
         else => w32.IDC_HAND,
@@ -4695,7 +4688,8 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
         w32.WM_MOUSELEAVE => {
             self.tracking_leave = false;
             self.dropTip();
-            if (self.hover_key != null) {
+            const hot_changed = settings_button.track(self, null);
+            if (self.hover_key != null or hot_changed) {
                 self.hover_key = null;
                 self.invalidate();
             }

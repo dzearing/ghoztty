@@ -602,6 +602,7 @@ test {
     // banner (T204), same no-OS-imports deal.
     _ = @import("win32/icon_button.zig");
     _ = @import("win32/chrome_button.zig");
+    _ = @import("win32/text_button.zig");
 
     // Pure win32 pane-sidebar symbols, Mac's drawn icon set (T2357), same
     // no-OS-imports deal.

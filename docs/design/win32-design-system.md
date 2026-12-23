@@ -130,6 +130,34 @@ Rules:
 - Hit boxes may overlap the gaps between painted squares. They must never
   overlap each other.
 
+### 2.1b Text buttons
+
+**A button with a word on it is painted by ONE component too** (T4560):
+`src/apprt/win32/text_button.zig` resolves the look and
+`text_button_paint.frame` paints the face and focus ring; the site draws its
+label at `spec.text_left` in `inkRef(spec)` and nothing else. The call site
+passes the state, the focus, the surface and how wide its label measured -
+never a colour, a radius, a height or a padding.
+
+| Property | Value |
+|---|---|
+| Height | **24 DIP** (`text_button.height`); no second size |
+| Padding | 12 DIP either side of the label (`text_button.width`) |
+| Corner | 4 DIP (`chrome_button.radius_dip`) |
+| Rest face | the surface shaded by the icon button's hover delta - a labelled button reads as a button at rest (T1746) |
+| Hover / pressed | that face lit by `chrome_button.litFill`: +-15 / +-25 more, never a different hue |
+| Label | primary text, floored at 4.5:1 against the rest AND the pressed face, so it keeps one colour |
+| Disabled | rest face, label 40% toward it |
+| Focused | the state's face plus the 2 DIP accent ring 1 DIP inside it |
+
+It replaced five painters: Settings' Advanced and Remote Machines buttons (a
+bordered box with no hover), the shortcut guide's Run (an accent outline that
+went solid on hover) and the machine chooser's Show / Resume. The guide's rows
+and category list are list rows now (`list_selection`), and Settings' (i) and
+Reset marks are compact `chrome_button` frames. `button-paint-check.ps1`
+reports a function named for a button that fills and draws its own label as a
+`text-button` finding.
+
 ### 2.2 Button states
 
 Six states, one treatment, every control (`chrome_button.State`, plus the

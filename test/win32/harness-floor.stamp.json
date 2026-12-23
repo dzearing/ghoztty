@@ -1,8 +1,8 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-23T00:14:11-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-23T01:22:50-08:00",
+    "commit":  "2fa9d32562",
     "uncommitted":  [
                         "test/win32/button-component-audit.ps1"
                     ],
@@ -71,7 +71,7 @@
                   "test/win32/build-fresh-guard.ps1":  "d31d436e599cf8a0e7439d874fc40ac2c82092c07ae1b68b6cab37507aff9051",
                   "test/win32/build-locked-artifact.ps1":  "92e89275b3d3344394334033f8690665a9cfea67cf52b54ae00823ef5d17e71e",
                   "test/win32/build-mode-guard.ps1":  "6225bc63303cdb33b02587a5f9f0311c59ae1f427e01687bce7412818a952377",
-                  "test/win32/button-component-audit.ps1":  "ecd6a16e264dfe567497cebbff4861f629c04230d998f26a1cc0db895543ca19",
+                  "test/win32/button-component-audit.ps1":  "981cf0beab913c0bd700b0af75bf9b280816d51b85f40b9c709dc3a04285cb69",
                   "test/win32/caller-anchor.ps1":  "6c5ce12b4624feb742eba828395db41c9959e3875db60a481e5ce4c92584a299",
                   "test/win32/caption-bar.ps1":  "0590f9896b5991dc98e5a26903370b626f243c70632ccc1abcb93b17a5aa6d78",
                   "test/win32/caption-click-modal.ps1":  "e66ad48137be5cf233ca5e8b2087bb47d6a40782556b2d5bbda642e62f70da3c",

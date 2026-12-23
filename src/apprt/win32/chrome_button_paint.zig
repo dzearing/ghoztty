@@ -22,7 +22,7 @@ fn ref(c: chrome_button.Rgb) u32 {
 /// A rounded rect, filled as a region: no pen to reconcile, and it composes
 /// with a clip the caller already holds (the tab close is painted inside the
 /// tab's clip, which SelectClipRgn would clear).
-fn fillRound(hdc: w32.HDC, r: icon_button.Rect, radius: i32, color: u32) void {
+pub fn fillRound(hdc: w32.HDC, r: icon_button.Rect, radius: i32, color: u32) void {
     if (r.isEmpty()) return;
     const d = radius * 2;
     const rgn = w32.CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d) orelse return;

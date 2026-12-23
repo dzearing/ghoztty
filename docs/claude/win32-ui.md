@@ -26,6 +26,9 @@ colour code. Sharing numbers is not sharing a component.
   (T4549; T4550 and T4551 move the remaining surfaces onto it). It owns the
   size (Standard 28 DIP painted / 32 hit, Compact 20 / 24 for dense rows, and
   no third size), the 4 DIP soft corners, the grey rest glyph, and every state.
+- **A button with a label is the text button** (`text_button.zig` /
+  `text_button_paint.zig`, T4560): 24 DIP tall, 12 DIP padding, a face at
+  rest, the same state table. Design system 2.1b.
 - **A call site never passes a colour, a radius or a size.** It names the
   glyph, the variant, the state and the surface the button sits on.
 - **Need something the component lacks? Extend the component**, so every
@@ -36,8 +39,9 @@ colour code. Sharing numbers is not sharing a component.
   text fields: find the component before you draw.
 - **It is checked** (T4552). `scripts\button-paint-check.ps1` sweeps
   `src\apprt\win32\*.zig` for a call into `icon_button`'s fill internals
-  (`fillRegion`/`fillDelta`/`paintsFill`) or a fill drawn under a hover /
-  pressed / hot condition outside the component, list rows and tabs, and
+  (`fillRegion`/`fillDelta`/`paintsFill`), a fill drawn under a hover /
+  pressed / hot condition outside the component, list rows and tabs, or a
+  function named for a button that fills and draws its own label, and
   `parity-tasks.ps1 validate` relays a finding as `HAND-PAINTED BUTTON`.
   Today's offenders sit in `scripts\button-paint-baseline.json`, each owned by
   the task migrating it (T4558-T4560) or marked `not a button: ...`; the list

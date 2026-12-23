@@ -1,7 +1,7 @@
 # ButtonPaintAudit (T4552) - who paints a button's fill, corner or hover.
 #
 # THE RULE. One control, one implementation (user directive, 2026-12-22;
-# CLAUDE.md "UX components are shared"): a button's size, corner radius,
+# CLAUDE.md "Non-negotiables", the shared-components bullet): a button's size, corner radius,
 # colours and every state belong to the shared component -
 # `chrome_button.zig` / `chrome_button_paint.zig`, over the geometry in
 # `icon_button.zig` / `icon_button_paint.zig`. A call site says WHAT the
@@ -27,6 +27,18 @@
 #               roundRect) within $HoverWindow lines of a hover / pressed / hot
 #               condition, unless that window takes its paint from
 #               `list_selection` (a list row is a different, named control).
+#   text-button a function whose NAME says it is a button (button / action /
+#               verb) that both fills and draws text - a labelled button
+#               painted by hand (T4560). One finding per function. A text
+#               button is `text_button_paint.frame` plus the site's label;
+#               a function that calls a fill primitive itself and writes a
+#               label on it is a second text-button painter. The name is
+#               the signal because a filled badge or chip with a label is
+#               not a button; the limit is that a hand-painted button in a
+#               function named for something else is not seen.
+#
+# A fill primitive's own DECLARATION (`fn fillRound(`) is not a call and is
+# never a finding.
 #
 # WHO IS EXEMPT. The component files, and the two named non-button controls
 # whose own modules own their state paint: list rows (`list_selection.zig`)
@@ -52,6 +64,8 @@ $ButtonPaintExemptFiles = @(
     'icon_button_paint.zig',
     'chrome_button.zig',
     'chrome_button_paint.zig',
+    'text_button.zig',
+    'text_button_paint.zig',
     'list_selection.zig',
     'tab_shape.zig'
 )
@@ -66,8 +80,13 @@ $HoverWindow = 8
 # it fills its indicator bar, further back than the hover window.
 $ListRowWindow = 20
 
-$ButtonPaintFillPattern = '(?<![A-Za-z0-9_])(FillRect|FillRgn|RoundRect|CreateRoundRectRgn|fillRect|fillRound|fillRoundRect|roundRect)\s*\('
+$ButtonPaintFillPattern = '(?<![A-Za-z0-9_])(?<!\bfn\s+)(FillRect|FillRgn|RoundRect|CreateRoundRectRgn|fillRect|fillRound|fillRoundRect|roundRect)\s*\('
 $ButtonPaintHelperPattern = '\bicon_button\.(fillRegion|fillDelta|paintsFill)\s*\('
+# A function whose name says it paints a button, and a text draw in it.
+$ButtonPaintFnPattern = '^\s*(?:pub\s+)?(?:inline\s+)?fn\s+([A-Za-z0-9_]+)\s*\('
+$ButtonPaintButtonNamePattern = '(?i)button|action|verb'
+$ButtonPaintTextPattern = '(?<![A-Za-z0-9_])(drawText|DrawTextW|drawTextCentered|TextOutW|ExtTextOutW|drawWith)\s*\('
+$ButtonPaintKinds = @('helper', 'hover-fill', 'text-button')
 $ButtonPaintHoverPattern = '(?i)(?<![A-Za-z0-9])(hover\w*|hovered|pressed|is_hot|hot)(?![A-Za-z0-9])|_hover\b|_hot\b|\.hot\b'
 
 function Remove-ButtonPaintNoise {
@@ -110,9 +129,27 @@ function Get-ButtonPaintFindings {
     if ($ButtonPaintExemptFiles -icontains $Name) { return , $found.ToArray() }
     if ($null -eq $Lines) { return , $found.ToArray() }
     $code = Get-ButtonPaintCode -Lines $Lines
+    # text-button: per function, the first fill line of a button-named
+    # function that also draws text.
+    $fnName = $null; $fnFill = -1; $fnText = $false
+    $flush = {
+        if ($fnName -and $fnFill -ge 0 -and $fnText -and $fnName -match $ButtonPaintButtonNamePattern) {
+            $found.Add([pscustomobject]@{ File = $Name; Line = $fnFill + 1; Kind = 'text-button'; Text = $Lines[$fnFill].Trim() })
+        }
+    }
     for ($i = 0; $i -lt $code.Count; $i++) {
         $c = $code[$i]
         if (-not $c) { continue }
+        if ($c -match $ButtonPaintFnPattern) {
+            # The name first: the flush's own -match overwrites $Matches.
+            $nextName = $Matches[1]
+            . $flush
+            $fnName = $nextName; $fnFill = -1; $fnText = $false
+        }
+        if ($fnName) {
+            if ($fnFill -lt 0 -and $c -match $ButtonPaintFillPattern) { $fnFill = $i }
+            if ($c -match $ButtonPaintTextPattern) { $fnText = $true }
+        }
         if ($c -match $ButtonPaintHelperPattern) {
             $found.Add([pscustomobject]@{ File = $Name; Line = $i + 1; Kind = 'helper'; Text = $Lines[$i].Trim() })
         }
@@ -126,6 +163,7 @@ function Get-ButtonPaintFindings {
             }
         }
     }
+    . $flush
     return , $found.ToArray()
 }
 
@@ -150,7 +188,7 @@ function Get-ButtonPaintCounts {
     param([AllowEmptyCollection()][object[]]$Findings)
     $m = @{}
     foreach ($x in $Findings) {
-        if (-not $m.ContainsKey($x.File)) { $m[$x.File] = @{ 'helper' = 0; 'hover-fill' = 0 } }
+        if (-not $m.ContainsKey($x.File)) { $m[$x.File] = @{ 'helper' = 0; 'hover-fill' = 0; 'text-button' = 0 } }
         $m[$x.File][$x.Kind] = $m[$x.File][$x.Kind] + 1
     }
     return $m
@@ -171,6 +209,7 @@ function Read-ButtonPaintBaseline {
         $m[$p.Name] = @{
             'helper'     = [int]$v.helper
             'hover-fill' = [int]$v.'hover-fill'
+            'text-button' = [int]$v.'text-button'
             'owner'      = [string]$v.owner
             'why'        = [string]$v.why
         }
@@ -182,7 +221,7 @@ function Get-ButtonPaintTotal {
     param($Baseline)
     $t = 0
     if ($null -eq $Baseline) { return 0 }
-    foreach ($k in $Baseline.Keys) { $t += $Baseline[$k]['helper'] + $Baseline[$k]['hover-fill'] }
+    foreach ($k in $Baseline.Keys) { $t += [int]$Baseline[$k]['helper'] + [int]$Baseline[$k]['hover-fill'] + [int]$Baseline[$k]['text-button'] }
     return $t
 }
 
@@ -204,12 +243,14 @@ function Compare-ButtonPaintBaseline {
     $out = New-Object System.Collections.Generic.List[object]
     if ($null -eq $Findings) { $Findings = @() }
     $cur = Get-ButtonPaintCounts -Findings $Findings
-    $kinds = @('helper', 'hover-fill')
+    $kinds = $ButtonPaintKinds
     $names = @($cur.Keys) + @($Baseline.Keys) | Sort-Object -Unique
     foreach ($n in $names) {
         foreach ($k in $kinds) {
-            $have = 0; if ($cur.ContainsKey($n)) { $have = $cur[$n][$k] }
-            $allow = 0; if ($Baseline.ContainsKey($n)) { $allow = $Baseline[$n][$k] }
+            # [int]: a baseline written before a kind existed has no key for
+            # it, and `0 -gt $null` is true in PowerShell.
+            $have = 0; if ($cur.ContainsKey($n)) { $have = [int]$cur[$n][$k] }
+            $allow = 0; if ($Baseline.ContainsKey($n)) { $allow = [int]$Baseline[$n][$k] }
             if ($have -gt $allow) {
                 $lines = @($Findings | Where-Object { $_.File -eq $n -and $_.Kind -eq $k } | ForEach-Object { "${n}:$($_.Line)" })
                 $out.Add([pscustomobject]@{ Code = 'NEW'; File = $n; Text = "$n has $have $k site(s), baseline allows $allow - paint it with chrome_button_paint ($($lines -join ', '))" })
@@ -225,7 +266,7 @@ function Compare-ButtonPaintBaseline {
                 continue
             }
             foreach ($k in $kinds) {
-                if ($Baseline[$n][$k] -gt $Head[$n][$k]) {
+                if ([int]$Baseline[$n][$k] -gt [int]$Head[$n][$k]) {
                     $out.Add([pscustomobject]@{ Code = 'GREW'; File = $n; Text = "$n $k raised from $($Head[$n][$k]) to $($Baseline[$n][$k]) - the list only shrinks" })
                 }
             }

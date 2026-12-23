@@ -1,15 +1,16 @@
 {
     "guard":  "chooser-orphan-badge",
     "script":  "test/win32/chooser-orphan-badge.ps1",
-    "generated":  "2026-12-13T19:58:31-08:00",
-    "commit":  "6ebfb4d003",
+    "generated":  "2026-12-23T00:55:18-08:00",
+    "commit":  "2fa9d32562",
     "uncommitted":  [
-                        "test/win32/chooser-orphan-badge.ps1"
+                        "src/apprt/win32/chooser_sessions.zig",
+                        "src/apprt/win32/session_roster_paint.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chooser_sessions.zig":  "bd16fe31296c83fb3927688984e20cdf083430e0fb4107b85b34f682485646e7",
+                  "src/apprt/win32/chooser_sessions.zig":  "85a2e243588d1d7b206dcf1ffedc44d6f0e3135b1e5fc8820b9e37ac83960691",
                   "src/apprt/win32/session_roster_input.zig":  "db8f3b93c2cf2a08d644ac6dfe74a5ab5abb9503f0305b391f7dfeccb30e71aa",
-                  "src/apprt/win32/session_roster_paint.zig":  "dff7f62acb9f8d079371247854d2cc5078e6a0cafea0814e8dc243ee9ff36e04",
+                  "src/apprt/win32/session_roster_paint.zig":  "1d6827adb7e0dbc21962ccf09e71d06176ebdbe7bc25e951aabeb16ae83e3cb5",
                   "src/apprt/win32/session_roster_rows.zig":  "d3a7948e536cd20c83dce0063bada8f8d853416f90cb5d47ede0d33bb0948b18",
                   "src/apprt/win32/SessionRoster.zig":  "abb16b1cda99b41c55576aa5608eb29b51d92d30665c32e07754e40675d56d14",
                   "test/win32/chooser-orphan-badge.ps1":  "3f32cbe21e16023135ec79b265a112918bda90f811a36af22c0c0d8a2990c93f",

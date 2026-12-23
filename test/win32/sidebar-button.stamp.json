@@ -1,15 +1,14 @@
 {
     "guard":  "sidebar-button",
     "script":  "test/win32/sidebar-button.ps1",
-    "generated":  "2026-12-22T23:47:14-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-23T01:05:23-08:00",
+    "commit":  "2fa9d32562",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_button.zig",
                         "src/apprt/win32/chrome_button_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_button.zig":  "e84172de1816580da44683206f2469736f4199bf9db94408cde64947a3562dff",
-                  "src/apprt/win32/chrome_button_paint.zig":  "99015f6b1e5038480e30329e2e933ddef4d58f3281c9498f3ea524d496e4bc30",
+                  "src/apprt/win32/chrome_button_paint.zig":  "fcab8fe43350bb31979443a617c04e29e14038ea8a8a6ce95669f89791b99e22",
                   "src/apprt/win32/sidebar_paint_heads.zig":  "8fcc27fc6b3e16a46754d7dfd0ef59b2ca544a1d56b5fc92cedc11cd68205b3f",
                   "src/apprt/win32/sidebar_paint_rows.zig":  "519a4b838a7f7a29f24ba3e1f686e8b997545ddc485ece6147febdb08ebf680e",
                   "src/apprt/win32/sidebar_paint_tiles.zig":  "1ff4f9186f3678c5ea3f98d8997739ccc67de0c9e5f1f2d678530f2a887ac176",

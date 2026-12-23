@@ -14,6 +14,9 @@ const chooser_session_sort = @import("chooser_session_sort.zig");
 const chooser_sessions = @import("chooser_sessions.zig");
 const chrome_theme = @import("chrome_theme.zig");
 const icon_button = @import("icon_button.zig");
+const text_button = @import("text_button.zig");
+const text_button_paint = @import("text_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const layout_blobs = @import("layout_blobs.zig");
 const LocalAgent = @import("LocalAgent.zig");
 const machine_pool = @import("machine_pool.zig");
@@ -377,11 +380,9 @@ pub fn paintRow(
     drawKill(hdc, ctx, m, l.kill, hovered, card_bg);
 }
 
-/// The row's Show / Resume button (T1746). A labeled button has to read as a
-/// button at REST, where an icon button may sit bare: a word with no face is
-/// indistinguishable from the text around it. So its rest face is the §2.2
-/// hover shade of the card and its hover is the pressed shade - the same two
-/// deltas every control uses, one step firmer each, never a different hue.
+/// The row's Show / Resume button (T1746): the shared text button (T4560),
+/// which already reads as a button at rest - a word with no face is
+/// indistinguishable from the text around it.
 pub fn drawAction(
     hdc: w32.HDC,
     ctx: PaintCtx,
@@ -391,21 +392,19 @@ pub fn drawAction(
     hovered: bool,
     card_bg: chooser_sessions.Rgb,
 ) void {
-    const dark = chrome_theme.textOn(card_bg).r > 0x80;
-    const delta = icon_button.fillDelta(if (hovered) .pressed else .hover, dark);
-    const face: chooser_sessions.Rgb = .{
-        .r = icon_button.shadeChannel(card_bg.r, delta),
-        .g = icon_button.shadeChannel(card_bg.g, delta),
-        .b = icon_button.shadeChannel(card_bg.b, delta),
-    };
-    fillRound(hdc, box, m.action_radius, face);
+    _ = m;
+    const label_w = box.width() - 2 * text_button.padX(ctx.scale);
+    const sp = text_button_paint.frame(hdc, ctx.scale, .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.bottom }, .right, label_w, .{
+        .state = if (hovered) .hover else .normal,
+        .surface = .{ .color = card_bg },
+    });
 
     const old = if (ctx.caption_font) |f| w32.SelectObject(hdc, f) else null;
     defer if (old) |o| {
         _ = w32.SelectObject(hdc, o);
     };
-    _ = w32.SetTextColor(hdc, rgb(chrome_theme.textOn(face)));
-    var r = rect(box);
+    _ = w32.SetTextColor(hdc, text_button_paint.inkRef(sp));
+    var r: w32.RECT = .{ .left = sp.face.left, .top = sp.face.top, .right = sp.face.right, .bottom = sp.face.bottom };
     drawTextCentered(hdc, verb, &r);
 }
 
@@ -450,6 +449,7 @@ pub fn cpuRect(r: chooser_cpu.Rect) chooser_layout.Rect {
     return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
 }
 
+/// Kill: the shared icon button (T4549/T4560) with the close mark.
 pub fn drawKill(
     hdc: w32.HDC,
     ctx: PaintCtx,
@@ -459,52 +459,10 @@ pub fn drawKill(
     card_bg: chooser_sessions.Rgb,
 ) void {
     _ = m;
-    const im: icon_button.Metrics = .init(ctx.scale);
-    if (hovered) {
-        const dark = chrome_theme.textOn(card_bg).r > 0x80;
-        const delta = icon_button.fillDelta(.hover, dark);
-        const fill: chooser_sessions.Rgb = .{
-            .r = icon_button.shadeChannel(card_bg.r, delta),
-            .g = icon_button.shadeChannel(card_bg.g, delta),
-            .b = icon_button.shadeChannel(card_bg.b, delta),
-        };
-        fillRound(hdc, .{
-            .left = box.left + im.inset,
-            .top = box.top + im.inset,
-            .right = box.right - im.inset,
-            .bottom = box.bottom - im.inset,
-        }, im.corner_r, fill);
-    }
-
-    // A filled-quad "x" from the shared glyph module — never `LineTo` pen
-    // strokes (§4.2: they drop the endpoint and bias wide pens to one side).
-    var quads: [icon_button.max_quads]icon_button.Quad = undefined;
-    const target = icon_button.glyphTarget(im, .{
-        .left = box.left,
-        .top = box.top,
-        .right = box.right,
-        .bottom = box.bottom,
-    }, .close);
-    const shapes = icon_button.glyphQuads(im, target, .close, &quads);
-    const ink = if (hovered)
-        chrome_theme.textOn(card_bg)
-    else
-        chrome_theme.textSecondaryOn(card_bg);
-    const brush = w32.CreateSolidBrush(rgb(ink)) orelse return;
-    defer _ = w32.DeleteObject(brush);
-    const old = w32.SelectObject(hdc, brush);
-    const pen = w32.GetStockObject(w32.NULL_PEN);
-    const old_pen = w32.SelectObject(hdc, pen);
-    for (shapes) |q| {
-        var pts: [4]w32.POINT = undefined;
-        // GDI's `Polygon` excludes the pen-less boundary, so each quad is
-        // grown by one pixel on its far edges to land the same coverage the
-        // pure module computed.
-        for (q.pts, 0..) |p, i| pts[i] = .{ .x = p.x, .y = p.y };
-        _ = w32.Polygon(hdc, &pts, 4);
-    }
-    _ = w32.SelectObject(hdc, old_pen);
-    _ = w32.SelectObject(hdc, old);
+    chrome_button_paint.paint(hdc, ctx.scale, .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.bottom }, .close, .{
+        .state = if (hovered) .hover else .normal,
+        .surface = .{ .color = card_bg },
+    });
 }
 
 pub fn fillRound(hdc: w32.HDC, r: chooser_layout.Rect, radius: i32, color: chooser_sessions.Rgb) void {

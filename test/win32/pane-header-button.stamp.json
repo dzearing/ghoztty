@@ -1,15 +1,14 @@
 {
     "guard":  "pane-header-button",
     "script":  "test/win32/pane-header-button.ps1",
-    "generated":  "2026-12-22T23:43:03-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-23T01:02:15-08:00",
+    "commit":  "2fa9d32562",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_button.zig",
                         "src/apprt/win32/chrome_button_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_button.zig":  "e84172de1816580da44683206f2469736f4199bf9db94408cde64947a3562dff",
-                  "src/apprt/win32/chrome_button_paint.zig":  "99015f6b1e5038480e30329e2e933ddef4d58f3281c9498f3ea524d496e4bc30",
+                  "src/apprt/win32/chrome_button_paint.zig":  "fcab8fe43350bb31979443a617c04e29e14038ea8a8a6ce95669f89791b99e22",
                   "src/apprt/win32/window_pane_header.zig":  "18ae3049280c470f364e80b8882688f19d359443248128191a480c841e17d6c2",
                   "test/win32/lib/HoverCapture.ps1":  "fdb63098ca016597beab9d7dcf5214b0623e4c9190cd42af9735e7c34ed86ded",
                   "test/win32/pane-header-button.ps1":  "3fef5f24e21e212287334647324cf9960f625b74f0675d17cc6bdd48dc5a00b9"

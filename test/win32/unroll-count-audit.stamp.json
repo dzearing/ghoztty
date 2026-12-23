@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-22T21:33:39-08:00",
-    "commit":  "cc561c45c6",
+    "generated":  "2026-12-23T01:00:23-08:00",
+    "commit":  "2fa9d32562",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/lib/ButtonPaintAudit.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -73,7 +73,7 @@
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/ArpVersion.ps1":  "dbeb04f3e14abfdef93e62eb5863b58f6f57bbba814b80607cd2e0194922e9e6",
                   "scripts/lib/BuildCache.ps1":  "968bb2b5bd7d629dddebd45ee12e1b72acd2929b0270aee37b5cd55ee4601d35",
-                  "scripts/lib/ButtonPaintAudit.ps1":  "86925881037cab0c701904d18ee450e1825ea61d53f5b7fc1d7a3222826aa83e",
+                  "scripts/lib/ButtonPaintAudit.ps1":  "d5e174faccff39bc386ca625cd85664cab26f7ccb2f21bf6bbcb78e0ef8ea6b8",
                   "scripts/lib/CacheHeal.ps1":  "4cb68483b81e5ae45654dd06f00294fdf13d91b87c17c7337fa0c9035d2127e8",
                   "scripts/lib/CardRot.ps1":  "c0ee5e1d432d4ad22f7a5020db60edae29b5cc3f4271f1ce9c8627490b6f3a74",
                   "scripts/lib/CommitHeadroom.ps1":  "3c16f8cb0a673b12c868410786971d9f6f7a838b2eecd5bd5fea2b7e84a93e4b",
