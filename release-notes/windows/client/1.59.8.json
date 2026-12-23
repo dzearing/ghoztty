@@ -1,0 +1,9 @@
+{
+  "version": "1.59.8",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The viewer's nav bar, find card and filter clear buttons are the shared button, and the nav bar's hover is visible again." }
+      ] }
+  ]
+}
