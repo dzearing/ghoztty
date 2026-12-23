@@ -34,7 +34,15 @@ colour code. Sharing numbers is not sharing a component.
   which follows Windows' own caption buttons (design system, caption section).
 - The same holds for chevrons, pills, list rows (`list_selection.zig`) and
   text fields: find the component before you draw.
-- T4552 is the check that will hold a commit that paints a button its own way.
+- **It is checked** (T4552). `scripts\button-paint-check.ps1` sweeps
+  `src\apprt\win32\*.zig` for a call into `icon_button`'s fill internals
+  (`fillRegion`/`fillDelta`/`paintsFill`) or a fill drawn under a hover /
+  pressed / hot condition outside the component, list rows and tabs, and
+  `parity-tasks.ps1 validate` relays a finding as `HAND-PAINTED BUTTON`.
+  Today's offenders sit in `scripts\button-paint-baseline.json`, each owned by
+  the task migrating it (T4558-T4560) or marked `not a button: ...`; the list
+  only shrinks. Migrating a site? Run
+  `test\win32\button-component-audit.ps1 -UpdateBaseline` in the same commit.
 
 The short version, all of which is enforceable and most of which is already
 asserted in the pure geometry modules:

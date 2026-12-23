@@ -1,3 +1,4 @@
+| No chrome button paints its own fill or hover outside the shared component (`chrome_button_paint`), and the offender baseline `scripts\button-paint-baseline.json` only shrinks (T4552). Its subject is `src\apprt\win32\`, not the suite | `button-component-audit.ps1` | — paint the button with `chrome_button_paint.paint`; after migrating a site run it with `-UpdateBaseline` |
 # `test\win32\` — the house rules for an acceptance script
 
 This directory is the Windows acceptance suite: one script per behavior, each

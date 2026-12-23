@@ -3538,6 +3538,24 @@ switch ($Command) {
             }
         }
 
+        # T4552: a chrome button painting its own fill/hover instead of the
+        # shared component, or the offender baseline moving the wrong way.
+        # Same arrangement as the ratchet above: only exit 1 is a finding, and
+        # GHOZTTY_BUTTON_PAINT_REPO points it at a fixture tree.
+        if (-not $TaskDirGiven -or $env:GHOZTTY_BUTTON_PAINT_REPO) {
+            $bpScript = Join-Path $PSScriptRoot 'button-paint-check.ps1'
+            $bpRepo = $RepoRoot
+            if ($env:GHOZTTY_BUTTON_PAINT_REPO) { $bpRepo = $env:GHOZTTY_BUTTON_PAINT_REPO }
+            if (Test-Path -LiteralPath $bpScript) {
+                $bpOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $bpScript check -Repo $bpRepo -Quiet 2>&1 | Out-String
+                if ($LASTEXITCODE -eq 1) {
+                    Write-Host "HAND-PAINTED BUTTON: a button is painted outside the shared component, or its offender baseline moved the wrong way (T4552)"
+                    foreach ($line in ($bpOut -split "`r?`n")) { if ($line.Trim()) { Write-Host ("  " + $line.TrimEnd()) } }
+                    $problems++
+                }
+            }
+        }
+
         # T566: the decisions filed beside these tasks. They had no gate of
         # their own, so a decision with no task link, a status outside
         # open/resolved, or an option list with no Pros/Cons was found only when

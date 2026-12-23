@@ -337,6 +337,13 @@ $Registry = @(
     [pscustomobject]@{ Label = 'OVERSIZED SOURCE FILE'; Kind = 'gate'
         Demo = 'test\win32\file-size-ratchet.ps1'; Marker = 'OVERSIZED SOURCE FILE'
     }
+    # T4552. A chrome button painting its own fill/hover outside the shared
+    # component, or the shrink-only offender baseline growing. validate relays
+    # button-paint-check.ps1's headline; demonstrated where a planted button
+    # drives validate red against a fixture repo.
+    [pscustomobject]@{ Label = 'HAND-PAINTED BUTTON'; Kind = 'gate'
+        Demo = 'test\win32\button-component-audit.ps1'; Marker = 'HAND-PAINTED BUTTON'
+    }
     # T566. A malformed decision file, relayed from parity-decisions.ps1 under
     # validate's own headline (same shape as CONTROL CHARACTERS above). Its
     # demonstration is the decisions harness, whose section E drives THIS relay

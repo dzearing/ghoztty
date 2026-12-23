@@ -1,17 +1,17 @@
 {
     "guard":  "parity-tasks-split-deps",
     "script":  "test/win32/parity-tasks-split-deps.ps1",
-    "generated":  "2026-12-16T13:47:11-08:00",
-    "commit":  "95aa1db3f4",
+    "generated":  "2026-12-22T17:57:07-08:00",
+    "commit":  "b7d15514a3",
     "uncommitted":  [
-
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
-                  "scripts/parity-tasks.ps1":  "302672aef5c05e2eac0612a0fc93c746cd1c64ce4f6e8d0a904292a986fba4b9",
+                  "scripts/parity-tasks.ps1":  "63bf8d12f879543966262071faefb0d40af452bcbd16d116f27f109dfcb9e6d4",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630"
               },
     "code":  {
-                 "scripts/parity-tasks.ps1":  "code1:3d825226421b41dcdcc1b593930e832543bbb4141f3338cea1501c2905b3588a",
+                 "scripts/parity-tasks.ps1":  "code1:480fbfae69eeb31525bbe1d89aa5677a8bc837ba5710ec5231088a166c0df3a8",
                  "test/win32/parity-tasks-split-deps.ps1":  "code1:4d0b9f273c3b0033363ce4753a9408f28ebb0e087b5dd178cda82586209877bc"
              }
 }

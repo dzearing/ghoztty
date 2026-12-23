@@ -1,0 +1,20 @@
+{
+    "note": "T4552: hand-painted button fills in src/apprt/win32 that are not yet on the shared component (chrome_button_paint). May only SHRINK: a count above this is a new hand-painted button, a count below it is stale (lower it with test\\win32\\button-component-audit.ps1 -UpdateBaseline in the fixing commit), and no entry or count may be added. Each entry names the task that migrates it, or why it is not a button.",
+    "generated": "2026-12-22",
+    "files": {
+        "ViewerFindBar.zig": { "helper": 3, "hover-fill": 0, "owner": "T4558", "why": "" },
+        "ViewerNavBar.zig": { "helper": 3, "hover-fill": 0, "owner": "T4558", "why": "" },
+        "viewer_toc_paint.zig": { "helper": 1, "hover-fill": 1, "owner": "T4558", "why": "" },
+        "window_caption.zig": { "helper": 6, "hover-fill": 0, "owner": "T4559", "why": "" },
+        "strip_close.zig": { "helper": 2, "hover-fill": 0, "owner": "T4559", "why": "" },
+        "tab_strip_layout.zig": { "helper": 1, "hover-fill": 0, "owner": "T4559", "why": "" },
+        "remote_pill.zig": { "helper": 3, "hover-fill": 0, "owner": "T4559", "why": "" },
+        "ShortcutGuideWindow.zig": { "helper": 0, "hover-fill": 2, "owner": "T4560", "why": "" },
+        "session_roster_paint.zig": { "helper": 2, "hover-fill": 2, "owner": "T4560", "why": "" },
+        "activity_paint.zig": { "helper": 0, "hover-fill": 1, "owner": "", "why": "not a button: an activity card's hover wash" },
+        "HeroCarousel.zig": { "helper": 0, "hover-fill": 1, "owner": "", "why": "not a button: the hero divider line, accent while hovered or dragged" },
+        "SettingsWindow.zig": { "helper": 0, "hover-fill": 1, "owner": "", "why": "not a button: the revealed settings row's highlight" },
+        "window_gutters_strips.zig": { "helper": 0, "hover-fill": 2, "owner": "", "why": "not a button: split gutter lines and tucked-strip bands" },
+        "window_pane_header.zig": { "helper": 0, "hover-fill": 2, "owner": "", "why": "not a button: the pane header's tab pill (a tab, like tab_shape)" }
+    }
+}

@@ -11433,6 +11433,22 @@ $GuardTable = @(
         )
     }
 
+    # T4552 - one button, one painter. A NEW hand-painted hover can land in
+    # any file of the win32 frontend, so the sweep covers the whole flat tree
+    # plus its analyzer, its check and the shrink-only offender baseline.
+    [pscustomobject]@{
+        Name   = 'button-component'
+        Script = 'test\win32\button-component-audit.ps1'
+        Stamp  = 'test\win32\button-component-audit.stamp.json'
+        Covers = @(
+            'test\win32\button-component-audit.ps1',
+            'scripts\lib\ButtonPaintAudit.ps1',
+            'scripts\button-paint-check.ps1',
+            'scripts\button-paint-baseline.json',
+            'src\apprt\win32\*.zig'
+        )
+    }
+
     # T1581 - the viewer's extension tables. viewer_content.mimeType and
     # highlightLanguage claim to be byte-identical with Mac's ViewerView tables;
     # the sweep parses both sides, so an edit to EITHER source file (a Zig-only
