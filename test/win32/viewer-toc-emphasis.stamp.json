@@ -1,14 +1,14 @@
 {
     "guard":  "viewer-toc-emphasis",
     "script":  "test/win32/viewer-toc-emphasis.ps1",
-    "generated":  "2026-12-14T07:55:23-08:00",
-    "commit":  "186b7f50a6",
+    "generated":  "2026-12-22T22:20:19-08:00",
+    "commit":  "cc561c45c6",
     "uncommitted":  [
-                        "src/apprt/win32/window_active.zig"
+                        "src/apprt/win32/viewer_toc_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
-                  "src/apprt/win32/viewer_toc_paint.zig":  "15bed27d70357a68f2d840f6036bba39e1bff1cf5a9f425dbdac7ac87be60745",
+                  "src/apprt/win32/viewer_toc_paint.zig":  "353c0802811f14858d91b2fbabcff40d41fdf63a673ebf5cedc041a858df1e40",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "160fa272e6672181258057611315f24d99c6a5b19b69fa84a9880079fbf565b3",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "test/win32/lib/SelectionBar.ps1":  "72285cfd82510cadc123387caf3af34cfde31867d48f58895bef17ebf29a1c01",

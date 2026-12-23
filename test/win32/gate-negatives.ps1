@@ -120,6 +120,9 @@ $Registry = @(
     # --- go-loop-exec.ps1 claim, its own reports ---------------------------
     [pscustomobject]@{ Label = 'STRANDED WORK'; Kind = 'gate'; Demo = $Loop; Marker = 'STRANDED WORK' }
     [pscustomobject]@{ Label = 'DUPLICATE'; Kind = 'gate'; Demo = $Loop; Marker = 'DUPLICATE execution window' }
+    # T4563: a marked window holding more than one pane is unmarked, never
+    # closed; go-loop-guard.ps1 section L builds that window and reads it.
+    [pscustomobject]@{ Label = 'SHARED'; Kind = 'gate'; Demo = $Loop; Marker = 'SHARED marked window' }
     [pscustomobject]@{ Label = 'STAND-DOWN'; Kind = 'gate'; Demo = $Loop; Marker = 'STAND-DOWN' }
     [pscustomobject]@{ Label = 'PRIMARY'; Kind = 'status' }
     [pscustomobject]@{ Label = 'ERROR'; Kind = 'status' }

@@ -38,6 +38,7 @@ const banner_card = @import("banner_card.zig");
 const type_ramp = @import("type_ramp.zig");
 const icon_button = @import("icon_button.zig");
 const icon_paint = @import("icon_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const find = @import("viewer_find.zig");
 const viewer_accel = @import("viewer_accel.zig");
 const input = @import("../../input.zig");
@@ -672,32 +673,18 @@ fn paint(self: *ViewerFindBar, hdc: w32.HDC, width: i32, height: i32) void {
     for (std.enums.values(find.Button)) |b| {
         const box = l.button(b);
         if (box.width() <= 0) continue;
-        const enabled = self.buttonEnabled(b);
-        const state: icon_button.State = st: {
-            if (!enabled) break :st .normal;
+        // The shared button (T4557): this bar says what the button is and on
+        // what card; the fill, corner and ink are the component's.
+        const state: chrome_button_paint.State = st: {
+            if (!self.buttonEnabled(b)) break :st .disabled;
             if (self.pressed == b) break :st .pressed;
             if (self.hover == b and self.pressed == null) break :st .hover;
             break :st .normal;
         };
-        if (icon_button.paintsFill(state)) {
-            const d = icon_button.fillDelta(state, self.dark);
-            const fill = w32.RGB(
-                icon_button.shadeChannel(self.card_rgb.r, d),
-                icon_button.shadeChannel(self.card_rgb.g, d),
-                icon_button.shadeChannel(self.card_rgb.b, d),
-            );
-            const f = icon_button.fillRegion(m, box);
-            if (w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse)) |rgn| {
-                defer _ = w32.DeleteObject(rgn);
-                if (w32.CreateSolidBrush(fill)) |brush| {
-                    defer _ = w32.DeleteObject(@ptrCast(brush));
-                    _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
-                }
-            }
-        }
-        const g = buttonGlyph(b);
-        const color = if (enabled) self.text_ref else self.secondary_ref;
-        icon_paint.glyph(hdc, m, icon_button.glyphTarget(m, box, g), g, color);
+        chrome_button_paint.paint(hdc, self.scale, box, buttonGlyph(b), .{
+            .state = state,
+            .surface = .{ .color = self.card_rgb },
+        });
     }
 
     // The honesty line — what the page says it is NOT searching.

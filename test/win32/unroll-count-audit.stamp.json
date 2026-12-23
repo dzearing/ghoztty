@@ -1,8 +1,8 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-22T19:46:10-08:00",
-    "commit":  "545e688c24",
+    "generated":  "2026-12-22T21:33:39-08:00",
+    "commit":  "cc561c45c6",
     "uncommitted":  [
                         "scripts/guard-due.ps1"
                     ],
@@ -53,12 +53,12 @@
                   "scripts/git-commit-guard.ps1":  "660a817d1bbff02cda21fe2f9127501d8eeba339b39780d8faf0d793e32a169d",
                   "scripts/glass-viewer-onscreen.ps1":  "18b233c59d10a9db779dd8685f38088c94ee86ad5e4df31c65ef4e232a4d9995",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
-                  "scripts/go-loop-exec.ps1":  "2cd5bc9f9597a0f9d1c81ffdb66566123800ee75418ab27952d8cfcad1895b43",
+                  "scripts/go-loop-exec.ps1":  "f60fdb9fc56184e8dcac91ac65b1832d94ba00effc14cc48caeeaab8e93190ca",
                   "scripts/go-loop-health.ps1":  "d3a3e45b1c83133b4770c1fef4210c480875e242905a2158437f6e71b89ab3bb",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "07d955bda8cc87c08748b8fc1327f3135d2964865b92d9e11f8f461ef7db286f",
+                  "scripts/guard-due.ps1":  "5b14c724abe836f2f4d6e790f8e245086722805c07467a7bc6d8ec8e6e7432e5",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",

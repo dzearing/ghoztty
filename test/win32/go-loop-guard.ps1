@@ -953,8 +953,15 @@ if ($ready) {
             $r = Exec-Run @('claim', '-PaneId', $paneA.id, '-GraceSeconds', 1)
             Assert 'L14 claim names it SHARED, not a duplicate' `
                 ($r.Out -match 'SHARED marked window target=exec-e' -and $r.Out -notmatch 'DUPLICATE execution window target=exec-e')
-            Start-Sleep -Seconds 3
-            Assert 'L15 both of its panes are still open' ((& $twoPanes) -eq 2)
+            # An absence: watched across the claim's 1s grace and twice that again,
+            # so a close that lands late is still seen.
+            $held = $true
+            $until = (Get-Date).AddSeconds(3)
+            while ((Get-Date) -lt $until) {
+                if ((& $twoPanes) -ne 2) { $held = $false; break }
+                Start-Sleep -Milliseconds 250
+            }
+            Assert 'L15 both of its panes are still open' ($held -and (& $twoPanes) -eq 2)
             Assert 'L16 its marker is gone, so the next claim and the health check leave it alone' `
                 (Wait-Cond { $t = Get-WindowTitle 'exec-e'; $null -ne $t -and $t -notlike $laneMarkerLike })
             $seenE = (Ghoz @('+read', "--name=$($paneE.id)", '--lines=20')).Out

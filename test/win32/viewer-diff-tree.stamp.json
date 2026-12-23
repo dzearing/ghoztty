@@ -1,14 +1,14 @@
 {
     "guard":  "viewer-diff-tree",
     "script":  "test/win32/viewer-diff-tree.ps1",
-    "generated":  "2026-12-10T15:08:07-08:00",
-    "commit":  "bce4eb5f3d",
+    "generated":  "2026-12-22T21:26:53-08:00",
+    "commit":  "cc561c45c6",
     "uncommitted":  [
-                        "test/win32/viewer-diff-tree.ps1"
+                        "src/apprt/win32/viewer_toc_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_file_tree.zig":  "cc5e6dcb205c91453a37f851b34030466b3b219baa5118c85a02be01f45d329a",
-                  "src/apprt/win32/viewer_toc_paint.zig":  "15bed27d70357a68f2d840f6036bba39e1bff1cf5a9f425dbdac7ac87be60745",
+                  "src/apprt/win32/viewer_toc_paint.zig":  "353c0802811f14858d91b2fbabcff40d41fdf63a673ebf5cedc041a858df1e40",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "160fa272e6672181258057611315f24d99c6a5b19b69fa84a9880079fbf565b3",
                   "test/win32/viewer-diff-tree.ps1":  "f5d2bfc78905261433cbf2f3785ee522c31f0b0230ebc2f0b18e5cb6d01f5dc9"
               },

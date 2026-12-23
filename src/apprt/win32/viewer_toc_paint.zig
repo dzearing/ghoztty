@@ -14,6 +14,7 @@ const toc = @import("viewer_toc_layout.zig");
 const list_selection = @import("list_selection.zig");
 const icon_button = @import("icon_button.zig");
 const icon_paint = @import("icon_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const log = std.log.scoped(.viewer_toc);
 const gutter_bar = @import("gutter_bar.zig");
 const gutter_bar_dc = @import("gutter_bar_dc.zig");
@@ -466,28 +467,13 @@ pub fn paintFilter(self: *ViewerTOCPanel, hdc: w32.HDC) void {
     icon_paint.glyph(hdc, m, iconRect(b.glyph), .search, self.secondary_ref);
 
     if (!self.filterHasText()) return;
-    const clear = iconRect(b.clear);
-    if (self.clear_hover or self.clear_pressed) {
-        const state: icon_button.State = if (self.clear_pressed) .pressed else .hover;
-        const d = icon_button.fillDelta(state, self.dark);
-        fillRoundRect(
-            hdc,
-            .{ .left = b.clear.left, .top = b.clear.top, .right = b.clear.right, .bottom = b.clear.bottom },
-            self.px(4),
-            w32.RGB(
-                icon_button.shadeChannel(self.field_rgb.r, d),
-                icon_button.shadeChannel(self.field_rgb.g, d),
-                icon_button.shadeChannel(self.field_rgb.b, d),
-            ),
-        );
-    }
-    icon_paint.glyph(
-        hdc,
-        m,
-        icon_button.glyphTarget(m, clear, .close),
-        .close,
-        if (self.clear_hover) self.text_ref else self.secondary_ref,
-    );
+    // The clear button is the shared compact button (T4557) on the field's
+    // well: the 20 DIP size the filter row lays out, one corner, one ink.
+    chrome_button_paint.paint(hdc, self.scale, iconRect(b.clear), .close, .{
+        .variant = .compact,
+        .state = if (self.clear_pressed) .pressed else if (self.clear_hover) .hover else .normal,
+        .surface = .{ .color = self.field_rgb },
+    });
 }
 
 pub fn iconRect(r: toc.Rect) icon_button.Rect {

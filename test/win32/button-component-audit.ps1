@@ -192,8 +192,20 @@ if ($UpdateBaseline) {
         if ($h -ne [int]$v.helper -or $f -ne [int]$v.'hover-fill') { Write-Host "  lowered $n to helper=$h hover-fill=$f" }
         $files[$n] = [ordered]@{ 'helper' = $h; 'hover-fill' = $f; 'owner' = [string]$v.owner; 'why' = [string]$v.why }
     }
-    $out = [ordered]@{ note = [string]$obj.note; generated = (Get-Date -Format 'yyyy-MM-dd'); files = $files }
-    [System.IO.File]::WriteAllText($baselinePath, (($out | ConvertTo-Json -Depth 5) + "`n"))
+    # Written by hand in the committed shape - one line per file - because
+    # PS5.1's ConvertTo-Json re-indents the whole document into a column-aligned
+    # sprawl and every lowering would read as a rewrite of the file (T4557).
+    # (and by hand-escaped strings: PS5.1 writes an apostrophe as \u0027)
+    $q = { param($s) '"' + ([string]$s).Replace('\', '\\').Replace('"', '\"') + '"' }
+    $rows = @(foreach ($n in $files.Keys) {
+        $e = $files[$n]
+        '        ' + (& $q $n) + ': { "helper": ' + $e['helper'] + ', "hover-fill": ' + $e['hover-fill'] +
+            ', "owner": ' + (& $q $e['owner']) + ', "why": ' + (& $q $e['why']) + ' }'
+    })
+    $lines = @('{', ('    "note": ' + (& $q $obj.note) + ','), ('    "generated": ' + (& $q (Get-Date -Format 'yyyy-MM-dd')) + ','), '    "files": {')
+    $lines += ($rows -join ",`n")
+    $lines += @('    }', '}')
+    [System.IO.File]::WriteAllText($baselinePath, (($lines -join "`n") + "`n"))
 }
 
 # ===========================================================================
@@ -275,7 +287,7 @@ $zigCount = @(Get-ChildItem -LiteralPath $win32Root -Filter *.zig -File).Count
 Assert "E1 the sweep walked the win32 frontend ($zigCount .zig files)" ($zigCount -ge 300)
 $sweep = $real.Findings
 Assert "E2 the sweep found the baseline's sites ($(@($sweep).Count) findings)" (@($sweep).Count -ge 20)
-foreach ($want in @('window_caption.zig:helper', 'ViewerNavBar.zig:helper', 'ShortcutGuideWindow.zig:hover-fill', 'window_gutters_strips.zig:hover-fill')) {
+foreach ($want in @('window_caption.zig:helper', 'remote_pill.zig:helper','ShortcutGuideWindow.zig:hover-fill', 'window_gutters_strips.zig:hover-fill')) {
     $f, $k = $want -split ':'
     Assert "E3 the scan judged $want" (@($sweep | Where-Object { $_.File -eq $f -and $_.Kind -eq $k }).Count -ge 1)
 }

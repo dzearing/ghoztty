@@ -37,6 +37,7 @@ const pane_elevation = @import("pane_elevation.zig");
 const type_ramp = @import("type_ramp.zig");
 const icon_button = @import("icon_button.zig");
 const icon_paint = @import("icon_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const layout_mod = @import("viewer_nav_layout.zig");
 const field_mod = @import("viewer_nav_field.zig");
 const viewer_nav = @import("viewer_nav.zig");
@@ -1200,10 +1201,15 @@ fn paint(self: *ViewerNavBar, hdc: w32.HDC, width: i32, height: i32, bits: ?Bits
     place_cost.paints +|= 1;
     var tp = tnow();
     defer place_cost.buttons_ns +|= tsince(tp);
-    const glass = self.paintGlass(hdc, width, height, bits);
+    // The colour actually under the buttons: the glass band's own mean when
+    // the band is glass, else the flat bar (T4557). The glass is a tinted blur
+    // of the page and reads lighter than `bar_rgb`, so a fill shaded from
+    // `bar_rgb` all but vanished over it (a 1-2 level hover).
+    const glass_surface = self.paintGlass(hdc, width, height, bits);
+    const surface = glass_surface orelse self.bar_rgb;
     place_cost.glass_ns +|= tsince(tp);
     tp = tnow();
-    if (!glass) {
+    if (glass_surface == null) {
         const bar_ref = w32.RGB(self.bar_rgb.r, self.bar_rgb.g, self.bar_rgb.b);
         if (w32.CreateSolidBrush(bar_ref)) |brush| {
             defer _ = w32.DeleteObject(@ptrCast(brush));
@@ -1213,41 +1219,23 @@ fn paint(self: *ViewerNavBar, hdc: w32.HDC, width: i32, height: i32, bits: ?Bits
     }
 
     const l = layout_mod.Layout.init(self.scale, width, self.shown());
-    const m = icon_button.Metrics.init(self.scale);
     for (std.enums.values(layout_mod.Button)) |b| {
         const box = l.button(b);
         if (box.width() <= 0) continue; // an absent conditional button
-        const enabled = self.buttonEnabled(b);
 
-        const state: icon_button.State = st: {
-            if (!enabled) break :st .normal; // a disabled button never lights
+        // The shared button (T4557): the bar names the state and the surface
+        // the button sits on; fill, corner and ink are the component's. A
+        // disabled button never lights and its glyph dims toward the bar.
+        const state: chrome_button_paint.State = st: {
+            if (!self.buttonEnabled(b)) break :st .disabled;
             if (self.pressed == b) break :st .pressed;
             if (self.hover == b and self.pressed == null) break :st .hover;
             break :st .normal;
         };
-        if (icon_button.paintsFill(state)) {
-            const d = icon_button.fillDelta(state, self.dark);
-            const fill = w32.RGB(
-                icon_button.shadeChannel(self.bar_rgb.r, d),
-                icon_button.shadeChannel(self.bar_rgb.g, d),
-                icon_button.shadeChannel(self.bar_rgb.b, d),
-            );
-            const f = icon_button.fillRegion(m, box);
-            if (w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse)) |rgn| {
-                defer _ = w32.DeleteObject(rgn);
-                if (w32.CreateSolidBrush(fill)) |brush| {
-                    defer _ = w32.DeleteObject(@ptrCast(brush));
-                    _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
-                }
-            }
-        }
-
-        // State is never color alone — but disabled MAY be, per the design
-        // system's own state table: the dimmed glyph plus the dead hover is
-        // the standard Windows treatment.
-        const glyph = buttonGlyph(b, self.diff_split);
-        const color = if (enabled) self.text_ref else self.secondary_ref;
-        icon_paint.glyph(hdc, m, icon_button.glyphTarget(m, box, glyph), glyph, color);
+        chrome_button_paint.paint(hdc, self.scale, box, buttonGlyph(b, self.diff_split), .{
+            .state = state,
+            .surface = .{ .color = surface },
+        });
     }
     if (!self.editing) self.paintField(hdc, l.address);
 }
@@ -1532,19 +1520,21 @@ fn overField(self: *ViewerNavBar, x: i32, y: i32) bool {
 /// rearrange header (T1884). The bar sits at the host's top-left
 /// (`place`), so its slice of the desk is the host's own. Website panes take
 /// it too - on Mac the chrome is glass whatever the page is. False off glass
-/// or when no buffer could be made: the caller fills `bar_rgb`.
-fn paintGlass(self: *ViewerNavBar, hdc: w32.HDC, width: i32, height: i32, bits: ?Bits) bool {
-    const g = self.pane.glass orelse return false;
-    if (width <= 0 or height <= 0) return true;
+/// or when no buffer could be made: the caller fills `bar_rgb`. Otherwise the
+/// band's mean colour, the surface its buttons are shaded from (T4557).
+fn paintGlass(self: *ViewerNavBar, hdc: w32.HDC, width: i32, height: i32, bits: ?Bits) ?color_math.Rgb {
+    const g = self.pane.glass orelse return null;
+    if (width <= 0 or height <= 0) return self.bar_rgb;
     // Rendered only when the size, the slice or a colour moved (T2695).
-    const px = self.glass.render(self.alloc, @intCast(width), @intCast(height), g, self.pane.bg, self.bar_rgb) orelse return false;
+    const px = self.glass.render(self.alloc, @intCast(width), @intCast(height), g, self.pane.bg, self.bar_rgb) orelse return null;
+    const mean = meanRgb(px);
     // Into the back buffer's own pixels when painting there (T2550): rows
     // copied, no GDI call. GdiFlush first, since GDI may still be writing the
     // section from the last paint.
     if (bits) |b| {
         _ = w32.GdiFlush();
         copyRows(b.bits, b.stride, px, @intCast(width), @intCast(height));
-        return true;
+        return mean;
     }
     const bmi = w32.BITMAPINFO{ .bmiHeader = .{
         .biWidth = width,
@@ -1554,7 +1544,35 @@ fn paintGlass(self: *ViewerNavBar, hdc: w32.HDC, width: i32, height: i32, bits: 
         .biCompression = w32.BI_RGB,
     } };
     _ = w32.StretchDIBits(hdc, 0, 0, width, height, 0, 0, width, height, px.ptr, &bmi, w32.DIB_RGB_COLORS, w32.SRCCOPY);
-    return true;
+    return mean;
+}
+
+/// The mean colour of a packed 0x00RRGGBB band, over at most ~1024 evenly
+/// spaced samples. Pure, so it is unit-tested without a window.
+pub fn meanRgb(px: []const u32) color_math.Rgb {
+    if (px.len == 0) return .{ .r = 0, .g = 0, .b = 0 };
+    const step = @max(px.len / 1024, 1);
+    var r: u64 = 0;
+    var g: u64 = 0;
+    var b: u64 = 0;
+    var n: u64 = 0;
+    var i: usize = 0;
+    while (i < px.len) : (i += step) {
+        const v = px[i];
+        r += (v >> 16) & 0xFF;
+        g += (v >> 8) & 0xFF;
+        b += v & 0xFF;
+        n += 1;
+    }
+    return .{ .r = @intCast(r / n), .g = @intCast(g / n), .b = @intCast(b / n) };
+}
+
+test "meanRgb: a flat band is its own colour, and a two-tone band averages" {
+    const flat = [_]u32{0x00102030} ** 8;
+    try std.testing.expectEqual(color_math.Rgb{ .r = 0x10, .g = 0x20, .b = 0x30 }, meanRgb(&flat));
+    const two = [_]u32{ 0x00000000, 0x00FEFEFE };
+    try std.testing.expectEqual(color_math.Rgb{ .r = 0x7F, .g = 0x7F, .b = 0x7F }, meanRgb(&two));
+    try std.testing.expectEqual(color_math.Rgb{ .r = 0, .g = 0, .b = 0 }, meanRgb(&[_]u32{}));
 }
 
 fn updateHover(self: *ViewerNavBar, x: i32, y: i32) void {

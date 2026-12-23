@@ -7678,6 +7678,24 @@ $GuardTable = @(
             'test\win32\pane-header-button.ps1'
         )
     },
+    # T4557: the viewer's nav bar and find card buttons are the shared button -
+    # no fill at rest, a visible rounded inset standard-size fill on hover
+    # (shaded off the glass band's real colour on the nav bar), one ink, and a
+    # dimmer never-lit glyph when disabled - GDI and composited chrome.
+    [pscustomobject]@{
+        Name   = 'viewer-bar-button'
+        Script = 'test\win32\viewer-bar-button.ps1'
+        Stamp  = 'test\win32\viewer-bar-button.stamp.json'
+        Covers = @(
+            'src\apprt\win32\chrome_button.zig',
+            'src\apprt\win32\chrome_button_paint.zig',
+            'src\apprt\win32\ViewerNavBar.zig',
+            'src\apprt\win32\ViewerFindBar.zig',
+            'src\apprt\win32\viewer_find.zig',
+            'test\win32\lib\HoverCapture.ps1',
+            'test\win32\viewer-bar-button.ps1'
+        )
+    },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints
     # the whole pane one color class at a time - and nothing else loads it.
     [pscustomobject]@{
