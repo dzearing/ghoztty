@@ -433,7 +433,7 @@ final class PaneDragSession: ObservableObject {
         }
         return PaneBladeDrag.slots(
             items: items, direction: stack.direction, dragged: dragged,
-            minimized: stack.items.indices.map { !stack.run.contains($0) })
+            minimized: stack.items.indices.map { !stack.shows($0) })
     }
 
     /// The slots beside strips of `controller`'s collapsed rows, for a drag
@@ -441,7 +441,7 @@ final class PaneDragSession: ObservableObject {
     private static func rowSlots(in controller: BaseTerminalController, dragged: UUID) -> [PaneBladeDrag.Slot] {
         guard let window = controller.window else { return [] }
         return controller.paneStackState.stacks
-            .filter { $0.run.count < $0.items.count }
+            .filter { $0.run.count < $0.items.count || !$0.tucked.isEmpty }
             .flatMap { slots(of: $0, in: controller, window: window, dragged: dragged) ?? [] }
             .filter(\.nearStrip)
     }

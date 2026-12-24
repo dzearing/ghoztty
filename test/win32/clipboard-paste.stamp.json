@@ -1,8 +1,8 @@
 {
     "guard":  "clipboard-paste",
     "script":  "test/win32/clipboard-paste.ps1",
-    "generated":  "2026-12-23T16:26:01-08:00",
-    "commit":  "06c4110d75",
+    "generated":  "2026-12-23T19:43:02-08:00",
+    "commit":  "ce13f8eb09",
     "uncommitted":  [
                         "src/config/Config.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/claude_image_paste.zig":  "2c4474cb1c939c8fdf812cde93db44f98a7ae014abddc898b15bf8857e7db595",
                   "src/apprt/win32/clipboard_open.zig":  "75b4a7876d70beed215c0853692613d83a71f163a3835784ba1de6dfe472fe5f",
                   "src/apprt/win32/Surface.zig":  "e47c862f7dddb424d2acf767d93bec48cd323a35bffda9bfed60388bcc96cfc7",
-                  "src/config/Config.zig":  "0d752e4672a32587e45a328129fd2234c63445642087fe78ba3087fd9fd5f0c5",
+                  "src/config/Config.zig":  "5616164c9348adfd41b384dab00e478533062ba4a74aaf64bdeecd9ff2e51295",
                   "test/win32/clipboard-paste.ps1":  "4621c0848cab4a5993ffafc4cc25d0dd5c02f467dd4cdbe9df0d7eb4dbc67431"
               },
     "code":  {

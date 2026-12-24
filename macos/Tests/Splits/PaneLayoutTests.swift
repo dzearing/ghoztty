@@ -456,14 +456,35 @@ struct PaneLayoutTests {
         #expect(PaneLayout.Pin(start: 0, count: 1).restoring(1, fits: 2, of: 2) == nil)
     }
 
-    @Test func withoutRoomTheFarEdgeMinimizesInstead() {
-        // a b on show, no room for a third: c in, a out.
-        #expect(PaneLayout.Pin(start: 0, count: 2).restoring(2, fits: 2, of: 4) == .init(start: 1, count: 2))
-        // From the other side: a in, c out.
-        #expect(PaneLayout.Pin(start: 1, count: 2).restoring(0, fits: 2, of: 4) == .init(start: 0, count: 2))
-        // The far one of two minimized, with room for one more: the run
-        // reaches it and the one between gives way at the far end.
-        #expect(PaneLayout.Pin(start: 0, count: 2).restoring(3, fits: 3, of: 4) == .init(start: 1, count: 3))
+    @Test func withoutRoomThePaneOnShowNearestItMinimizesWhereItStands() {
+        // a b on show, no room for a third: c in, b (nearest it) a blade
+        // between a and c.
+        #expect(PaneLayout.Pin(start: 0, count: 2).restoring(2, fits: 2, of: 4) == .init(start: 0, count: 3, tucked: [1]))
+        // From the other side: a in, b a blade between a and c.
+        #expect(PaneLayout.Pin(start: 1, count: 2).restoring(0, fits: 2, of: 4) == .init(start: 0, count: 3, tucked: [1]))
+        // The far one of two minimized, with room for one more: it comes out
+        // alone, and the one between stays a blade.
+        #expect(PaneLayout.Pin(start: 0, count: 2).restoring(3, fits: 3, of: 4) == .init(start: 0, count: 4, tucked: [2]))
+    }
+
+    @Test func bringingOutTheFarthestBladeBringsOutOnlyIt() {
+        // The user's report: a b c minimized, d on show; a clicked.
+        #expect(PaneLayout.Pin(start: 3, count: 1).restoring(0, fits: 4, of: 4) == .init(start: 0, count: 4, tucked: [1, 2]))
+        // The other way round: b c d minimized, a on show; d clicked.
+        #expect(PaneLayout.Pin(start: 0, count: 1).restoring(3, fits: 4, of: 4) == .init(start: 0, count: 4, tucked: [1, 2]))
+        // A blade in the middle comes out where it is.
+        #expect(PaneLayout.Pin(start: 0, count: 4, tucked: [1, 2]).restoring(2, fits: 4, of: 4) == .init(start: 0, count: 4, tucked: [1]))
+        // The last blade out: the row is side by side again.
+        #expect(PaneLayout.Pin(start: 0, count: 4, tucked: [1]).restoring(1, fits: 4, of: 4) == nil)
+    }
+
+    @Test func aPinIsNormalizedToItsPanesOnShow() {
+        // The hull's ends are on show; tucked lies inside it.
+        #expect(PaneLayout.Pin(start: 0, count: 4, tucked: [0, 1, 3]) == .init(start: 0, count: 4, tucked: [1]))
+        #expect(PaneLayout.Pin(shown: [1, 4]) == .init(start: 1, count: 4, tucked: [2, 3]))
+        #expect(PaneLayout.Pin(shown: [Int]()) == nil)
+        #expect(PaneLayout.Pin(start: 0, count: 4, tucked: [2]).nearestShown(to: 2) == 1)
+        #expect(PaneLayout.Pin(start: 0, count: 4, tucked: [1, 2]).shown == [0, 3])
     }
 
     @Test func aPaneLeavingTheRunClosesUpOverItsSlot() {
@@ -560,6 +581,86 @@ struct PaneLayoutTests {
         #expect(result.stackHandles.first { $0.kind == .between(slot: 0) }?.row.sizes == Array(widths.prefix(2)))
     }
 
+    // MARK: - Blades in the middle of a row
+
+    @Test func bladesTheUserLeftBetweenPanesOnShowSitBetweenThem() throws {
+        // a |b|c| d: b and c blades between a and d, in tree order.
+        let (node, views) = try row()
+        let result = layout(node, width: 1630, pins: [key(views): .init(start: 0, count: 4, tucked: [1, 2])])
+        let f = frames(result, views)
+        let card: CGFloat = (1630 - 2 * 36 - 2 * 10) / 2
+        #expect(f[0].minX == 0 && f[0].width == card)
+        #expect(f[1].minX == card + 10, "a gutter, then the blades")
+        #expect(f[2].minX == card + 10 + 36, "no gap between two blades")
+        #expect(f[3].minX == card + 10 + 72 + 10 && f[3].width == card, "a gutter, then d")
+        let b = try #require(result.leaves[views[1].id]), c = try #require(result.leaves[views[2].id])
+        #expect(b.isTucked && c.isTucked && b.isSliver && c.isSliver)
+        #expect(b.stripLeads == true && c.stripLeads == true, "a mid-row group leans toward the card after it")
+        #expect(b.tab?.width == 36 + PaneLayout.Metrics.bladeTuck, "b reaches under c")
+        #expect(c.tab?.width == 36, "c, beside d, reaches under nothing")
+        #expect(b.elevation.lexicographicallyPrecedes(c.elevation), "c over b, d over both")
+        #expect(c.elevation.lexicographicallyPrecedes(try #require(result.leaves[views[3].id]).elevation))
+        let stack = try #require(result.stacks.first)
+        #expect(stack.run == 0...3 && stack.tucked == [1, 2])
+        #expect(result.stackHandles.map(\.kind) == [.beside(boundary: 1), .beside(boundary: 3)],
+                "a grip in the gutter either side of the blades")
+        #expect(result.stackHandles.first?.row.sizes == [card, card])
+    }
+
+    @Test func aWindowTooSmallForPanesEitherSideOfBladesShowsTheFocusedOnes() throws {
+        // a |b|c| d with room for one card: the focused one, the rest strips
+        // at the edges (minimized for want of room: edge-only).
+        let (node, views) = try row()
+        let pins = [key(views): PaneLayout.Pin(start: 0, count: 4, tucked: [1, 2])]
+        let narrow = layout(node, width: 600, focus: [views[3]], pins: pins)
+        #expect(narrow.stacks.first?.run == 3...3)
+        #expect(narrow.stacks.first?.tucked == [])
+        // Room again: both, the blades between.
+        let wide = layout(node, width: 1630, focus: [views[3]], pins: pins)
+        #expect(wide.stacks.first?.run == 0...3 && wide.stacks.first?.tucked == [1, 2])
+    }
+
+    /// a |b|c| d in 1630pt, the cards 769pt each.
+    private func bladesBetween() -> (PaneLayout.Row<UUID>, [CGFloat?]) {
+        (PaneLayout.Row(
+            items: (0..<4).map { _ in [UUID()] }, run: 0...3, tucked: [1, 2], sizes: [769, 769],
+            start: 0, extent: 1630, minimums: [300, 300, 300, 300], gap: 10, peek: 36),
+         [769, nil, nil, 769])
+    }
+
+    @Test func aGutterBeforeMidRowBladesResizesThePanesAcrossThem() {
+        let (row, sizes) = bladesBetween()
+        // Where it is: nothing changes.
+        let still = PaneLayout.dragged(row, boundary: 1, at: 774, sizes: sizes)
+        #expect(still.run == 0...3 && still.tucked == [1, 2] && still.sizes == [769, 769])
+        // Right: a grows, the blades ride along, d narrows.
+        let right = PaneLayout.dragged(row, boundary: 1, at: 1000, sizes: sizes)
+        #expect(right.run == 0...3 && right.tucked == [1, 2], "the blades stay blades")
+        #expect(right.sizes == [995, 1630 - 1005 - 72 - 10])
+        // Past d's minimum: d tucks into a blade at the edge; b and c never come out.
+        let far = PaneLayout.dragged(row, boundary: 1, at: 1300, sizes: sizes)
+        #expect(far.run == 0...0 && far.sizes == [1630 - 3 * 36 - 10])
+        // Left, past a's minimum: a tucks, d has the rest.
+        let left = PaneLayout.dragged(row, boundary: 1, at: 200, sizes: sizes)
+        #expect(left.run == 3...3 && left.sizes == [1630 - 3 * 36 - 10])
+        // Back where it began: as it was.
+        #expect(PaneLayout.dragged(row, boundary: 1, at: 774, sizes: sizes).sizes == [769, 769])
+    }
+
+    @Test func aGutterAfterMidRowBladesResizesThePanesAcrossThem() {
+        let (row, sizes) = bladesBetween()
+        let gutter: CGFloat = 769 + 10 + 72 + 5
+        let still = PaneLayout.dragged(row, boundary: 3, at: gutter, sizes: sizes)
+        #expect(still.run == 0...3 && still.tucked == [1, 2] && still.sizes == [769, 769])
+        // Left: d grows, a narrows, the blades ride along.
+        let left = PaneLayout.dragged(row, boundary: 3, at: gutter - 200, sizes: sizes)
+        #expect(left.run == 0...3 && left.tucked == [1, 2] && left.sizes == [569, 969])
+        // Past a's minimum: a tucks into a blade at the edge.
+        let far = PaneLayout.dragged(row, boundary: 3, at: 300, sizes: sizes)
+        #expect(far.run == 3...3 && far.sizes == [1630 - 3 * 36 - 10])
+        #expect(PaneLayout.dragged(row, boundary: 3, at: gutter, sizes: sizes).sizes == [769, 769])
+    }
+
     // MARK: - A gutter dragged
 
     /// a | b | c side by side in 1220pt (three 400pt panes, 10pt gutters).
@@ -639,10 +740,16 @@ struct PaneLayoutTests {
 
     @Test func aCollapseKeepsTheSizesOfThePanesStillOnShow() {
         let third: CGFloat = 1.0 / 3
-        let collapsed: [CGFloat]? = PaneStackState.shares([300, 600, 300], .collapse(.trailing))
-        #expect(collapsed == [third, 2 * third])
-        let expanded: [CGFloat]? = PaneStackState.shares([400, 400], .expand(.leading))
-        #expect(expanded == [third, third, third])
+        let ids = (0..<4).map { _ in [UUID()] }
+        let state = PaneStackState()
+        state.restack(.init(items: ids, run: 0...2, sizes: [300, 600, 300]), .collapse(.trailing))
+        #expect(state.shares[Set(ids.joined())] == [third, 2 * third])
+        state.restack(.init(items: ids, run: 1...2, sizes: [400, 400]), .expand(.leading))
+        #expect(state.shares[Set(ids.joined())] == [third, third, third])
+        // A pane in the middle minimized: the panes either side keep theirs.
+        state.restack(.init(items: ids, run: 0...2, sizes: [300, 600, 300]), .minimize(1))
+        #expect(state.shares[Set(ids.joined())] == [0.5, 0.5])
+        #expect(state.pin(for: Set(ids.joined())) == .init(start: 0, count: 3, tucked: [1]))
     }
 
     @Test func aWindowTooSmallForTheCollapsedRunShowsItsFocusedPart() throws {
@@ -891,8 +998,9 @@ struct PaneStackStateTests {
                 #expect(state.pin(for: key) == .init(start: 3, count: 1), "a strip, unfocused")
                 state.noteFocus(x)
             }
-            // Focused, it comes out like any strip: the run grows to it.
-            #expect(state.pin(for: key) == .init(start: 1, count: 3), "focusFirst: \(focusFirst)")
+            // Focused, it comes out like any strip, and alone: b, between
+            // it and c, stays a blade.
+            #expect(state.pin(for: key) == .init(start: 1, count: 3, tucked: [2]), "focusFirst: \(focusFirst)")
         }
     }
 
@@ -959,13 +1067,14 @@ struct PaneStackStateTests {
         #expect(state.pin(for: [a, x]) == nil)
     }
 
-    @Test func focusingAMinimizedPaneWithNoRoomSlidesTheRunToIt() {
+    @Test func focusingAMinimizedPaneWithNoRoomCollapsesTheNearestPaneOnShow() {
         let state = PaneStackState()
         let ids = (0..<4).map { _ in UUID() }
         state.restack(.init(items: ids.map { [$0] }, run: 0...2), .collapse(.trailing))
         state.noteItems(ids.map { [$0] }, fits: 2)
         state.noteFocus(ids[3])
-        #expect(state.pin(for: Set(ids)) == .init(start: 2, count: 2), "b minimizes on the far edge")
+        #expect(state.pin(for: Set(ids)) == .init(start: 0, count: 4, tucked: [1, 2]),
+                "b, on show nearest d, minimizes where it stands; c stays a blade")
     }
 
     @Test func focusingAMinimizedPaneWithRoomRestoresTheSplit() {

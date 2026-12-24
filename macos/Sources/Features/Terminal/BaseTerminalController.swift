@@ -105,17 +105,6 @@ class BaseTerminalController: NSWindowController,
         return tree.first { $0.id == id } ?? pane
     }
 
-    /// Where a split that leaves the caret where it is goes in (an agent's
-    /// `+split`, a side pane): beside `anchor`, unless the user minimized
-    /// `anchor` in a collapsed row. Then it goes beside the pane on show
-    /// nearest it instead. The new pane has to come on show
-    /// (`PaneStackState.featured`) and a row's run is contiguous, so beside
-    /// a strip it pulled that strip, and every strip between it and the run,
-    /// back out with it. Only the user brings a minimized pane back out.
-    func backgroundSplitAnchor(_ anchor: PaneView) -> PaneView {
-        paneOnShow(anchor)
-    }
-
     /// Where the caret goes when `node` leaves the tree, which becomes
     /// `newTree`: the neighbour a close picks, never a strip.
     func focusTargetAfterRemoving(_ node: SplitTree<PaneView>.Node, leaving newTree: SplitTree<PaneView>) -> PaneView? {
@@ -633,6 +622,14 @@ class BaseTerminalController: NSWindowController,
 
         super.init(window: nil)
 
+        // Panes that gave way to make room are swept to their row's edge in
+        // the tree, which only this controller changes (`sweepRow`). Weak:
+        // the state is the window's, and must not keep it alive.
+        paneStackState.sweep = { [weak self] items, order in
+            // Never from inside a tree change (`rowsDidChange` runs in one).
+            DispatchQueue.main.async { self?.sweepRow(items, order) }
+        }
+
         // Initialize our initial surface, injecting the window name env var.
         guard let ghostty_app = ghostty.app else { preconditionFailure("app must be loaded") }
         var initialConfig = base ?? Ghostty.SurfaceConfiguration()
@@ -1008,7 +1005,7 @@ class BaseTerminalController: NSWindowController,
                 ? try surfaceTree.tabbing(pane, onto: oldPane, activate: false)
                 : try surfaceTree.inserting(
                     view: pane,
-                    at: backgroundSplitAnchor(oldPane),
+                    at: oldPane,
                     direction: direction,
                     ratio: ratio)
         } catch {
@@ -1336,6 +1333,15 @@ class BaseTerminalController: NSWindowController,
 
         // A place whose tab on show changed keeps its row's collapse.
         carryTabsInStacks(from: from, to: to)
+
+        // A pane new to the window fades in where it lands once the others
+        // have made room for it (`PaneStackState.arrivals`). Not the first
+        // panes of a window: there is nothing to make room.
+        if !from.isEmpty {
+            // On show: a tab joining behind another has nowhere to fade in.
+            let before = Set(from.map(\.id))
+            paneStackState.noteArrivals(Set(to.visibleTree.map(\.id)).subtracting(before))
+        }
 
         // A collapsed row a pane left (closed, stashed, moved away) stays
         // collapsed: the panes on show take its space.
@@ -2504,16 +2510,29 @@ class BaseTerminalController: NSWindowController,
             // keep their ratios.
             surfaceTree = surfaceTree.applyingToVisible { $0.equalized(only: direction) }
         case .evenRun(let row, let direction):
-            let even = [CGFloat](repeating: 1, count: row.run.count)
-            if row.run.count == row.items.count {
+            let even = [CGFloat](repeating: 1, count: row.shown.count)
+            if row.showsAll {
                 // All on show: the tree's ratios size the row.
                 surfaceTree = surfaceTree.applyingToVisible {
                     $0.settingRow(row.items, along: direction, shares: even.map { $0 / CGFloat(even.count) })
                 }
             } else {
-                paneStackState.show(row, run: row.run, sizes: even)
+                paneStackState.show(row, run: row.run, tucked: row.tucked, sizes: even)
             }
         }
+    }
+
+    /// The row of `items` put in `order` (`PaneStackState.sweep`): panes that
+    /// gave way to make room move to the row's edge. Not an undo step of its
+    /// own — it is part of what made room — and nothing when the row has
+    /// changed since.
+    func sweepRow(_ items: [[UUID]], _ order: [Int]) {
+        let hidden = surfaceTree.hiddenIDs
+        let swept = surfaceTree.reorderingRow(items, order: order, visible: { !hidden.contains($0) })
+        guard swept.root != surfaceTree.root else { return }
+        // The panes glide to their new places from where they are drawn.
+        paneStackState.noteGlide()
+        surfaceTree = swept
     }
 
     /// A grip on a stacked row dragged (`TerminalSplitOperation.StackDrag`):
@@ -2523,9 +2542,10 @@ class BaseTerminalController: NSWindowController,
         switch drag.gesture {
         case .began:
             let boundary = switch drag.kind {
-            case .between(let slot): drag.row.run.lowerBound + slot + 1
+            case .between(let slot): drag.row.shown[slot + 1]
             case .expand(.leading): drag.row.run.lowerBound
             case .expand(.trailing): drag.row.run.upperBound + 1
+            case .beside(let boundary): boundary
             }
             beginRowDrag(drag.row, direction: drag.direction, boundary: boundary, offset: drag.position,
                          tree: surfaceTree)
@@ -2550,7 +2570,7 @@ class BaseTerminalController: NSWindowController,
               let focused = focusedPane,
               let index = row.items.firstIndex(where: { $0.contains(focused.id) })
         else { return }
-        let target = Swift.min(Swift.max(index, pin.start), pin.start + pin.count - 1)
+        let target = pin.nearestShown(to: index)
         guard target != index else { return }
         // Within the item (a nested column, say), the pane last focused there.
         let candidates = row.items[target]
@@ -2566,7 +2586,7 @@ class BaseTerminalController: NSWindowController,
         tree: SplitTree<PaneView>
     ) {
         var sizes = [CGFloat?](repeating: nil, count: row.items.count)
-        for (k, i) in row.run.enumerated() where row.sizes.indices.contains(k) { sizes[i] = row.sizes[k] }
+        for (k, i) in row.shown.enumerated() where row.sizes.indices.contains(k) { sizes[i] = row.sizes[k] }
         rowDrag = RowDrag(
             row: row, direction: direction, boundary: boundary, offset: offset, sizes: sizes, tree: tree)
         paneStackState.isGesturing = true
@@ -2586,10 +2606,10 @@ class BaseTerminalController: NSWindowController,
         // the grid: pushed past the panes it has tucked away, it tucks into
         // its rail as a pane would, and the row has its room.
         let (row, at) = sidebarAwareRow(drag, at: drag.offset + position)
-        let (run, sizes) = PaneLayout.dragged(
+        let (run, tucked, sizes) = PaneLayout.dragged(
             row, boundary: drag.boundary, at: at, sizes: drag.sizes)
-        paneStackState.show(drag.row, run: run, sizes: sizes)
-        if run.count == drag.row.items.count {
+        paneStackState.show(drag.row, run: run, tucked: tucked, sizes: sizes)
+        if run.count == drag.row.items.count, tucked.isEmpty {
             // All on show: the tree's ratios size the row.
             let total = sizes.reduce(0, +)
             surfaceTree = drag.tree.applyingToVisible {

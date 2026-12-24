@@ -64,7 +64,7 @@ extension BaseTerminalController {
             return try surfaceTree.tabbing(pane, onto: anchor, activate: focus)
         }
         return try surfaceTree.inserting(
-            view: pane, at: focus ? anchor : backgroundSplitAnchor(anchor),
+            view: pane, at: anchor,
             direction: direction, ratio: ratio)
     }
 

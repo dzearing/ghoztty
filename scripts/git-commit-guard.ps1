@@ -170,6 +170,19 @@ function Git-Run([string[]]$argList) {
     } finally { $ErrorActionPreference = $prev }
 }
 
+# Run git and answer with its non-empty stdout lines, stderr discarded.
+# `& git ... 2>$null` is NOT enough under PS 5.1 + 'Stop': the stderr line is
+# still turned into a terminating ErrorRecord before the redirect drops it, so
+# a routine "CRLF will be replaced by LF" warning killed a merge commit
+# (T4574, 2026-12-23). Same cure as Git-Run.
+function Git-Lines([string[]]$argList) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        return @(& git -C $Repo @argList 2>$null | Where-Object { $_ })
+    } finally { $ErrorActionPreference = $prev }
+}
+
 function Get-GitDir {
     $d = & git -C $Repo rev-parse --absolute-git-dir 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $d) { return $null }
@@ -694,7 +707,7 @@ function Get-MergeHeads {
 function Get-MergeBroughtPaths([string[]]$heads) {
     $set = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($h in $heads) {
-        foreach ($p in @(& git -C $Repo diff --name-only --no-renames "HEAD...$h" 2>$null | Where-Object { $_ })) {
+        foreach ($p in @(Git-Lines @('diff','--name-only','--no-renames',"HEAD...$h"))) {
             [void]$set.Add($p)
         }
     }
@@ -1342,7 +1355,7 @@ switch ($Action) {
 
         $mergePaths = @()
         if ($merging) {
-            $unmerged = @(& git -C $Repo diff --name-only --diff-filter=U 2>$null | Where-Object { $_ })
+            $unmerged = @(Git-Lines @('diff','--name-only','--diff-filter=U'))
             if ($unmerged.Count -gt 0) {
                 $u = @("MERGE UNRESOLVED: $($unmerged.Count) path(s) still conflicted - resolve and stage them first; nothing was committed.")
                 foreach ($f in ($unmerged | Select-Object -First 10)) { $u += "  $f" }
@@ -1392,7 +1405,7 @@ switch ($Action) {
             # What else is somebody else holding in the index right now? Not an
             # error - the pathspec excludes it - but the one moment where the
             # shared index is observable, so it is said out loud.
-            $stagedAll = @(& git -C $Repo diff --cached --name-only 2>$null | Where-Object { $_ })
+            $stagedAll = @(Git-Lines @('diff','--cached','--name-only'))
             if ($merging) {
                 # No pathspec can exclude anything during a merge, so a foreign
                 # staged path is not a note here: it would ride along. Refused
@@ -1489,7 +1502,7 @@ switch ($Action) {
                 "ERROR the merge was committed as $short, but it has $($parents.Count - 1) parent(s) - not a merge commit. Nothing has been pushed."
                 exit 6
             }
-            $actual = @(& git -C $Repo diff --name-only --no-renames "$sha^1" $sha 2>$null | Where-Object { $_ })
+            $actual = @(Git-Lines @('diff','--name-only','--no-renames',"$sha^1",$sha))
             $extra = @($actual | Where-Object { -not (Test-PathCovered $_ $want) -and ($mergePaths -notcontains $_) })
         } else {
             $actual = @(& git -C $Repo show --pretty=format: --name-only --no-renames $sha 2>$null | Where-Object { $_ })

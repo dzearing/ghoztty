@@ -7923,12 +7923,14 @@ pub const Keybinds = struct {
             try self.set.put(
                 alloc,
                 .{ .key = .{ .unicode = 'd' }, .mods = .{ .super = true } },
-                .{ .new_split = .right },
+                // Ghoztty: a new pane opens before the focused one — left of
+                // it, or above it — and pushes the row over.
+                .{ .new_split = .left },
             );
             try self.set.put(
                 alloc,
                 .{ .key = .{ .unicode = 'd' }, .mods = .{ .super = true, .shift = true } },
-                .{ .new_split = .down },
+                .{ .new_split = .up },
             );
             try self.set.put(
                 alloc,

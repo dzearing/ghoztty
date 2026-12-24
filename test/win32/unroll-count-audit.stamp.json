@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-23T13:10:25-08:00",
-    "commit":  "fd7f9c1817",
+    "generated":  "2026-12-23T19:18:15-08:00",
+    "commit":  "ce13f8eb09",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/git-commit-guard.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -50,7 +50,7 @@
                   "scripts/fork-identity.ps1":  "229e1f428c4dcb47e51b54b4786c2850275e09b34126470db2f64c0efe546981",
                   "scripts/ghoztty-agent-watcher.ps1":  "51f93a125f8c81543a365acc9a990175f3b1b599184c19e2a87748b417559db4",
                   "scripts/ghoztty-cleanup.ps1":  "d2307b4c4df220c56944c340fbf60863f23f869fcd52e18acb195627c0aefde9",
-                  "scripts/git-commit-guard.ps1":  "660a817d1bbff02cda21fe2f9127501d8eeba339b39780d8faf0d793e32a169d",
+                  "scripts/git-commit-guard.ps1":  "6a0a23fcc31a74e0ab65751840e9f6e1397083147b04b12d13151711dbf0d8d1",
                   "scripts/glass-viewer-onscreen.ps1":  "18b233c59d10a9db779dd8685f38088c94ee86ad5e4df31c65ef4e232a4d9995",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "f60fdb9fc56184e8dcac91ac65b1832d94ba00effc14cc48caeeaab8e93190ca",
