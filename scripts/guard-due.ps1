@@ -3275,6 +3275,28 @@ $GuardTable = @(
             'src\apprt\win32\ViewerPane.zig'
         )
     },
+    # A click on the farthest of three blades brings out only it, and the
+    # blades left between hold through resize, focus moves and the window
+    # losing activation (T4579, Mac 9bc4487641 BladesStayPutTests): the pin
+    # that holds mid-row blades, the layout that places them, the gestures
+    # that restore and minimize, and the window's strip hit-test.
+    [pscustomobject]@{
+        Name   = 'blades-stay-put'
+        Script = 'test\win32\blades-stay-put.ps1'
+        Stamp  = 'test\win32\blades-stay-put.stamp.json'
+        Covers = @(
+            'test\win32\blades-stay-put.ps1',
+            'src\apprt\win32\pane_stack_pin.zig',
+            'src\apprt\win32\pane_stack_state.zig',
+            'src\apprt\win32\pane_stack_layout.zig',
+            'src\apprt\win32\pane_stack_pieces.zig',
+            'src\apprt\win32\pane_stack_grid.zig',
+            'src\apprt\win32\pane_minimize.zig',
+            'src\apprt\win32\window_stack_state.zig',
+            'src\apprt\win32\window_gutters_strips.zig',
+            'src\apprt\win32\window_pane_header_cmds.zig'
+        )
+    },
     # Where a split starts (T760). The answer is assembled in `newSplitAt`
     # from three sources - a viewer parent's file directory, the agent's
     # GET_CWD, and the local process read - and the defect this guards was

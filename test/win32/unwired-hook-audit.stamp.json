@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-24T04:11:35-08:00",
-    "commit":  "b2d2f703ae",
+    "generated":  "2026-12-24T07:49:52-08:00",
+    "commit":  "63a083d69d",
     "uncommitted":  [
 
                     ],
@@ -1499,6 +1499,7 @@
                   "test/win32/blade-fold-film.ps1":  "52cfbc210e24c2b50d1e1e9fe4d6150855bd664ddf566d1dd8b97cb3954d248a",
                   "test/win32/blade-page-focus.ps1":  "db01734cc1b4032201a44d03854df3b52b3a913199d5ef32f6bfbda7e37e4a29",
                   "test/win32/blade-shadow.ps1":  "24aec3a03835aba41b00fddd5cf0857f8e2506d6743b763d9ca5a5ef1b0aea79",
+                  "test/win32/blades-stay-put.ps1":  "d72fd6372f4b36198a0ad645330b634c00477cdf8438e48f194e93d395023d80",
                   "test/win32/body-complete-audit.ps1":  "9593707492fd8afd721955b88aa112993a86c31d27a00d812cc922050cbe1200",
                   "test/win32/build-cache.ps1":  "a190a4faff9a046dd650f9d1a989e9a53fd46c95ca817d028163abb7761b22fe",
                   "test/win32/build-fresh-guard.ps1":  "d31d436e599cf8a0e7439d874fc40ac2c82092c07ae1b68b6cab37507aff9051",
