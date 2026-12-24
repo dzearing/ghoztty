@@ -233,6 +233,7 @@ const WM_APP_HERO_SNAP = Window.WM_APP_HERO_SNAP;
 const WM_APP_OPEN_MENU = Window.WM_APP_OPEN_MENU;
 const WM_APP_SHIFT_CLOSE = Window.WM_APP_SHIFT_CLOSE;
 const WM_APP_STRIP_INVOKE = Window.WM_APP_STRIP_INVOKE;
+const window_stack_sweep = @import("window_stack_sweep.zig");
 const WM_APP_TEST_DPICHANGED = Window.WM_APP_TEST_DPICHANGED;
 const WM_APP_TEST_FULLSCREEN_POINTER = Window.WM_APP_TEST_FULLSCREEN_POINTER;
 const applyChromeTheme = Window.applyChromeTheme;
@@ -520,6 +521,10 @@ pub fn windowWndProc(
         },
         WM_APP_STRIP_INVOKE => {
             window.invokeStripFromUia(@bitCast(lparam));
+            return 0;
+        },
+        window_stack_sweep.WM_APP_STACK_SWEEP => {
+            window_stack_sweep.apply(window);
             return 0;
         },
         strip_close.WM_APP_STRIP_CLOSE_INVOKE => {

@@ -1,14 +1,14 @@
 {
     "guard":  "split-zoom-nav",
     "script":  "test/win32/split-zoom-nav.ps1",
-    "generated":  "2026-12-18T18:07:49-08:00",
-    "commit":  "e21a7ed178",
+    "generated":  "2026-12-24T01:46:07-08:00",
+    "commit":  "19894ed0f5",
     "uncommitted":  [
-                        "src/apprt/win32/window_split_actions.zig"
+                        "src/datastruct/split_tree.zig"
                     ],
     "files":  {
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",
-                  "src/datastruct/split_tree.zig":  "bbed4dd3ce63b9a6a44be59064691beac8a779697338b95049b4cc8239aded71",
+                  "src/datastruct/split_tree.zig":  "1d55a398b5be7c84ea0f7e2a5fd2a5eeee6bff4baddd57b055a4f0a38757dc54",
                   "test/win32/split-zoom-nav.ps1":  "8e1ad86aa8265a425b5cba060c5e51e2d27bc32b0ae877a8319abf9db75a9095"
               },
     "code":  {

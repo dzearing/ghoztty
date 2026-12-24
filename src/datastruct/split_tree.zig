@@ -967,6 +967,34 @@ pub fn SplitTree(comptime V: type) type {
             };
         }
 
+        /// A row's items put in a new order (win32 T4571, Mac
+        /// `SplitTree.reorderingRow`): `spine` is the row's own splits, its
+        /// head first, rewritten in place into a chain of `children` (the
+        /// items' nodes, in their new order) at `ratios`. Every handle outside
+        /// the row still names the same node, the views are the same views,
+        /// and the zoom is kept.
+        pub fn rechainRow(
+            self: *const Self,
+            gpa: Allocator,
+            spine: []const Node.Handle,
+            children: []const Node.Handle,
+            ratios: []const f16,
+        ) Allocator.Error!Self {
+            assert(spine.len > 0 and children.len == spine.len + 1 and ratios.len == spine.len);
+            var arena = ArenaAllocator.init(gpa);
+            errdefer arena.deinit();
+            const nodes = try arena.allocator().dupe(Node, self.nodes);
+            const layout = nodes[spine[0].idx()].split.layout;
+            for (spine, 0..) |s, k| nodes[s.idx()] = .{ .split = .{
+                .layout = layout,
+                .ratio = ratios[k],
+                .left = children[k],
+                .right = if (k + 1 < spine.len) spine[k + 1] else children[k + 1],
+            } };
+            try refNodes(gpa, nodes);
+            return .{ .arena = arena, .nodes = nodes, .zoomed = self.zoomed };
+        }
+
         /// Replace the view at ONE leaf handle, returning a new tree with the
         /// same shape, the same ratios and the same zoom. Every other leaf is
         /// carried over untouched — the same pointer, still alive.
@@ -3670,6 +3698,29 @@ test "SplitTree: swapWith exchanges leaves across two trees (T1529)" {
 
     try testing.expectEqualStrings("D,B", leafOrder(&result.a, &buf));
     try testing.expectEqualStrings("C,A", leafOrder(&result.b, &buf));
+}
+
+test "SplitTree: rechainRow puts a row's items in a new order (T4571)" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var buf: [64]u8 = undefined;
+    var a: TestTree.View = .{ .label = "A" };
+    var b: TestTree.View = .{ .label = "B" };
+    var c: TestTree.View = .{ .label = "C" };
+    var pair = try testPair(alloc, &a, &b);
+    defer pair.deinit();
+    var lone: TestTree = try .init(alloc, &c);
+    defer lone.deinit();
+    var row = try pair.split(alloc, handleOf(&pair, "B") orelse return error.NotFound, .right, 0.5, &lone);
+    defer row.deinit();
+    const inner = row.nodes[0].split.right;
+    const ha = row.nodes[0].split.left;
+    const hb = row.nodes[inner.idx()].split.left;
+    const hc = row.nodes[inner.idx()].split.right;
+    var swept = try row.rechainRow(alloc, &.{ .root, inner }, &.{ hc, ha, hb }, &.{ 0.25, 0.5 });
+    defer swept.deinit();
+    try testing.expectEqualStrings("C,A,B", leafOrder(&swept, &buf));
+    try testing.expectEqual(@as(f16, 0.25), swept.nodes[0].split.ratio);
 }
 
 test "SplitTree: swap exchanges two leaves in place (T1529)" {

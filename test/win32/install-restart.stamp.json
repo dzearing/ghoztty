@@ -1,8 +1,8 @@
 {
     "guard":  "install-restart",
     "script":  "test/win32/install-restart.ps1",
-    "generated":  "2026-12-23T03:21:25-08:00",
-    "commit":  "29d4c5f082",
+    "generated":  "2026-12-24T01:55:33-08:00",
+    "commit":  "19894ed0f5",
     "uncommitted":  [
                         "src/apprt/win32/window_wndproc.zig"
                     ],
@@ -10,7 +10,7 @@
                   "dist/windows-installer/build-msi.sh":  "35dcf00bedc93b6520412c6359831132fb85605d82a7f45d13eb17ca0b4baf5a",
                   "src/apprt/win32/app_run.zig":  "a9a812ae77d2b453a1d435e40fdfc248eb02e6dac58f12c976d89a07964919de",
                   "src/apprt/win32/restart_manager.zig":  "bff00d42af691800dfa199dd1cda16b807c10d1140be76c9ea06e6637f90bcd4",
-                  "src/apprt/win32/window_wndproc.zig":  "dd60a5d52e1be67f7ab819385f872f1e64d4706dc036c1b06bf7e21aed51fd6f",
+                  "src/apprt/win32/window_wndproc.zig":  "6209fad8bec0b2d413b1e66c685ce867f069d22020179e1c4420e706d06b4052",
                   "test/win32/install-restart.ps1":  "713e229e1b75a03e552ab15eeed363d84df12887d73410e80624b171272dde02"
               },
     "code":  {

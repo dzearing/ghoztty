@@ -231,6 +231,8 @@ pub fn stackGridOfTabIn(self: *Window, tab: usize, comptime panes: pane_stack_gr
         const focus = pane_stack_grid.viewId(self.tab_active_pane[tab]);
         if (state.recency.first() != focus) state.noteFocus(focus);
     }
+    // A pane that gave way to make room moves to the row's edge (T4571).
+    @import("window_stack_sweep.zig").postIfPending(self);
     var built = pane_stack_grid.buildWith(gpa, tree, pane_stack_grid.viewId, panes) catch return null;
     defer built.deinit(gpa);
     pane_stack_grid.applyShadow(&built, tree, &self.ratio_shadow);

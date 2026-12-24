@@ -42,6 +42,7 @@ const Stack = layout.Stack;
 const pin_mod = @import("pane_stack_pin.zig");
 /// The slot shares a restack or a tree change leaves a row (T4577).
 const shares_mod = @import("pane_stack_shares.zig");
+const sweep_mod = @import("pane_stack_sweep.zig");
 
 /// What is remembered about one row, by its key.
 const Entry = struct {
@@ -195,6 +196,9 @@ pub const PaneStackState = struct {
     /// row is the focus history's again, and when the pane leaves every row
     /// (ids are addresses, so a later pane could reuse it).
     featured: ?Id = null,
+    /// Rows whose panes gave way to make room, to sweep to the edge in the
+    /// window's tree (`pane_stack_sweep`, T4571): the window takes them.
+    sweeps: sweep_mod.Queue = .{},
 
     pub fn init(gpa: Allocator) PaneStackState {
         return .{ .gpa = gpa };
@@ -204,6 +208,7 @@ pub const PaneStackState = struct {
         freeMap(self.gpa, &self.rows);
         freeStacks(self.gpa, self.stacks);
         if (self.seen) |*a| a.deinit();
+        self.sweeps.deinit(self.gpa);
         self.* = undefined;
     }
 
@@ -251,7 +256,7 @@ pub const PaneStackState = struct {
     /// shared out evenly, and the blades between it and the panes on show
     /// stay blades (`Pin.restoringGivingWay`). Only when the row has no room
     /// for it does a pane on show give way: the one used least recently,
-    /// a blade where it stood (sweeping it to the row's edge is T4571's). A
+    /// swept to the row's edge (`sweeps`, T4571). A
     /// pane already on show stays put, even when the window is too small to
     /// show all of the row: the layout shows the part around the focus. Only
     /// the rows `only` names, when it is given.
@@ -275,7 +280,9 @@ pub const PaneStackState = struct {
                 };
             }
             const fits: pin_mod.FitsCount = .{ .most = e.capacity orelse p.shownCount() + 1 };
-            const restored = p.restoringGivingWay(index, items.len, fits, ranks[0..m]).pin;
+            const made = p.restoringGivingWay(index, items.len, fits, ranks[0..m]);
+            const restored = made.pin;
+            if (restored) |q| self.sweeps.push(self.gpa, items, made.gave_way.items(), q.shown()) catch {};
             if (restored == null or restored.?.shownCount() != p.shownCount()) self.clearShares(e);
             e.pin = restored;
             if (restored == null) self.clearItems(e);
@@ -1419,6 +1426,19 @@ test "pane_stack_state: focusing a minimized pane with no room slides the run to
     // b, nearest it, gives way where it stands, and c stays a blade - a b
     // and c between a and d.
     try expectPin(&state, &ids, Pin.init(0, 4, tuckedSet(&.{ 1, 2 })));
+    // ...and b is swept to the edge nearer it (T4571): b a c d, and once the
+    // tree has it so, b is a strip there, c still a blade between a and d.
+    const taken = try state.sweeps.take(testing.allocator);
+    defer {
+        for (taken) |*s| s.deinit(testing.allocator);
+        testing.allocator.free(taken);
+    }
+    try testing.expectEqual(@as(usize, 1), taken.len);
+    try testing.expectEqualSlices(usize, &.{ 1, 0, 2, 3 }, taken[0].order);
+    try state.noteRows(&.{&items});
+    const swept = [_][]const Id{ items[1], items[0], items[2], items[3] };
+    try state.noteRows(&.{&swept});
+    try testing.expect(Pin.eql(state.pin(&ids), Pin.init(1, 3, tuckedSet(&.{2}))));
 }
 
 test "pane_stack_state: focusing a minimized pane with room restores the split" {

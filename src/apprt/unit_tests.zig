@@ -483,6 +483,7 @@ test {
     _ = @import("win32/pane_stack_pin.zig");
     _ = @import("win32/pane_stack_pieces.zig");
     _ = @import("win32/pane_stack_dragged.zig");
+    _ = @import("win32/pane_stack_sweep.zig");
     _ = @import("win32/pane_stack_shares.zig");
     // What decides which panes of a stacked row are on show - focus
     // history, a row's collapse and slot sizes (T2100), a port of Mac's

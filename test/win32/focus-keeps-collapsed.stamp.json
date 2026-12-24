@@ -1,15 +1,14 @@
 {
     "guard":  "focus-keeps-collapsed",
     "script":  "test/win32/focus-keeps-collapsed.ps1",
-    "generated":  "2026-12-23T23:00:21-08:00",
-    "commit":  "65fcbd0ad5",
+    "generated":  "2026-12-24T01:45:59-08:00",
+    "commit":  "19894ed0f5",
     "uncommitted":  [
-                        "src/apprt/win32/pane_stack_layout.zig",
                         "src/apprt/win32/pane_stack_state.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_layout.zig":  "86ab0618e5b97d4e760254c7b35f774ebf835e13e2f7a1d3af2420a76d4f1b6c",
-                  "src/apprt/win32/pane_stack_state.zig":  "9fd62af39ef55b9c7d1f1e08537f0f3fe28991c9e77070c17fd8a441705a1fed",
+                  "src/apprt/win32/pane_stack_state.zig":  "696cf7a7c9d3e3ad6ebc1cb698165230667e320608c20b63eeb21161c473e3b3",
                   "test/win32/focus-keeps-collapsed.ps1":  "e4957df5486f8a99436dca05eb6966c8028472ad7ff54a681bc0986283fc304e"
               },
     "code":  {
