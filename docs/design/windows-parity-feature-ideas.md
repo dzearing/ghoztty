@@ -1057,3 +1057,11 @@ as the digest that showed them.
 - An update that has waited too long asks (new angle on "a new build is ready": after a day with no idle moment, the title bar asks once - now or on close)
 - Tab through every button in the window (new angle on sidebar keyboard actions: Tab/Shift+Tab through tab strip, pane header and strip buttons with a focus ring; Space presses)
 - A busy day is one update, not nine (several releases in a day are offered once as the newest; reported fixes still arrive at once)
+
+## 2026-12-24
+
+- Send a command's output to a side pane (right-click a command's output, "Open beside": a searchable document next to the shell)
+- The pane that made room says so (a swept-aside pane's strip shows "made room" briefly; one click swaps which pane folds)
+- Look at every pane in a row at once (a chord spreads a crowded row into equal small pictures, folded panes included; click brings only that one out)
+- Split to the right, just this once (Alt while splitting opens on the right without changing the left-first default)
+- Another app's memory hunger cannot make typing stutter (new angle on low-memory trims: the keystroke path stays resident while another program holds most of the RAM)
