@@ -1,16 +1,15 @@
 {
     "guard":  "pane-stack-grid",
     "script":  "test/win32/pane-stack-grid.ps1",
-    "generated":  "2026-12-23T15:11:51-08:00",
-    "commit":  "60129fca0b",
+    "generated":  "2026-12-23T21:23:13-08:00",
+    "commit":  "a088cce6c3",
     "uncommitted":  [
-                        "src/apprt/win32/pane_stack_layout.zig",
-                        "src/apprt/win32/pane_stack_state.zig"
+                        "src/apprt/win32/pane_stack_layout.zig"
                     ],
     "files":  {
                   "src/apprt/ipc/list.zig":  "8d6f72466b35d5cd5dc49e76b89efd555e17e11ca46736e602cc16ba3630e86d",
                   "src/apprt/win32/pane_stack_grid.zig":  "ef6e21fedc08bb415d3115d51cefbed1512c741fbd74bd0dcd0d2b37bf2599f1",
-                  "src/apprt/win32/pane_stack_layout.zig":  "88e92e3d02a53e75c37fb728dcbe4a5abc93f70ca012b254d786fd09dfa66184",
+                  "src/apprt/win32/pane_stack_layout.zig":  "8f7c248773096c870c5902f46643e7cee7c2201c3b1f4b28c8163ff39aa934c6",
                   "src/apprt/win32/pane_stack_state.zig":  "e388de448fe44bf976c51f6912833c48454a055d3b02a965c4b5921798f641fe",
                   "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
                   "src/apprt/win32/window_layout.zig":  "4dec81a2a6b3822cf1696dbd68d030fb83843ac4f0a1e97e9acb4f32028b37fc",
