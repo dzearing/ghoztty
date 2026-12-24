@@ -1590,6 +1590,7 @@ pub const FULLSCREEN_POLL_TIMER_ID: usize = 0x4653; // 'FS'
 /// cards are still catching up with their slots (`pane_stack_slide.glide_ms`,
 /// T2268) - a glide that has caught up under a drag stops it and rests.
 pub const STACK_SLIDE_TIMER_ID: usize = 0x534C; // 'SL'
+pub const ARRIVAL_FADE_TIMER_ID: usize = 0x4146; // 'AF': a new pane's fade is over (T4580)
 pub const STACK_SLIDE_TICK_MS: u32 = 16;
 
 /// A drag's rest (T2459): re-armed on every pointer move of a divider or grip
@@ -2543,6 +2544,8 @@ strip_hover_brush: brush_cache.CachedBrush = .{},
 /// The carousel slide under way (T2102): the cards gliding to their new slots
 /// after a stack's run changed. Null at rest.
 stack_slide: ?pane_stack_slide.Slide = null,
+/// New panes waiting or fading in under that glide (T4580).
+stack_arrivals: @import("pane_arrival_comp.zig").Arrivals = .{},
 /// When the glide last stepped, while its clock runs (T2268): each frame eases
 /// by the time since. Null while it rests (caught up under a drag) or is over.
 stack_slide_last: ?std.time.Instant = null,

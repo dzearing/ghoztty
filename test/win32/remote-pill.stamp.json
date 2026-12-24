@@ -1,15 +1,14 @@
 {
     "guard":  "remote-pill",
     "script":  "test/win32/remote-pill.ps1",
-    "generated":  "2026-12-22T23:08:53-08:00",
-    "commit":  "6a3bca6aa9",
+    "generated":  "2026-12-24T11:10:20-08:00",
+    "commit":  "548477e5d4",
     "uncommitted":  [
-                        "src/apprt/win32/remote_pill.zig",
-                        "src/apprt/win32/window_caption.zig"
+                        "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
-                  "src/apprt/win32/chrome_comp.zig":  "8513b94d218c6c33ac86bff8a7b01f594c3ca3383bfde3ad20b656b3570eff30",
+                  "src/apprt/win32/chrome_comp.zig":  "bd2cf99705c34ac0da1a0a3a3096bd44fb34da86202bb71a757bb60ff115d0f5",
                   "src/apprt/win32/remote_pill.zig":  "a5295c6ddd4ad81e2a9d39cdd7da05eab857222f4b12b7a55a5727efa5f41158",
                   "src/apprt/win32/window_caption.zig":  "2a67b5f0f0bfcc58a36add2606974b3598be214fd26d4bf702c1e70607ad3c6f",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",

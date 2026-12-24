@@ -1,19 +1,21 @@
 {
     "guard":  "background-window-frame",
     "script":  "test/win32/background-window-frame.ps1",
-    "generated":  "2026-12-24T02:07:05-08:00",
-    "commit":  "19894ed0f5",
+    "generated":  "2026-12-24T11:56:27-08:00",
+    "commit":  "548477e5d4",
     "uncommitted":  [
+                        "src/apprt/win32/Window.zig",
+                        "src/apprt/win32/window_lifecycle.zig",
                         "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
-                  "src/apprt/win32/window_lifecycle.zig":  "037bec28e996f474fec76a53cecdb030feca8632d7937480854eeafc837f651b",
+                  "src/apprt/win32/Window.zig":  "19789e73fe982830ad1195194044239f80b5f3fea56cb6bf94354f7d9df10eb3",
+                  "src/apprt/win32/window_lifecycle.zig":  "2cb15820aec24b0ce029f022e11c0d0411569ea4decb3f06a99da927f089d754",
                   "src/apprt/win32/window_memory.zig":  "5525d3e747fd7a5e272f8de1c82754c9139652ccefa7a51f71efbe30a9452d3a",
                   "src/apprt/win32/window_placement.zig":  "bacb6516f8f2367c869bd63f85d2722fc0145907560f5dab4deac07554a2cb6e",
                   "src/apprt/win32/window_sizing.zig":  "6168e4e03c4df33dd96f1a3a2460aaec9971bde91dabea011e80742d73801867",
                   "src/apprt/win32/window_tab_open.zig":  "066bcc9b5b595a4b2ac4ffc100dc7c5505a44ac277c954935e89962bed0638b0",
-                  "src/apprt/win32/window_wndproc.zig":  "6209fad8bec0b2d413b1e66c685ce867f069d22020179e1c4420e706d06b4052",
+                  "src/apprt/win32/window_wndproc.zig":  "ab446156ed671239093baa21767d52e0c5676e5b06ed7fb5e476dae0820b88c9",
                   "test/win32/background-window-frame.ps1":  "558f33f7cd12663f4fba03479038e7cc924b5fb119da50efc006958b278f7791"
               },
     "code":  {

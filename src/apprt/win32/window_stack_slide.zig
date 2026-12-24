@@ -19,6 +19,8 @@ const comp_tree = @import("../../renderer/comp_tree.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
 const pane_stack_layout = @import("pane_stack_layout.zig");
 const pane_stack_slide = @import("pane_stack_slide.zig");
+const pane_arrival = @import("pane_arrival.zig");
+const pane_arrival_comp = @import("pane_arrival_comp.zig");
 const sidebar_transition = @import("pane_sidebar_transition.zig");
 const glide_landing_timer = @import("glide_landing_timer.zig");
 const strip_face = @import("strip_face.zig");
@@ -334,6 +336,11 @@ pub fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pan
     // the sidebar (T2277) the cards resize on the way, as the drag does. Any
     // other resize lays out at once.
     const shifted = same_tab and !same_view and self.takeColumnShift();
+    // A pane new to this tab (T4580; Mac `PaneStackState.arrivals`): its
+    // neighbours glide aside while it waits unseen at its place, then it
+    // fades in there - a split no longer snaps.
+    var arriving_buf: [pane_arrival.max_arrivals]pane_stack_grid.Id = undefined;
+    const arriving = if (same_view and pane_arrival_comp.enabled()) pane_arrival.arrivals(before, now[0..n], &arriving_buf) else arriving_buf[0..0];
     if (shifted) {
         const current: ?*const pane_stack_slide.Slide = if (self.stack_slide) |*s| s else null;
         var next = if (App.clientAreaAnimationsEnabled())
@@ -361,7 +368,7 @@ pub fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pan
             _ = self.stack_slide.?.retarget(now[0..n]);
             self.runStackSlide();
         } else self.endStackSlide();
-    } else if (request != null or pane_stack_slide.runsChanged(before, now[0..n])) {
+    } else if (request != null or arriving.len > 0 or pane_stack_slide.runsChanged(before, now[0..n])) {
         if (App.clientAreaAnimationsEnabled()) {
             const current: ?*const pane_stack_slide.Slide = if (self.stack_slide) |*s| s else null;
             if (stackTraceOn()) if (current) |cur| self.traceStackPlan("was", cur);
@@ -382,6 +389,7 @@ pub fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pan
             if (next.active()) {
                 self.markGlideDesk();
                 self.stack_slide = next;
+                pane_arrival_comp.note(self, arriving);
                 self.syncViewerDragFade();
                 self.orderStackCards(tree, grid);
                 self.armGlideSnaps(tree);
@@ -817,6 +825,7 @@ pub fn endStackSlide(self: *Window) void {
     const was_sliding = self.stack_slide != null;
     if (was_sliding) self.glide_moves_report = true;
     self.stack_slide = null;
+    pane_arrival_comp.land(self);
     if (was_sliding) self.syncViewerDragFade();
     self.stack_slide_column_t0 = null;
     self.releaseColumnCommitHold();
@@ -1315,6 +1324,7 @@ pub fn stackSlideTick(self: *Window) void {
     const step_t = if (self.drag_perf_on) std.time.Instant.now() catch null else null;
     const caught0 = s.caughtUp();
     const done = s.step(dt);
+    pane_arrival_comp.tick(self, s);
     if (step_t) |t0| step_us = if (std.time.Instant.now()) |e| e.since(t0) / std.time.ns_per_us else |_| 0;
     // The landing timer (T2828): with everything on the move declared to the
     // compositor, a tick that lands nothing has nothing for the layout pass

@@ -2001,7 +2001,7 @@ pub const Host = struct {
     }
 
     /// Commit now, or at `flush` when a paint is batching its uploads.
-    fn commit(self: *Host) Error!void {
+    pub fn commit(self: *Host) Error!void {
         if (self.defer_commit) {
             self.commit_pending = true;
             return;

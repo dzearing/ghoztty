@@ -2468,6 +2468,8 @@ pub fn syncTreeVisual(self: *Surface) void {
         // the host, live on this thread.
         self.comp_overlay_slot.publish(.{ .dcomp = h.dcomp, .context = h.context, .root = vis }, comp_overlay.RefOps.com);
         comp_overlay.notify(hwnd);
+        // A new pane under its arrival glide is held unseen (T4580).
+        @import("pane_arrival_comp.zig").adopted(win, self);
     }
     // The pane's own style bit, not `IsWindowVisible`: a window not yet
     // shown would read every pane hidden (the dim pass's reason, T2185).

@@ -1,11 +1,11 @@
 {
     "guard":  "pane-stack-grid",
     "script":  "test/win32/pane-stack-grid.ps1",
-    "generated":  "2026-12-24T02:13:47-08:00",
-    "commit":  "19894ed0f5",
+    "generated":  "2026-12-24T11:58:11-08:00",
+    "commit":  "548477e5d4",
     "uncommitted":  [
-                        "src/apprt/win32/pane_stack_state.zig",
-                        "src/apprt/win32/window_stack_state.zig",
+                        "src/apprt/win32/Window.zig",
+                        "src/apprt/win32/window_stack_slide.zig",
                         "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
@@ -13,11 +13,11 @@
                   "src/apprt/win32/pane_stack_grid.zig":  "ef6e21fedc08bb415d3115d51cefbed1512c741fbd74bd0dcd0d2b37bf2599f1",
                   "src/apprt/win32/pane_stack_layout.zig":  "86ab0618e5b97d4e760254c7b35f774ebf835e13e2f7a1d3af2420a76d4f1b6c",
                   "src/apprt/win32/pane_stack_state.zig":  "696cf7a7c9d3e3ad6ebc1cb698165230667e320608c20b63eeb21161c473e3b3",
-                  "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
+                  "src/apprt/win32/Window.zig":  "19789e73fe982830ad1195194044239f80b5f3fea56cb6bf94354f7d9df10eb3",
                   "src/apprt/win32/window_layout.zig":  "4dec81a2a6b3822cf1696dbd68d030fb83843ac4f0a1e97e9acb4f32028b37fc",
-                  "src/apprt/win32/window_stack_slide.zig":  "02f50367b12b522305d55b0f33e7b980bb69d4aabc5c41eca5d508d1688cc500",
+                  "src/apprt/win32/window_stack_slide.zig":  "fc7e51a7a7861a21fd0a31abd464132278f3b69e29e3d864c93f5dea66f2ba2b",
                   "src/apprt/win32/window_stack_state.zig":  "89f0fb671b333ac4ab07597915a32e159cb7d46a40306297bd7d7ec2845aa01c",
-                  "src/apprt/win32/window_wndproc.zig":  "6209fad8bec0b2d413b1e66c685ce867f069d22020179e1c4420e706d06b4052",
+                  "src/apprt/win32/window_wndproc.zig":  "ab446156ed671239093baa21767d52e0c5676e5b06ed7fb5e476dae0820b88c9",
                   "src/cli/list.zig":  "d667393b27b28bcf9d0626f085967507756d1ba13765500e42e47fc447a3ac53",
                   "test/win32/pane-stack-grid.ps1":  "dfcd236f29b165da5e00b13e3eedbbbf466c2d647f4e258f3cf35d108d7d2cdb"
               },

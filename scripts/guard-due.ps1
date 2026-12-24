@@ -3013,6 +3013,19 @@ $GuardTable = @(
             'src\apprt\win32\window_stack_slide.zig'
         )
     },
+    # A split's new pane waits unseen while its neighbour glides aside, then
+    # fades in on the compositor (T4580, Mac 9bc4487641).
+    [pscustomobject]@{
+        Name   = 'pane-arrival-fade'
+        Script = 'test\win32\pane-arrival-fade.ps1'
+        Stamp  = 'test\win32\pane-arrival-fade.stamp.json'
+        Covers = @(
+            'test\win32\pane-arrival-fade.ps1',
+            'src\apprt\win32\pane_arrival.zig',
+            'src\apprt\win32\pane_arrival_comp.zig',
+            'src\apprt\win32\window_stack_slide.zig'
+        )
+    },
     # A strip holds still while another pane collapses onto the stack (T2328,
     # T2312): its reach under the newcomer waits for the glide to land.
     [pscustomobject]@{

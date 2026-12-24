@@ -599,6 +599,10 @@ pub fn windowWndProc(
                 window.stackSlideTick();
                 return 0;
             }
+            if (wparam == Window.ARRIVAL_FADE_TIMER_ID) {
+                @import("pane_arrival_comp.zig").fadeOver(window);
+                return 0;
+            }
             if (wparam == DRAG_QUIET_TIMER_ID) {
                 window.dragQuietTick();
                 return 0;

@@ -791,6 +791,8 @@ pub fn releaseWindowBound(self: *Window) void {
     self.blade_rides.dropAll(null);
     self.dropSidebarColumn();
     @import("desk_edge_backstop.zig").drop(&self.desk_edge);
+    // A new pane's held visual (T4580) goes before the device it lives on.
+    self.stack_arrivals.deinit();
     if (self.chrome_host) |*cc| cc.deinit();
     self.chrome_host = null;
     self.caption_mirror.deinit();
