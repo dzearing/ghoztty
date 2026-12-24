@@ -286,9 +286,12 @@ pub const Leaf = struct {
 pub const Row = struct {
     /// The items' leaf ids, in order.
     items: []const []const Id,
-    /// The items on show: all of them for a row side by side.
+    /// The stretch from the first item on show to the last (all of them for
+    /// a row side by side): the run's hull.
     run: Range,
-    /// The extent of each item on show, in order (`run.count()` of them).
+    /// The items inside `run` that are blades, between items on show.
+    tucked: pin_mod.Set = .initEmpty(),
+    /// The extent of each item on show, in order (one per item on show).
     sizes: []const f64 = &.{},
     /// Where the row starts along its direction, and how long it is: what a
     /// drag's pointer is measured against.
@@ -329,7 +332,10 @@ pub const Restack = union(enum) {
 
 /// A row the user collapsed: the hull of its items on show and the blades
 /// inside it (T4575, Mac 9bc4487641). Its own file, `pane_stack_pin.zig`.
-pub const Pin = @import("pane_stack_pin.zig").Pin;
+pub const Pin = pin_mod.Pin;
+const pin_mod = @import("pane_stack_pin.zig");
+/// A stacked row's pieces, placed (T4576): `pane_stack_pieces.zig`.
+const pieces = @import("pane_stack_pieces.zig");
 
 /// What a gutter of `row` dragged to `position` (the gutter's centre, from
 /// the row's start) makes of the row: any gutter - a divider, a grip between
@@ -724,6 +730,9 @@ pub const StackHandle = struct {
         between: usize,
         /// At the run's edge on that side.
         expand: Side,
+        /// Beside a run of blades in the middle of the row: the gutter before
+        /// item `boundary` (T4576, Mac 9bc4487641).
+        beside: usize,
     };
 
     row: Row,
@@ -742,11 +751,13 @@ pub const Stack = struct {
     frame: Rect,
     direction: Direction,
     items: []const []const Id,
-    /// The visible run: the indices of the items on show.
+    /// The visible run's hull: from the first item on show to the last.
     run: Range,
     /// How many items could be on show at once in this space: all of them for
     /// a row the user collapsed that would fit side by side.
     fits: usize = 0,
+    /// The items inside `run` that are blades, between items on show.
+    tucked: pin_mod.Set = .initEmpty(),
 };
 
 /// What the caller knows about panes and rows. Every hook is optional.
@@ -945,9 +956,13 @@ const Engine = struct {
         if (row.len <= 1) return null;
         const f = e.provider.pin orelse return null;
         const p = f(e.provider.ctx, try e.keyOf(row)) orelse return null;
-        if (p.count >= row.len) return null;
-        const count = @max(1, p.count);
-        return .{ .start = @min(p.start, row.len - p.count), .count = count };
+        if (p.showsAll(row.len)) return null;
+        const count = @min(@max(1, p.count), row.len);
+        const start = @min(p.start, row.len - count);
+        // The blades move with the hull when it is clamped into the row.
+        const t = if (start <= p.start) p.tucked.mask >> @intCast(p.start - start) else p.tucked.mask << @intCast(start - p.start);
+        const clamped = Pin.init(start, count, .{ .mask = t });
+        return if (clamped.showsAll(row.len)) null else clamped;
     }
 
     /// The smallest extent along `d` that shows every pane of `node` side by
@@ -961,15 +976,12 @@ const Engine = struct {
         const row = try e.items(node, d);
         const m = e.metrics;
         if (try e.pinned(row)) |pin| {
-            // Collapsed by the user: its run of cards, and strips.
+            // Collapsed by the user: its cards on show, and blades.
             var card: f64 = 0;
             for (row) |it| card = @max(card, try e.compact(it.node, d));
-            const pc: f64 = @floatFromInt(pin.count);
-            const leading = pin.start;
-            const trailing = row.len - pin.start - pin.count;
-            return card * pc + m.gap * (pc - 1) +
-                Metrics.blades(leading, m.peek) + (if (leading > 0) m.gap else 0) +
-                Metrics.blades(trailing, m.peek) + (if (trailing > 0) m.gap else 0);
+            const on = try e.a.alloc(bool, row.len);
+            for (on, 0..) |*o, i| o.* = pin.shows(i);
+            return pieces.extent(on, card, m.gap, m.peek);
         }
         var total: f64 = 0;
         for (row) |it| total += try e.comfortable(it.node, d);
@@ -1111,13 +1123,13 @@ const Engine = struct {
         return frame;
     }
 
-    /// A row that doesn't fit: as many items side by side as fit, the rest
-    /// tucked at either end as blades (`Metrics.blade_gap`: none between two
-    /// strips; Mac 5a9a2e2a4). The cards on show are separated by the same
-    /// gutter as panes side by side, and so is the run from each group of
-    /// strips beside it - that is where the grip that brings a strip back out
-    /// lives. A run with strips on both sides has one more such gutter than a
-    /// run at an end, so its cards are that much narrower there.
+    /// A row that doesn't fit, or that the user collapsed: as many items side
+    /// by side as fit, the rest blades (`Metrics.blade_gap`: none between two
+    /// strips; Mac 5a9a2e2a4) - at the row's edges, and, in a row the user
+    /// collapsed, between the cards on show where the user left them (T4576,
+    /// Mac 9bc4487641). Every piece of the row (a card, or a run of blades)
+    /// is separated from the next by the same gutter as panes side by side;
+    /// that is where the grips live (`pane_stack_pieces.zig`).
     fn layoutStack(e: *Engine, row: []const Item, rect: Rect, d: Direction, tucked: bool, clip: ?Rect, fits_side_by_side: bool) Allocator.Error!void {
         const n = row.len;
         const nf: f64 = @floatFromInt(n);
@@ -1143,9 +1155,6 @@ const Engine = struct {
         const pin = try e.pinned(row);
         var fits: usize = 1;
         while (fits + 1 < n and needed.at(fits + 1) <= extent) fits += 1;
-        const count = @min(fits, if (pin) |p| p.count else n - 1);
-        const cf: f64 = @floatFromInt(count);
-        if (fits_side_by_side) fits = n;
 
         const ranks = try e.a.alloc(?u32, n);
         for (row, 0..) |it, i| {
@@ -1157,31 +1166,57 @@ const Engine = struct {
         }
         const item_ids = try e.ids(row);
         const before: ?Range = if (e.provider.shown) |f| f(e.provider.ctx, item_ids) else null;
-        var run: Range = undefined;
-        if (pin) |p| {
-            // The user's run, or — in a window too small for all of it — the
+        // The items the user has on show (the pin's, or all of them), and
+        // when not all of them fit, the longest stretch of them around the
+        // focus that does (`stickyRun`, Mac 9bc4487641). The ones left out
+        // for want of room are strips at the row's edges - only the user
+        // puts a blade in its middle.
+        var cands: std.ArrayListUnmanaged(usize) = .empty;
+        for (0..n) |i| if (pin == null or pin.?.shows(i)) try cands.append(e.a, i);
+        const candidates = cands.items;
+        const cand_ranks = try e.a.alloc(?u32, candidates.len);
+        for (candidates, 0..) |c, j| cand_ranks[j] = ranks[c];
+        // The run as last laid out, among the candidates: it sticks.
+        const previous: ?Range = if (before) |b| blk: {
+            const lo = std.mem.indexOfScalar(usize, candidates, b.lo) orelse break :blk null;
+            const hi = std.mem.lastIndexOfScalar(usize, candidates, b.hi) orelse break :blk null;
+            break :blk if (lo <= hi) Range{ .lo = lo, .hi = hi } else null;
+        } else null;
+        const on = try e.a.alloc(bool, n);
+        const Window = struct {
+            fn fill(out: []bool, c: []const usize, part: Range) void {
+                @memset(out, false);
+                for (c[part.lo .. part.hi + 1]) |i| out[i] = true;
+            }
+        };
+        var count: usize = undefined;
+        if (pin != null) {
+            // The user's row, or - in a window too small for all of it - the
             // part of it around the pane last focused there.
-            const window: Range = .{ .lo = p.start, .hi = p.start + p.count - 1 };
-            const inner: ?Range = if (before) |b|
-                (if (b.lo >= window.lo and b.hi <= window.hi) Range{ .lo = b.lo - p.start, .hi = b.hi - p.start } else null)
-            else
-                null;
-            const part = stickyRun(inner, ranks[window.lo .. window.hi + 1], count, e.provider.lead);
-            run = .{ .lo = part.lo + p.start, .hi = part.hi + p.start };
+            count = candidates.len;
+            while (count > 1) : (count -= 1) {
+                Window.fill(on, candidates, stickyRun(previous, cand_ranks, count, e.provider.lead));
+                if (pieces.extent(on, card, gap, peek) <= extent + 0.5) break;
+            }
         } else {
-            run = stickyRun(before, ranks, count, e.provider.lead);
+            count = @min(fits, n - 1);
         }
+        Window.fill(on, candidates, stickyRun(previous, cand_ranks, count, e.provider.lead));
+        if (fits_side_by_side) fits = n;
+        const cf: f64 = @floatFromInt(count);
+        var run: Range = .{ .lo = n, .hi = 0 };
+        for (on, 0..) |o, i| if (o) {
+            run.lo = @min(run.lo, i);
+            run.hi = i;
+        };
+        var blades: pin_mod.Set = .initEmpty();
+        for (run.lo..run.hi + 1) |i| if (!on[i] and i < pin_mod.max_items) blades.set(i);
 
-        // Strips each side of the run, and the gutter between each group and
-        // the run.
-        const leading = run.lo;
-        const trailing = n - 1 - run.hi;
-        const strip_space = Metrics.blades(leading, peek) + (if (leading > 0) gap else 0) +
-            Metrics.blades(trailing, peek) + (if (trailing > 0) gap else 0);
         // The run's slots: equal, or as the user sized them (`shares`), never
         // under a card's minimum. In whole DIPs, so a card that moves to a
         // slot of the same size is not resized by rounding.
-        const run_space = @floor(extent - strip_space - (cf - 1) * gap);
+        const gutters: f64 = @floatFromInt(pieces.pieces(on) - 1);
+        const run_space = @floor(extent - Metrics.blades(n - count, peek) - gutters * gap);
         const key = try e.keyOf(row);
         const user_shares: ?[]const f64 = if (e.provider.shares) |f| f(e.provider.ctx, key) else null;
         const wanted = try e.a.alloc(f64, count);
@@ -1199,34 +1234,19 @@ const Engine = struct {
         for (slots[0 .. count - 1]) |sl| head += sl;
         slots[count - 1] = @max(1, run_space - head);
 
+        // Where each item starts, piece by piece: a gutter between every two
+        // pieces, none between two blades.
         const end = if (d == .horizontal) rect.maxX() else rect.maxY();
-        const blade = peek + Metrics.blade_gap;
-        const run_start = if (leading > 0) Metrics.blades(leading, peek) + gap else 0;
-        const Slot = struct {
-            slots: []const f64,
-            run_start: f64,
-            gap: f64,
-            /// Where slot `k` of the run starts.
-            fn start(self: @This(), k: usize) f64 {
-                var t = self.run_start;
-                for (self.slots[0..k]) |sl| t += sl;
-                return t + @as(f64, @floatFromInt(k)) * self.gap;
-            }
-        };
-        const slot: Slot = .{ .slots = slots, .run_start = run_start, .gap = gap };
-        const run_end = slot.start(count - 1) + slots[count - 1];
+        const placed = try pieces.place(e.a, on, slots, gap, peek + Metrics.blade_gap);
         for (row, 0..) |it, i| {
-            // A tucked card is the size of the slot it would come forward
-            // into: the run's first, or its last.
-            const size = if (i < run.lo) slots[0] else if (i <= run.hi) slots[i - run.lo] else slots[count - 1];
-            const offset = if (i < run.lo)
-                @as(f64, @floatFromInt(i)) * blade
-            else if (i <= run.hi)
-                slot.start(i - run.lo)
-            else
-                run_end + gap + @as(f64, @floatFromInt(i - run.hi - 1)) * blade;
+            const size = slots[placed.slot_of[i]];
+            const offset = placed.offsets[i];
             const frame = rect.span(d, offset, size);
-            const is_tucked = !run.contains(i);
+            const is_tucked = !on[i];
+            // A blade past the run leans back toward it; every other blade -
+            // at the leading edge, or between cards - leans toward the card
+            // after it.
+            const leads = pieces.leads(i, run.hi);
             // Past the run, cards run off the stack's far end; draw only the
             // part inside it.
             var child_clip = clip;
@@ -1238,31 +1258,28 @@ const Engine = struct {
                     .{ .x = -u, .y = -u, .w = 2 * u, .h = end + u };
                 child_clip = if (child_clip) |c| (c.intersect(inside) orelse c) else inside;
             }
-            // The run on top; tucked cards lower the farther out they are.
-            const ni: i64 = @intCast(n);
-            const ii: i64 = @intCast(i);
-            const elev: i64 = if (i < run.lo) ii else if (i <= run.hi) 2 * ni + ii else 2 * ni - 1 - ii;
-            try e.elevation.append(e.a, elev);
+            // The run on top; blades lower the farther they are from the card
+            // they lean toward.
+            try e.elevation.append(e.a, pieces.elevation(on, i));
             try e.layout(it.node, frame, tucked or is_tucked, child_clip);
             _ = e.elevation.pop();
             if (!is_tucked) continue;
             // The strip that shows, across every pane in the card. It replaces
             // a tab from a stack nested inside the card: that one is under
             // this card's neighbours now.
-            // A strip with another between it and the run reaches under that
-            // one by `tuck`, toward the run (Mac afc64dc53).
-            const tuck: f64 = if (i + 1 < run.lo or i > run.hi + 1) e.metrics.tuck else 0;
-            const leads = i < run.lo;
+            // A blade with another between it and the card it leans toward
+            // reaches under that one by `tuck` (Mac afc64dc53).
+            const tuck: f64 = if (pieces.reachesUnder(on, i, leads)) e.metrics.tuck else 0;
             const shown_len = @min(peek, size);
             const tab_span = if (leads)
                 rect.span(d, offset, shown_len + tuck)
             else
                 rect.span(d, offset - tuck, shown_len + tuck);
             for (try leavesOf(e.a, e.nodes, it.node)) |id| {
-                const placed = e.result.leaves.getPtr(id) orelse continue;
+                const leaf_ = e.result.leaves.getPtr(id) orelse continue;
                 // The card, widened along the stack by the tuck, so the reach
-                // back toward the run is not cut off by it.
-                var reach = placed.frame;
+                // back toward the card is not cut off by it.
+                var reach = leaf_.frame;
                 if (d == .horizontal) {
                     reach.x -= tuck;
                     reach.w += 2 * tuck;
@@ -1271,30 +1288,31 @@ const Engine = struct {
                     reach.h += 2 * tuck;
                 }
                 const tab = reach.intersect(tab_span);
-                placed.tab = if (tab) |t| t.integral() else null;
-                placed.tab_axis = if (tab != null) d else null;
-                // On either side of the run a tucked card is drawn as its
-                // strip alone: nothing of it lies under a card on show, so a
-                // glass card never shows one through itself.
-                placed.is_sliver = tab != null;
-                placed.strip_leads = if (tab != null) leads else null;
-                placed.strip_tuck = if (tab != null) tuck else 0;
+                leaf_.tab = if (tab) |t| t.integral() else null;
+                leaf_.tab_axis = if (tab != null) d else null;
+                // A blade is drawn as its strip alone: nothing of it lies
+                // under a card on show, so a glass card never shows one
+                // through itself.
+                leaf_.is_sliver = tab != null;
+                leaf_.strip_leads = if (tab != null) leads else null;
+                leaf_.strip_tuck = if (tab != null) tuck else 0;
             }
         }
-        try e.result.stacks.append(e.a, .{ .frame = rect, .direction = d, .items = item_ids, .run = run, .fits = fits });
+        try e.result.stacks.append(e.a, .{ .frame = rect, .direction = d, .items = item_ids, .run = run, .fits = fits, .tucked = blades });
 
-        // Grips, on a stack that shows: in the gutters between the cards on
-        // show, and in the gutter where the run meets its strips - whether
-        // the user collapsed the row or it stacked for want of room, and with
-        // room to widen it or not: without, pulling it brings the strip out
-        // and the other side gives way (`dragged`). It used to be no grip at
-        // all there, a gutter that could not be taken (Mac a81db68f9).
+        // Grips, on a stack that shows, in every gutter: between two cards on
+        // show, where the run meets its edge strips - whether the user
+        // collapsed the row or it stacked for want of room, and with room to
+        // widen it or not: without, pulling it brings the strip out and the
+        // other side gives way (`dragged`, Mac a81db68f9) - and either side of
+        // a run of blades in the middle of the row (Mac 9bc4487641).
         if (tucked) return;
         const card_mins = try e.a.alloc(f64, n);
         @memset(card_mins, card);
         const shown: Row = .{
             .items = item_ids,
             .run = run,
+            .tucked = blades,
             .sizes = slots,
             .start = rect.start(d),
             .extent = extent,
@@ -1302,44 +1320,28 @@ const Engine = struct {
             .gap = gap,
             .peek = peek,
         };
-        const G = struct {
-            rect: Rect,
-            d: Direction,
-            gap: f64,
-            /// The gutter from `from` to `from + gap`, across the stack.
-            fn at(self: @This(), from: f64) Rect {
-                return self.rect.span(self.d, @round(from), @round(from + self.gap) - @round(from)).integral();
-            }
-        };
-        const gutter: G = .{ .rect = rect, .d = d, .gap = gap };
-        for (0..count - 1) |k| {
+        // Between-card grips first, then the leading edge's, then the rest,
+        // left to right: the order the grips had before mid-row blades, which
+        // the fuzz replays by index (T4576).
+        for (0..3) |pass| for (1..n) |i| {
+            const kind = pieces.handleKind(on, placed.slot_of, run, i) orelse continue;
+            const order: usize = switch (kind) {
+                .between => 0,
+                .expand => |side| if (side == .leading) 1 else 2,
+                .beside => 2,
+            };
+            if (order != pass) continue;
+            const from = placed.offsets[i] - gap;
             try e.result.stack_handles.append(e.a, .{
                 .row = shown,
                 .direction = d,
                 .frame = rect,
-                .position = slot.start(k + 1) - gap / 2,
-                .kind = .{ .between = k },
-                .gutter = gutter.at(slot.start(k + 1) - gap),
+                .position = placed.offsets[i] - gap / 2,
+                .kind = kind,
+                // The gutter from `from` to `from + gap`, across the stack.
+                .gutter = rect.span(d, @round(from), @round(from + gap) - @round(from)).integral(),
             });
-        }
-        {
-            if (run.lo > 0) try e.result.stack_handles.append(e.a, .{
-                .row = shown,
-                .direction = d,
-                .frame = rect,
-                .position = run_start - gap / 2,
-                .kind = .{ .expand = .leading },
-                .gutter = gutter.at(run_start - gap),
-            });
-            if (run.hi < n - 1) try e.result.stack_handles.append(e.a, .{
-                .row = shown,
-                .direction = d,
-                .frame = rect,
-                .position = run_end + gap / 2,
-                .kind = .{ .expand = .trailing },
-                .gutter = gutter.at(run_end),
-            });
-        }
+        };
     }
 };
 

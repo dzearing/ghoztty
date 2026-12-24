@@ -481,6 +481,7 @@ test {
     // A collapsed row's hull and its mid-row blades (T4575, Mac 9bc4487641
     // PaneLayout.Pin) - same deal.
     _ = @import("win32/pane_stack_pin.zig");
+    _ = @import("win32/pane_stack_pieces.zig");
     // What decides which panes of a stacked row are on show - focus
     // history, a row's collapse and slot sizes (T2100), a port of Mac's
     // PaneStackState - same deal.

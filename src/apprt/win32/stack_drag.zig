@@ -214,6 +214,8 @@ pub fn gripBoundary(h: layout.StackHandle) usize {
             .leading => h.row.run.lo,
             .trailing => h.row.run.hi + 1,
         },
+        // Beside mid-row blades (T4576); resizing across them is T4577's.
+        .beside => |boundary| boundary,
     };
 }
 
@@ -234,7 +236,7 @@ pub const EvenRun = union(enum) {
 pub fn evenRun(gpa: Allocator, state: *PaneStackState, h: layout.StackHandle) Allocator.Error!?EvenRun {
     switch (h.kind) {
         .between => {},
-        .expand => return null,
+        .expand, .beside => return null,
     }
     const row = h.row;
     const n = row.run.count();
