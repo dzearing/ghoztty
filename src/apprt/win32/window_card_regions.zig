@@ -508,6 +508,18 @@ pub fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void 
                     continue;
                 }
                 vp.setCompShape(shape);
+                // Its host is a plain child window, which composes BLACK
+                // wherever the page's container does not cover it (T4511).
+                // A grow drag's host lands a compose before the commit that
+                // widens the page, so a region cut mid-drag (the owed cut
+                // after a held move included) shows a black strip beside the
+                // card. Like a tree pane's (T2593), the host keeps its old
+                // region until WM_EXITSIZEMOVE, and the desk shows there.
+                if (defer_tree and vp.comp_visual != null) {
+                    if (resizeTraceOn() and entry.view.card_region_key != plan.key)
+                        resize_trace.line("resize trace region-deferred hwnd={x} viewer=1", .{@intFromPtr(h)});
+                    continue;
+                }
             }
             if (entry.view.surface()) |s| if (s.tree_glide_at) |g| {
                 self.cutGlideTreeRegion(parent, entry.view, h, plan, g, d);

@@ -632,8 +632,24 @@ test "T4511: the cut a held viewer move owes inside an edge drag leaves a tree p
     try std.testing.expect(deferRegionCut(true, true, in_pass or owed_cut, true));
     // At WM_EXITSIZEMOVE the size loop is over: every deferred region is cut.
     try std.testing.expect(!deferRegionCut(true, false, in_pass or owed_cut, true));
-    // A viewer host is not a tree pane: its owed cut is still made.
+    // A pane on its own child window's target is still cut every step.
     try std.testing.expect(!deferRegionCut(true, true, in_pass or owed_cut, false));
+}
+
+test "T4511: a composition-hosted viewer's host keeps its old region through an edge drag" {
+    // Night film 2026-12-24 (t4511-n8-owed3 f0031): the viewer card at its
+    // old width and a 12 px BLACK strip between it and the grown desk - the
+    // host child window, its region cut to the new size a compose before the
+    // page's container widened. Its page is a visual in the window's tree,
+    // so the host's region decides nothing on screen but that strip.
+    const page_in_tree = true;
+    try std.testing.expect(deferRegionCut(true, true, true, page_in_tree));
+    // The owed cut after a held move is the same step.
+    try std.testing.expect(deferRegionCut(true, true, false or true, page_in_tree));
+    // The drag over: WM_EXITSIZEMOVE cuts it (the key stayed stale).
+    try std.testing.expect(!deferRegionCut(true, false, true, page_in_tree));
+    // A redirected window's viewer is clipped by its region: cut as before.
+    try std.testing.expect(!deferRegionCut(false, true, true, page_in_tree));
 }
 
 /// The pane a divider-drag pass is placing, as `holdDragRegion` weighs it
