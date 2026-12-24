@@ -1,18 +1,16 @@
 {
     "guard":  "sidebar-comp",
     "script":  "test/win32/sidebar-comp.ps1",
-    "generated":  "2026-12-01T22:18:22-08:00",
-    "commit":  "4d3f6bf016",
+    "generated":  "2026-12-24T13:57:21-08:00",
+    "commit":  "c809a4b6fc",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar_sheen_comp.zig",
-                        "src/apprt/win32/pane_sidebar_sheen_layers.zig",
-                        "test/win32/sidebar-comp.ps1"
+                        "src/renderer/comp_overlay.zig"
                     ],
     "files":  {
                   "src/apprt/win32/child_comp.zig":  "d9501a0c33e411ac965879ffe17c0090d1be802bd21bbcc3927514bffc103a7d",
                   "src/apprt/win32/pane_sidebar_sheen_comp.zig":  "704a34678b1b2e8ea00f58860da425c1a1b8cf3a26873dfdce7edd1dd2c834bc",
                   "src/apprt/win32/pane_sidebar_sheen_layers.zig":  "ae1485af1802b8cf0e2807b1938c1cd8c4ffe03621e96bdeeff3099172a05d42",
-                  "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
+                  "src/renderer/comp_overlay.zig":  "fcf8cfed0ad2fea9a8beccedcbb002350ab248cb2e3fbaa952ef1b4868a9dd68",
                   "test/win32/sidebar-comp.ps1":  "b8c2c8671f4075d71861a39a9604b2e2176224828de527b0dc0c32f08a83d0bb"
               },
     "code":  {

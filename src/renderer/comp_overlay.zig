@@ -1200,8 +1200,9 @@ fn smoothstep(t: f64) f64 {
     return c * c * (3 - 2 * c);
 }
 
-/// The value of a piecewise curve at `t_s`: the last segment begun by then.
-fn curveAt(curve: []const Cubic, t_s: f64) f64 {
+/// The value of a piecewise curve at `t_s`: the last segment begun by then
+/// (T4581: also how a declared fade is read back for its log line).
+pub fn curveAt(curve: []const Cubic, t_s: f64) f64 {
     var i: usize = 0;
     for (curve, 0..) |c, j| {
         if (c.begin_s <= t_s) i = j;
@@ -1266,6 +1267,15 @@ test "fitCurve: the hero slide's ease holds a 2000 px slide within half a pixel 
         const i = @min(@as(usize, @intFromFloat(t_s / 0.35 * ease_segments)), ease_segments - 1);
         try std.testing.expect(@abs(segs[i].at(t_s) - easeInOutCubic(t_s / 0.35)) * 2000 < 0.5);
     }
+}
+
+test "curveAt reads a fitted curve back at its start, middle and end (T4581)" {
+    var segs: [ease_segments]Cubic = undefined;
+    fitCurve(easeInOutCubic, 0.32, &segs);
+    try std.testing.expectApproxEqAbs(@as(f64, 0), curveAt(&segs, 0), 1e-9);
+    try std.testing.expectApproxEqAbs(easeInOutCubic(0.3), curveAt(&segs, 0.096), 2e-3);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.5), curveAt(&segs, 0.16), 2e-3);
+    try std.testing.expectApproxEqAbs(@as(f64, 1), curveAt(&segs, 0.32), 1e-9);
 }
 
 test "fitFollower: the cubics track the exact follower within half a pixel and land at the snap (T2572)" {

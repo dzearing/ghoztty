@@ -1,16 +1,11 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-24T12:47:43-08:00",
-    "commit":  "548477e5d4",
+    "generated":  "2026-12-24T14:25:15-08:00",
+    "commit":  "c809a4b6fc",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
                         "src/apprt/win32/pane_arrival_comp.zig",
-                        "src/apprt/win32/Surface.zig",
-                        "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_lifecycle.zig",
-                        "src/apprt/win32/window_stack_slide.zig",
-                        "src/apprt/win32/window_wndproc.zig",
+                        "src/renderer/comp_overlay.zig",
                         "test/win32/seam-audit.registry.json"
                     ],
     "files":  {
@@ -283,7 +278,7 @@
                   "src/apprt/win32/palette_jump.zig":  "90d5a80ab69b1b8a81f676c5eaa6949d73f1a3997168b1b66cf586ff9fd95c37",
                   "src/apprt/win32/palette_order.zig":  "05259b9c6e5c8ce55d12f782cae5056fad8d585e8b425ad194744487f8ae5c4c",
                   "src/apprt/win32/pane_arrival.zig":  "7a3123c13037c270d93d728f22c4e9c0e38669b8db60ff982223482a5df0bbf5",
-                  "src/apprt/win32/pane_arrival_comp.zig":  "c10944099eebb837f58484a699c45ac65f9cbd07e372368ef0fed789c1abcec0",
+                  "src/apprt/win32/pane_arrival_comp.zig":  "a406ee5d11ea1779512c5cec932752c9f87f17c9e43365809eade7b4ecc68d3c",
                   "src/apprt/win32/pane_capture.zig":  "abc063c3b48a4ca8ecace3097487bc699aacf8e6ac4ec700c79f7ca4a1186dd5",
                   "src/apprt/win32/pane_clip.zig":  "aee2354400ab8b0f40c6a688a9fa30fe2e533736f0d18b1186738d7402aca7e5",
                   "src/apprt/win32/pane_clip_math.zig":  "dcce20e509d2f7717b22aaf31f26cfa6ac4dff57ec5e8aa50659901af9274822",
@@ -820,7 +815,7 @@
                   "src/remote/ws_client.zig":  "e5ebe28e8a2e5442c596a12fcaa6468d9646d9aaeaa08c40e5f1dce1e71370c2",
                   "src/renderer/backend.zig":  "6c17bdd1d4eeb9eda89fc7259147fd4e28b207a684dece941104c6e1e6cf5b79",
                   "src/renderer/cell.zig":  "614f84869215b7f98dc72ec53280632912855c25c4fc4ae512fe53b9b3e4a065",
-                  "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
+                  "src/renderer/comp_overlay.zig":  "fcf8cfed0ad2fea9a8beccedcbb002350ab248cb2e3fbaa952ef1b4868a9dd68",
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
@@ -875,6 +870,6 @@
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",
                   "test/win32/lib/SeamAudit.ps1":  "209b551bd95a6e77fbd4c47f40dd4cd8401b81b6c43503acd9ca77534c171b82",
                   "test/win32/seam-audit.ps1":  "e7ef6b8614ad022f48f0cfa94c7183270545ba2d3f29fc2e0b14669429e6c586",
-                  "test/win32/seam-audit.registry.json":  "d8a26d1ca949b090269ce65d63a74719c8dd6f1fdb2e8aa55e86ee99755a5cc6"
+                  "test/win32/seam-audit.registry.json":  "2a9b4a9983c9bfc9b0d28c77a9c58fc7314ad762563e8f5be574aac5e56e25da"
               }
 }

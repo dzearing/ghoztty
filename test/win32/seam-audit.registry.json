@@ -604,6 +604,12 @@
             "unsetArm": "test\\win32\\pane-stack-strip-hold.ps1::Remove-Item env:GHOZTTY_TEST_NO_STRIP_HOLD",
             "note": "unset = a strip gaining its reach under a pane collapsing onto the stack is held at its old length until the glide lands (T2312, Window.zig after pane_stack_slide.plan), which pane-stack-strip-hold.ps1 H1 asserts with it cleared; set (debug builds only), the plan's held strips are dropped - the pre-T2312 answer - so -NegativeControl proves H1 goes red (T2328)."
         },
+        "GHOZTTY_TEST_NO_ARRIVAL_HOLD": {
+            "class": "fault",
+            "unset": "armed",
+            "unsetArm": "test\\win32\\pane-arrival-fade.ps1::Remove-Item env:GHOZTTY_TEST_NO_ARRIVAL_HOLD",
+            "note": "unset = a split's new pane is held at opacity 0 while its neighbours glide aside, then its fade is declared (T4580, pane_arrival_comp.note/adopted), which pane-arrival-fade.ps1 A2/A3/A6 assert with it cleared; set (debug builds only), no pane is held and no fade is declared - the pre-T4580 answer - so -NegativeControl proves A2, A3 and A6 go red (T4581)."
+        },
         "GHOZTTY_TEST_NO_OCCLUSION": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

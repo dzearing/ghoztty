@@ -1,20 +1,18 @@
 {
     "guard":  "session-blades",
     "script":  "test/win32/session-blades.ps1",
-    "generated":  "2026-12-24T01:56:46-08:00",
-    "commit":  "19894ed0f5",
+    "generated":  "2026-12-24T13:56:59-08:00",
+    "commit":  "c809a4b6fc",
     "uncommitted":  [
-                        "src/apprt/win32/pane_stack_state.zig",
-                        "src/apprt/win32/window_stack_state.zig",
-                        "src/apprt/win32/window_wndproc.zig"
+
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "a6c5976c07a141759759f1bc397398a2b7e61bbc8427929c49351a8bf0c5da97",
                   "src/apprt/win32/pane_stack_state.zig":  "696cf7a7c9d3e3ad6ebc1cb698165230667e320608c20b63eeb21161c473e3b3",
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
-                  "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
+                  "src/apprt/win32/Window.zig":  "19789e73fe982830ad1195194044239f80b5f3fea56cb6bf94354f7d9df10eb3",
                   "src/apprt/win32/window_stack_state.zig":  "89f0fb671b333ac4ab07597915a32e159cb7d46a40306297bd7d7ec2845aa01c",
-                  "src/apprt/win32/window_wndproc.zig":  "6209fad8bec0b2d413b1e66c685ce867f069d22020179e1c4420e706d06b4052",
+                  "src/apprt/win32/window_wndproc.zig":  "ab446156ed671239093baa21767d52e0c5676e5b06ed7fb5e476dae0820b88c9",
                   "test/win32/session-blades.ps1":  "4407b071be3eb116a67e18f756b4c1551ad8f63c4282a448fb3b6496f19a6338"
               },
     "code":  {

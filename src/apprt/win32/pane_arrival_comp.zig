@@ -166,6 +166,22 @@ fn fade(a: *Arrivals, h: *chrome_comp.Host, i: usize) !void {
     for (segs) |c| if (add(anim, c.begin_s, @floatCast(c.c0), @floatCast(c.c1), @floatCast(c.c2), @floatCast(c.c3)) < 0) return error.ComFailed;
     if (slot(*const fn (Obj, f64, f32) callconv(.winapi) HRESULT, anim, slot_anim_end)(anim, dur_s, 1) < 0) return error.ComFailed;
     if (slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, e, slot_effect_set_opacity_anim)(e, anim) < 0) return error.ComFailed;
+    // The curve DWM was handed, read back at a quarter, a half and the end:
+    // the off-desktop harness cannot sample the composed pixels, so this is
+    // how pane-arrival-fade.ps1 sees the ease-out it runs (T4581).
+    log.info("pane arrival fade curve: dur_ms={d:.0} q1={d:.3} mid={d:.3} end={d:.3}", .{
+        arrival.fade_ms,
+        comp_overlay.curveAt(&segs, dur_s * 0.25),
+        comp_overlay.curveAt(&segs, dur_s * 0.5),
+        comp_overlay.curveAt(&segs, dur_s),
+    });
+}
+
+/// pane-arrival-fade.ps1's negative control (T4581): no pane is held unseen
+/// while the room is made - the answer before T4580. Debug builds only.
+fn holdSkipped() bool {
+    if (comptime @import("builtin").mode != .Debug) return false;
+    return std.process.hasEnvVarConstant("GHOZTTY_TEST_NO_ARRIVAL_HOLD");
 }
 
 /// A glide was planned that makes room for `ids` (beat 1): each waits at
@@ -178,6 +194,10 @@ pub fn note(win: *Window, ids: []const Id) void {
     a.noted_ms = nowMs();
     const h = hostOf(win) orelse return;
     var held: usize = 0;
+    if (holdSkipped()) {
+        log.info("pane arrival waits for room: arriving={d} held=0 (test: hold skipped)", .{ids.len});
+        return;
+    }
     for (ids) |id| {
         const i = a.set.find(id) orelse continue;
         if (a.vis[i] != null or a.set.began[i] != null) continue;
@@ -206,6 +226,7 @@ pub fn adopted(win: *Window, sf: *Surface) void {
         if (entry.view.surface() == sf) break pane_stack_grid.viewId(entry.view);
     } else return;
     const i = a.set.find(id) orelse return;
+    if (holdSkipped()) return;
     if (a.vis[i] != null) a.release(i, false);
     hold(a, h, i, vis) catch return;
     if (a.set.began[i] != null) {
