@@ -1,11 +1,10 @@
 {
     "guard":  "header-vacated",
     "script":  "test/win32/header-vacated.ps1",
-    "generated":  "2026-12-23T03:16:14-08:00",
-    "commit":  "29d4c5f082",
+    "generated":  "2026-12-23T16:17:34-08:00",
+    "commit":  "06c4110d75",
     "uncommitted":  [
-                        "src/apprt/win32/window_gutters_strips.zig",
-                        "src/apprt/win32/window_wndproc.zig"
+                        "src/apprt/win32/window_pane_header_cmds.zig"
                     ],
     "files":  {
                   "src/apprt/win32/vacated_headers.zig":  "2bdcc2b65b9af82ccd359d591b17a93515d62dc0c8bccecd461a0a91fc705b9a",
@@ -14,7 +13,7 @@
                   "src/apprt/win32/window_gutters_strips.zig":  "fdd77f337d1cc8c995b58bd95182177470ada48b81cec453d86dd98e05556e9a",
                   "src/apprt/win32/window_layout.zig":  "4dec81a2a6b3822cf1696dbd68d030fb83843ac4f0a1e97e9acb4f32028b37fc",
                   "src/apprt/win32/window_pane_header.zig":  "d0d7be8101fa2756e0d5def27bc9b7a2d1575c8cb4e0151a25b2ffb538651c21",
-                  "src/apprt/win32/window_pane_header_cmds.zig":  "426f5b1fd96b625f0a1d61a86c94a5ccf2f778b50aa4160641866b5b9d106315",
+                  "src/apprt/win32/window_pane_header_cmds.zig":  "56a98007151e088cca4d49985be1ea31c6fe3d22e04c1ba1354cf6916da7505d",
                   "src/apprt/win32/window_wndproc.zig":  "dd60a5d52e1be67f7ab819385f872f1e64d4706dc036c1b06bf7e21aed51fd6f",
                   "test/win32/header-vacated.ps1":  "0351548f5b23e54d6c3b19cbc71a40d38ce20eb7ea99e7bf8b954bc6a98e88b6"
               },

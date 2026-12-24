@@ -397,13 +397,13 @@ pub fn openPaneHeaderMenu(self: *Window, view: *PaneView, at: ?pane_drop.Point) 
 pub fn runPaneHeaderCommand(self: *Window, view: *PaneView, c: pane_header_menu.Cmd) void {
     const alloc = self.app.core_app.alloc;
     switch (c.id) {
-        .rename, .banner, .split_right, .split_down, .clear, .close => {
+        .rename, .banner, .split_left, .split_up, .clear, .close => {
             if (c.id == .close) return self.paneHeaderClose(view);
             const action = c.action orelse return;
             // A split splits the window's ACTIVE pane (`newSplit`), not the
             // surface that asked: make this pane the active one first, as
             // Mac's `splitPane(pane)` splits the header's own pane.
-            if (c.id == .split_right or c.id == .split_down) self.paneHeaderFocus(view);
+            if (c.id == .split_left or c.id == .split_up) self.paneHeaderFocus(view);
             switch (view.kind) {
                 .terminal => |s| {
                     if (!s.core_surface_ready) return;

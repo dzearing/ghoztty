@@ -2,9 +2,10 @@
 # the all-windows scope of window A's expanded sidebar:
 #
 #   1. A window header's + raises that window and splits its focused pane in
-#      the last direction split by hand - right, since nothing was split by
-#      hand yet - and takes focus. A `+split --direction=down` in between
-#      does NOT move that memory: the next + still splits right.
+#      the last direction split by hand - left, since nothing was split by
+#      hand yet (T4572: a new pane opens before the focused one) - and takes
+#      focus. A `+split --direction=down` in between does NOT move that
+#      memory: the next + still splits left.
 #   2. A project header's + opens a new window titled `<project>: new`, so it
 #      lands in the group; a second click picks the first free `new-2`.
 #   3. The header's + (left of the all-windows toggle) opens a new window
@@ -210,7 +211,7 @@ try {
     $scope = $o.Scope
     Assert "the header's + sits left of the all-windows toggle, on its row ($($o.Add.X),$($o.Add.Y) vs $($scope.X),$($scope.Y))" ($o.Add.X -lt $scope.X -and [math]::Abs($o.Add.Y - $scope.Y) -le 1)
 
-    "== 1: a window header's + splits that window's focused pane, the last manual way (right)"
+    "== 1: a window header's + splits that window's focused pane, the last manual way (left, T4572)"
     $before = Get-PaneCount
     Assert "setup: A is the active window" (Set-AActive $top)
     $k = Find-WindowHead $o $order 'proj/one'
@@ -224,7 +225,7 @@ try {
         }
         [void](ClickAt $top $sb $pt)
     }
-    Assert "the + split by the remembered direction, right (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=right' $mark))
+    Assert "the + split by the remembered direction, left (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=left' $mark))
     Assert "...raising its window first (log)" (Test-LogSince 'pane sidebar raise window' $mark)
     Assert "one more pane in +list ($before -> ?)" (Wait-Until { (Get-PaneCount) -eq $before + 1 })
     Assert "A is no longer the active window: the + took focus" (Wait-Until { (Get-TestActiveWindow -Window $top) -ne $top } 3000)
@@ -240,7 +241,7 @@ try {
     $order = Get-Order 0
     $k = Find-WindowHead $o $order 'proj/one'
     if ($k -ge 0) { [void](ClickAt $top $sb $o.Ha[$k]) }
-    Assert "after +split down, the + still splits right (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=right' $mark))
+    Assert "after +split down, the + still splits left (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=left' $mark))
     Assert "...and never down (log)" (-not (Test-LogSince 'pane sidebar add pane dir=down' $mark))
     Assert "one more pane in +list" (Wait-Until { (Get-PaneCount) -eq $before + 1 })
 

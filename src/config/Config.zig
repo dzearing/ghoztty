@@ -7412,16 +7412,19 @@ pub const Keybinds = struct {
                 .{ .quit = {} },
             );
 
-            // Splits (mac: cmd+d / cmd+shift+d)
+            // Splits (mac: cmd+d / cmd+shift+d). Ghoztty: a new pane opens
+            // before the focused one - left of it, or above it - and pushes
+            // the row over (T4572; Mac 9bc4487641). ctrl+shift+o / ctrl+shift+e
+            // above still split right / down, and `+split` defaults right.
             try self.set.put(
                 alloc,
                 .{ .key = .{ .unicode = 'd' }, .mods = .{ .ctrl = true } },
-                .{ .new_split = .right },
+                .{ .new_split = .left },
             );
             try self.set.put(
                 alloc,
                 .{ .key = .{ .unicode = 'd' }, .mods = .{ .ctrl = true, .shift = true } },
-                .{ .new_split = .down },
+                .{ .new_split = .up },
             );
 
             // Command palette (mac cmd+p muscle memory). Deliberately
@@ -11534,6 +11537,30 @@ test "default keybinds: windows shift+insert pastes from the standard clipboard"
     const leaf = entry.value_ptr.leaf;
     try testing.expectEqual(inputpkg.Binding.Action.paste_from_clipboard, leaf.action);
     try testing.expect(leaf.flags.performable);
+}
+
+// T4572 (Mac 9bc4487641): a new pane opens before the focused one - ctrl+d
+// splits left, ctrl+shift+d up - while ctrl+shift+o / ctrl+shift+e keep right
+// / down.
+test "default keybinds: windows ctrl+d splits left and ctrl+shift+d up" {
+    if (comptime builtin.target.os.tag != .windows) return error.SkipZigTest;
+    const testing = std.testing;
+    var cfg = try Config.default(testing.allocator);
+    defer cfg.deinit();
+    const Dir = inputpkg.Binding.Action.SplitDirection;
+    const cases = [_]struct { key: u21, shift: bool, want: Dir }{
+        .{ .key = 'd', .shift = false, .want = .left },
+        .{ .key = 'd', .shift = true, .want = .up },
+        .{ .key = 'o', .shift = true, .want = .right },
+        .{ .key = 'e', .shift = true, .want = .down },
+    };
+    for (cases) |case| {
+        const entry = cfg.keybind.set.get(.{
+            .key = .{ .unicode = case.key },
+            .mods = .{ .ctrl = true, .shift = case.shift },
+        }) orelse return error.TestExpectedBinding;
+        try testing.expectEqual(case.want, entry.value_ptr.leaf.action.new_split);
+    }
 }
 
 // T2011: F11 is the Windows full-screen key, and it is the trigger the menu

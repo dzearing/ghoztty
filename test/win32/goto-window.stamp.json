@@ -1,13 +1,10 @@
 {
     "guard":  "goto-window",
     "script":  "test/win32/goto-window.ps1",
-    "generated":  "2026-12-22T19:44:33-08:00",
-    "commit":  "545e688c24",
+    "generated":  "2026-12-23T16:19:42-08:00",
+    "commit":  "06c4110d75",
     "uncommitted":  [
-                        "src/apprt/win32/sidebar_entries.zig",
-                        "src/apprt/win32/sidebar_hover_tips.zig",
-                        "src/apprt/win32/sidebar_lifecycle.zig",
-                        "src/apprt/win32/sidebar_refresh.zig"
+                        "src/config/Config.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "a6c5976c07a141759759f1bc397398a2b7e61bbc8427929c49351a8bf0c5da97",
@@ -30,7 +27,7 @@
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
-                  "src/config/Config.zig":  "76661001a282286a7c1827ca466be868a42b708d3effbb23a307e524d31a983c",
+                  "src/config/Config.zig":  "0d752e4672a32587e45a328129fd2234c63445642087fe78ba3087fd9fd5f0c5",
                   "test/win32/goto-window.ps1":  "f9a78c99fb0572f176b73ac461110d9a9c51b4c0a88eb6327e082b1a7dd67a0c"
               },
     "code":  {

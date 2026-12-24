@@ -157,7 +157,7 @@ pub fn describe(arena: Allocator, key: Key, arg: []const u8) Allocator.Error!Des
         else if (eql(arg, "up"))
             "Open a new pane above this one."
         else
-            "Open a new pane, on the longer side of this one.", true, "new_split:right"),
+            "Open a new pane, on the longer side of this one.", true, "new_split:left"),
         .goto_split => d(.panes, try p(arena, "Focus {s} Pane", .{direction(arg)}), if (eql(arg, "previous") or eql(arg, "next"))
             try p(arena, "Move focus to the {s} pane.", .{arg})
         else

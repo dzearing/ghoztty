@@ -8,7 +8,7 @@
 //!
 //! - **Terminal:** Rename Pane..., Show/Hide Banner and Edit Banner... (or Set
 //!   Banner... on a pane without one), Pane Color...
-//! - Split Right / Split Down; Move Tab to Own Pane (a tabbed place only);
+//! - Split Left / Split Up (T4572); Move Tab to Own Pane (a tabbed place only);
 //!   Minimize to Blade (disabled where the pane is not at an end of its row's
 //!   run); Hero Mode; Move to New Window (disabled on a window's last pane);
 //!   Stash Pane (only where the window has a pane sidebar; always enabled on
@@ -35,8 +35,8 @@ pub const Id = enum(u16) {
     toggle_banner = 2,
     banner = 3,
     color = 4,
-    split_right = 5,
-    split_down = 6,
+    split_left = 5,
+    split_up = 6,
     untab = 7,
     minimize = 8,
     hero = 9,
@@ -124,8 +124,10 @@ pub fn build(f: Facts, out: *[max_items]Item) []const Item {
         add.sep(out, &n);
     }
 
-    add.cmd(out, &n, .{ .id = .split_right, .title = "Split R&ight", .action = .{ .new_split = .right } });
-    add.cmd(out, &n, .{ .id = .split_down, .title = "Split &Down", .action = .{ .new_split = .down } });
+    // A new pane opens before this one - left of it, or above it - and
+    // pushes the row over (T4572; Mac 9bc4487641 PaneHeaderCommands).
+    add.cmd(out, &n, .{ .id = .split_left, .title = "Spl&it Left", .action = .{ .new_split = .left } });
+    add.cmd(out, &n, .{ .id = .split_up, .title = "Split &Up", .action = .{ .new_split = .up } });
     if (f.tabs > 1) add.cmd(out, &n, .{ .id = .untab, .title = "Move &Tab to Own Pane" });
     add.cmd(out, &n, .{ .id = .minimize, .title = "&Minimize to Blade", .enabled = f.can_minimize });
     add.cmd(out, &n, .{ .id = .hero, .title = "H&ero Mode", .action = .toggle_hero_mode });
@@ -202,7 +204,7 @@ test "pane_header_menu: a terminal without a banner reads Mac's order, Set Banne
     var b: [max_items]?Id = undefined;
     try testing.expectEqualSlices(?Id, &.{
         .rename,      .banner,     .color,  null,
-        .split_right, .split_down, .minimize, .hero,
+        .split_left, .split_up, .minimize, .hero,
         .pop_out,     .stash,      null,    .copy_id,
         .clear,       null,        .close,
     }, ids(items, &b));
@@ -230,7 +232,7 @@ test "pane_header_menu: a viewer drops the terminal rows and offers Open in Brow
     const items = build(.{ .kind = .viewer, .has_page = true, .has_file = false, .has_address = true }, &out);
     var b: [max_items]?Id = undefined;
     try testing.expectEqualSlices(?Id, &.{
-        .split_right, .split_down, .minimize, .hero,         .pop_out, .stash, null,
+        .split_left, .split_up, .minimize, .hero,         .pop_out, .stash, null,
         .open_browser, .reveal,    .copy_address, null,       .close,
     }, ids(items, &b));
     try testing.expect(find(items, .open_browser).?.enabled);
@@ -261,7 +263,7 @@ test "pane_header_menu: a tabbed place adds Move Tab to Own Pane, enables Stash,
     var b: [max_items]?Id = undefined;
     const got = ids(items, &b);
     // Untab sits right after the splits, before Minimize (Mac).
-    try testing.expectEqualSlices(?Id, &.{ .split_right, .split_down, .untab, .minimize }, got[4..8]);
+    try testing.expectEqualSlices(?Id, &.{ .split_left, .split_up, .untab, .minimize }, got[4..8]);
     try testing.expect(find(items, .stash).?.enabled);
     try testing.expectEqualStrings("Cl&ose Tab", find(items, .close).?.title);
 }
@@ -275,8 +277,8 @@ test "pane_header_menu: each row advertises the action Mac reads its chord from"
         .{ .id = .toggle_banner, .action = null },
         .{ .id = .banner, .action = .prompt_surface_banner },
         .{ .id = .color, .action = null },
-        .{ .id = .split_right, .action = .{ .new_split = .right } },
-        .{ .id = .split_down, .action = .{ .new_split = .down } },
+        .{ .id = .split_left, .action = .{ .new_split = .left } },
+        .{ .id = .split_up, .action = .{ .new_split = .up } },
         .{ .id = .minimize, .action = null },
         .{ .id = .hero, .action = .toggle_hero_mode },
         .{ .id = .pop_out, .action = null },

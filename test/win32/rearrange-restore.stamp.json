@@ -1,10 +1,10 @@
 {
     "guard":  "rearrange-restore",
     "script":  "test/win32/rearrange-restore.ps1",
-    "generated":  "2026-12-23T03:15:45-08:00",
-    "commit":  "29d4c5f082",
+    "generated":  "2026-12-23T16:17:35-08:00",
+    "commit":  "06c4110d75",
     "uncommitted":  [
-                        "src/apprt/win32/window_wndproc.zig"
+                        "src/apprt/win32/window_pane_header_cmds.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "a6c5976c07a141759759f1bc397398a2b7e61bbc8427929c49351a8bf0c5da97",
@@ -12,7 +12,7 @@
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
                   "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
                   "src/apprt/win32/window_pane_header.zig":  "d0d7be8101fa2756e0d5def27bc9b7a2d1575c8cb4e0151a25b2ffb538651c21",
-                  "src/apprt/win32/window_pane_header_cmds.zig":  "426f5b1fd96b625f0a1d61a86c94a5ccf2f778b50aa4160641866b5b9d106315",
+                  "src/apprt/win32/window_pane_header_cmds.zig":  "56a98007151e088cca4d49985be1ea31c6fe3d22e04c1ba1354cf6916da7505d",
                   "src/apprt/win32/window_wndproc.zig":  "dd60a5d52e1be67f7ab819385f872f1e64d4706dc036c1b06bf7e21aed51fd6f",
                   "test/win32/rearrange-restore.ps1":  "d792ebb60ea50180a6d07c20eacd6f8142615769a9e5c2c4184a3a7387e41200"
               },

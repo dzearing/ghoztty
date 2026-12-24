@@ -65,7 +65,7 @@
 # T2087 asked ctrl+d to split from a viewer again, as Mac's Cmd+D does since
 # 89848fd59 - "also from a window of only viewers":
 #   S7. the terminal is closed, so the window holds nothing but the viewer;
-#       ctrl+d (the Windows DEFAULT new_split:right) pressed at it splits the
+#       ctrl+d (the Windows DEFAULT new_split:left since T4572) pressed at it splits the
 #       window. Oracle: the window's leaf count in +list --json. Pre-fix,
 #       ctrl+d focused the address bar and nothing split.
 #

@@ -13,7 +13,7 @@
 # Claims:
 #   A) a right-click on the LOWER pane's header opens a menu reading, in Mac's
 #      order: Rename Pane... | Set Banner... | Pane Color... | SEP | Split
-#      Right | Split Down | Minimize to Blade (enabled: the lower pane ends its run - T4281) | Hero
+#      Left | Split Up (T4572: a new pane opens before this one) | Minimize to Blade (enabled: the lower pane ends its run - T4281) | Hero
 #      Mode | Move to New Window | Stash Pane | SEP | Copy Pane ID | Clear
 #      Scrollback | SEP | Close Pane
 #   B) rows with an action carry its chord (Close Pane's ends in W), rows with
@@ -21,7 +21,8 @@
 #   C) Escape dismisses it and nothing changed
 #   D) a PRESS on the lower pane's ... opens the same menu, and the release
 #      that follows does not dismiss it (a menu button drops on the press)
-#   E) its Split Down splits THAT pane: three panes, the upper one untouched
+#   E) its Split Up splits THAT pane: three panes, the new one ABOVE the lower
+#      pane and below the upper one, which is untouched (T4572)
 #   F) the upper pane's menu Close Pane closes the upper pane, and only it
 #
 # -NegativeControl right-clicks the lower pane's BODY instead of its header,
@@ -145,11 +146,11 @@ function Get-Caption([string]$item) { return ($item -split ' / ')[0] }
 $ell = [string][char]0x2026
 $expected = @(
     "&Rename Pane$ell", "Set &Banner$ell", "Pane &Color$ell", 'SEP',
-    'Split R&ight', 'Split &Down', '&Minimize to Blade', 'H&ero Mode',
+    'Spl&it Left', 'Split &Up', '&Minimize to Blade', 'H&ero Mode',
     'Move to &New Window', '&Stash Pane', 'SEP',
     'Copy &Pane ID', 'C&lear Scrollback', 'SEP', 'Cl&ose Pane')
 # 1-based positions among the commands (separators skipped by the keyboard).
-$posSplitDown = 5
+$posSplitUp = 5
 $posClose = 12
 
 Stop-RepoInstances
@@ -217,7 +218,7 @@ try {
     Assert (Test-MenuGone $gpid) 'C: Escape dismissed it'
     Assert ((Get-PaneBoxes $top).Count -eq 2) 'C: and nothing changed - still two panes'
 
-    # --- Claims D-E: the ... button, and Split Down from it -------------------
+    # --- Claims D-E: the ... button, and Split Up from it -------------------
     $mx = Get-MoreX $lower
     $my = Get-HeaderY $lower
     $opens = Get-LogCount 'pane header menu open .*via=button'
@@ -231,19 +232,19 @@ try {
     Assert ($still -ne [IntPtr]::Zero) 'D: the release that follows the press leaves it open'
     $items = if ($still -ne [IntPtr]::Zero) { @(Get-MenuItems $still) } else { @() }
     Assert ((@($items | ForEach-Object { Get-Caption $_ }) -join '|') -eq ($expected -join '|')) 'D: the same rows as the right-click'
-    $chosen = Get-LogCount 'pane header menu choice=split_down'
-    if ($still -ne [IntPtr]::Zero) { Select-MenuItem $top $posSplitDown }
+    $chosen = Get-LogCount 'pane header menu choice=split_up'
+    if ($still -ne [IntPtr]::Zero) { Select-MenuItem $top $posSplitUp }
     Assert (Test-MenuGone $gpid) 'E: the menu closed on the choice'
     $three = Wait-PaneCount $top 3
-    Assert ($three.Count -eq 3) "E: Split Down made a third pane (got $($three.Count))"
-    Assert ((Get-LogCount 'pane header menu choice=split_down') -gt $chosen) 'E: through the header menu'
+    Assert ($three.Count -eq 3) "E: Split Up made a third pane (got $($three.Count))"
+    Assert ((Get-LogCount 'pane header menu choice=split_up') -gt $chosen) 'E: through the header menu'
     # Which pane split, by order rather than size (a split may rebalance the
-    # heights): splitting the lower pane puts the new one BELOW it (upper,
-    # lower, new); splitting the upper would put it between the two.
+    # heights): Split Up on the lower pane puts the new one ABOVE it (upper,
+    # new, lower); on the upper pane it would come first (new, upper, lower).
     $order = @($three | ForEach-Object { $_.Hwnd })
     Write-Host "      order top-down: $($order -join ', ') (upper=$($upper.Hwnd) lower=$($lower.Hwnd))"
-    Assert ($order.Count -eq 3 -and $order[0] -eq $upper.Hwnd -and $order[1] -eq $lower.Hwnd -and $order[2] -ne $upper.Hwnd -and $order[2] -ne $lower.Hwnd) `
-        'E: it split the LOWER pane - the new pane sits below it, the upper one stays first'
+    Assert ($order.Count -eq 3 -and $order[0] -eq $upper.Hwnd -and $order[2] -eq $lower.Hwnd -and $order[1] -ne $upper.Hwnd -and $order[1] -ne $lower.Hwnd) `
+        'E: it split the LOWER pane upward - the new pane sits between, the upper one stays first'
 
     # --- Claim F: the upper pane's Close Pane closes the upper pane ------------
     $ux = $cr.Left + $upper.Left + [int]($upper.Width / 3)

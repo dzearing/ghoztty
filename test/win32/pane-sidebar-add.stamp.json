@@ -1,17 +1,15 @@
 {
     "guard":  "pane-sidebar-add",
     "script":  "test/win32/pane-sidebar-add.ps1",
-    "generated":  "2026-12-22T19:41:56-08:00",
-    "commit":  "545e688c24",
+    "generated":  "2026-12-23T16:11:29-08:00",
+    "commit":  "06c4110d75",
     "uncommitted":  [
-                        "src/apprt/win32/sidebar_entries.zig",
-                        "src/apprt/win32/sidebar_hover_tips.zig",
-                        "src/apprt/win32/sidebar_lifecycle.zig",
-                        "src/apprt/win32/sidebar_refresh.zig"
+                        "src/apprt/win32/pane_sidebar_add.zig",
+                        "test/win32/pane-sidebar-add.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar.zig":  "acfd26b4e5a471bc7139e9980beb7465426f0e6763553b28aed599c11e8565d3",
-                  "src/apprt/win32/pane_sidebar_add.zig":  "a7a19aef037b753ee5ebff9d8165cc1d8853ddf16d442a28c9e566c1401c609f",
+                  "src/apprt/win32/pane_sidebar_add.zig":  "06294117ca4615367f126f0128769bcba75eeb97d3a2cef35f60f613f02482b6",
                   "src/apprt/win32/PaneSidebar.zig":  "1ae52709b04bc4d4c2f6c0096c0a5aab0ae22157f9b402178e95a81f81014cd9",
                   "src/apprt/win32/sidebar_column.zig":  "1bf8b41d6d29f89a84bdde59dfa37be32de41de858205ee696440923d8b2eeb3",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
@@ -28,9 +26,9 @@
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
-                  "test/win32/pane-sidebar-add.ps1":  "c7ed6fc37ac65afb363beeedcb5b6c8c230d9223528d3e097e01d6e7f082090a"
+                  "test/win32/pane-sidebar-add.ps1":  "7cf7b43a1eec2b4c305b0bdd6c88f70f47a3fbd62fccf580c965eeb5b8618cfa"
               },
     "code":  {
-                 "test/win32/pane-sidebar-add.ps1":  "code1:85e6b475a5f4c38362d4f70cc587f760e768ea94492877f375ada89dc863c4da"
+                 "test/win32/pane-sidebar-add.ps1":  "code1:caa327e1805aaadd9ac1949c051c2b1ffe369b8a8d83734e7a5956a7b5333355"
              }
 }

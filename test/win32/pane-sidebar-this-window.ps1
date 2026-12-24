@@ -3,7 +3,7 @@
 #
 #   1. On the rail the header is its + alone, in a slot the header's exact
 #      height: the rows line logs `radd=` and no head, and a click there
-#      splits the focused pane the last manual way (right) - one more pane.
+#      splits the focused pane the last manual way (left, T4572) - one more pane.
 #   2. Expanded, the list starts with this window's header (`heads=W0@...`,
 #      with its chevron, hover x and hover +), the rail's slot is gone, and
 #      every grid pane's row is at the height its rail tile was: collapsing
@@ -181,7 +181,7 @@ try {
     Assert "A has a sidebar" ($null -ne $sb -and $sb.Visible)
     if ($null -eq $sb) { return }
 
-    "== 1: on the rail the header is its + alone, and it splits right"
+    "== 1: on the rail the header is its + alone, and it splits left"
     $rail = Get-Rows 'mini' 0
     Assert "the rail logs its rows" ($null -ne $rail)
     if ($null -eq $rail) { return }
@@ -192,7 +192,7 @@ try {
     Assert "setup: A is the active window" (Set-AActive $top)
     $mark = Get-LogCount
     if ($null -ne $rail.Radd) { [void](ClickAt $top $sb $rail.Radd) }
-    Assert "the rail's + split by the remembered direction, right (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=right' $mark))
+    Assert "the rail's + split by the remembered direction, left (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=left' $mark))
     Assert "one more pane in +list ($before -> ?)" (Wait-Until { (Get-PaneCount) -eq $before + 1 })
     $rail = Get-Rows 'mini' $mark
     Assert "the rail now lists two grid tiles" ($null -ne $rail -and @(Get-GridYs $rail).Count -eq 2)
@@ -225,7 +225,7 @@ try {
     } else { Assert "setup: at least two grid rows to measure the pitch ($($panelYs.Count))" $false }
     Assert "open, the header is not drawn selected (hsel=$($panel.HSel))" ($panel.HSel -eq '0')
 
-    "== 3: the header's hover + splits right too"
+    "== 3: the header's hover + splits left too"
     $before = Get-PaneCount
     Assert "setup: A is the active window" (Set-AActive $top)
     $mark = Get-LogCount
@@ -235,7 +235,7 @@ try {
         $pt = @{ X = $panel.Chev.X + (Px 30); Y = $panel.Chev.Y }
     }
     [void](HoverClickAt $top $sb $pt)
-    Assert "the header's + split right (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=right' $mark))
+    Assert "the header's + split left (log)" ($null -ne (Wait-Log 'pane sidebar add pane dir=left' $mark))
     Assert "one more pane in +list ($before -> ?)" (Wait-Until { (Get-PaneCount) -eq $before + 1 })
     $panel = Get-Rows 'expanded' $mark
     Assert "the panel lists three grid rows" ($null -ne $panel -and @(Get-GridYs $panel).Count -eq 3)

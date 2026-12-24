@@ -14,7 +14,8 @@
 //!   (`newWindowTitle`) - so it lands in the group.
 //! - **Window header +**: raises that window and splits its focused pane in
 //!   the last direction split BY HAND, app-wide (`SplitMemory`, default
-//!   right, not persisted). A keybind, the command palette, a pane's context
+//!   left - a new pane opens before the focused one, as Ctrl+D does (T4572;
+//!   Mac 9bc4487641) - not persisted). A keybind, the command palette, a pane's context
 //!   menu or a viewer's split chord sets it; `ghoztty +split` and a session
 //!   restore never do, so an agent laying out panes doesn't skew it.
 //!
@@ -41,7 +42,7 @@ pub fn as(comptime T: type, d: Direction) T {
 /// The direction of the last split made by hand (Mac `PaneSplitMemory`),
 /// for a window header's + to repeat. One per process, like Mac's.
 pub const SplitMemory = struct {
-    last: Direction = .right,
+    last: Direction = .left,
 
     pub fn noteManual(self: *SplitMemory, d: Direction) void {
         self.last = d;
@@ -111,15 +112,15 @@ test "T2323: a project's new window is `<project>: new`, else the first free new
     try testing.expectEqualStrings("", newWindowTitle(&tiny, "ghoztty", &.{}));
 }
 
-test "T2323: the split memory defaults to right, follows each manual split, and converts both ways" {
+test "T2323/T4572: the split memory defaults to left, follows each manual split, and converts both ways" {
     var m: SplitMemory = .{};
-    try testing.expectEqual(Direction.right, m.last);
+    try testing.expectEqual(Direction.left, m.last);
     m.noteManual(.down);
     try testing.expectEqual(Direction.down, m.last);
-    m.noteManual(.left);
-    try testing.expectEqual(Direction.left, m.last);
+    m.noteManual(.right);
+    try testing.expectEqual(Direction.right, m.last);
     const Other = enum { up, down, left, right };
-    try testing.expectEqual(Other.left, as(Other, m.last));
+    try testing.expectEqual(Other.right, as(Other, m.last));
     const saved = split_memory;
     defer split_memory = saved;
     noteManualSplit(Other.up);

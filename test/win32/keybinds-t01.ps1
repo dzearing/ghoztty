@@ -6,8 +6,8 @@
 #   ctrl+t        new tab            (tab count via +list)
 #   ctrl+1/2/9    goto_tab/last_tab  (tabs[].selected via +list)
 #   ctrl+f4       close tab          (T02 binding, used to restore layout)
-#   ctrl+d        split right        (leaf count via +list)
-#   ctrl+shift+d  split down         (leaf count via +list)
+#   ctrl+d        split left (T4572) (leaf count via +list)
+#   ctrl+shift+d  split up           (leaf count via +list)
 #   ctrl+w        close pane         (leaf count; handles the confirm dialog)
 #   ctrl+shift+p  command palette    (popup appears; Escape closes)
 #   ctrl+c        SIGINT w/o selection (ping -t interrupted, shell prompt back)
@@ -225,19 +225,19 @@ Assert ($tabs.Count -eq 1) "ctrl+f4 closes the tab (got $($tabs.Count))"
 # run 1 of this script found selected=false on every tab here).
 Assert (@($tabs | Where-Object { $_.selected }).Count -eq 1) 'surviving tab reports selected=true after tab close'
 
-# --- ctrl+d: split right ------------------------------------------------------
+# --- ctrl+d: split left (T4572) ------------------------------------------------------
 Send-Chord D ctrl | Out-Null
 Start-Sleep -Milliseconds 1500
 $lj = Get-ListJson
 $tab = Get-SelectedTab $lj.data.windows[0]
-Assert ((Count-Leaves $tab.splits) -eq 2) 'ctrl+d creates a right split (2 leaves)'
+Assert ((Count-Leaves $tab.splits) -eq 2) 'ctrl+d creates a left split (2 leaves)'
 
-# --- ctrl+shift+d: split down -------------------------------------------------
+# --- ctrl+shift+d: split up (T4572) -------------------------------------------------
 Send-Chord D ctrl,shift | Out-Null
 Start-Sleep -Milliseconds 1500
 $lj = Get-ListJson
 $tab = Get-SelectedTab $lj.data.windows[0]
-Assert ((Count-Leaves $tab.splits) -eq 3) 'ctrl+shift+d creates a down split (3 leaves)'
+Assert ((Count-Leaves $tab.splits) -eq 3) 'ctrl+shift+d creates an up split (3 leaves)'
 
 # --- ctrl+w: close pane (twice, back to a single leaf) ------------------------
 foreach ($expect in 2, 1) {
