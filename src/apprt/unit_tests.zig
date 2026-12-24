@@ -64,6 +64,8 @@ test {
     _ = @import("win32/workspace_host.zig");
     // ... and the shade's crossfade on a switch (T3183).
     _ = @import("win32/desk_fade.zig");
+    // A new pane's two-beat arrival: room made, then a 0.32s fade (T4573).
+    _ = @import("win32/pane_arrival.zig");
     // Advanced > Config file and the change toast's words (T2676).
     _ = @import("win32/settings_advanced.zig");
     // The light & dark theme catalog behind Appearance > Theme (T2586).
