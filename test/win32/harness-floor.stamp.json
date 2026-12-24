@@ -1,14 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-23T16:58:42-08:00",
-    "commit":  "06c4110d75",
+    "generated":  "2026-12-24T00:46:08-08:00",
+    "commit":  "65fcbd0ad5",
     "uncommitted":  [
-                        "test/win32/keybinds-t01.ps1",
-                        "test/win32/pane-header-menu.ps1",
-                        "test/win32/pane-sidebar-add.ps1",
-                        "test/win32/pane-sidebar-this-window.ps1",
-                        "test/win32/viewer-window-chords.ps1"
+                        "test/win32/pane-header-minimize.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -460,7 +456,7 @@
                   "test/win32/pane-header.ps1":  "9e9ab3c508712f9ad9684fff18a6e47a72ff32833a612de4233825cac5a65a2b",
                   "test/win32/pane-header-button.ps1":  "3fef5f24e21e212287334647324cf9960f625b74f0675d17cc6bdd48dc5a00b9",
                   "test/win32/pane-header-menu.ps1":  "be4aca4c896ca7fd16f0acf70bc8952055ff7cb193adb65e2c5bdc0889f469e3",
-                  "test/win32/pane-header-minimize.ps1":  "0c3094a7f48a969e1e47e6805e54daeeb3d00ec3ec35c57e9ebfcc3a797f7593",
+                  "test/win32/pane-header-minimize.ps1":  "f8c6a19c1a985655d9e130b5444e987709ae5a43f0a2ac1f41d22451f1161232",
                   "test/win32/pane-hwnd-reap.ps1":  "8b3356908146ae815ccba873d142681a8bbd2bbeefca3e44d07ce418dbc46d19",
                   "test/win32/pane-id.ps1":  "4aaa0089b0f1084148538bcae2b37a6bcd0bde75fac78374b5b1bf9ad4ce9325",
                   "test/win32/pane-ingest-ab.ps1":  "2f143f435f8f18ac2d7c4662759e9afc52aca556d4204ce8348fb321f1ff1752",

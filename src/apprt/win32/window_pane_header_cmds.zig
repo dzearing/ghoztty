@@ -439,8 +439,8 @@ pub fn runPaneHeaderCommand(self: *Window, view: *PaneView, c: pane_header_menu.
 }
 
 /// Whether `view` can be minimized into a blade from its header (T4281, Mac
-/// `canMinimizePane`): it sits at an end of its row's run on show, with
-/// something else on show beside it.
+/// `canMinimizePane`): it is on show in its row, with something else on show
+/// beside it (anywhere in the run since T4577).
 pub fn paneCanMinimize(self: *Window, view: *PaneView) bool {
     if (self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return false;
     if (self.tab_trees[self.active_tab].zoomed != null) return false;
@@ -449,12 +449,12 @@ pub fn paneCanMinimize(self: *Window, view: *PaneView) bool {
     return pane_minimize.minimizingInGrid(grid.result.dividers.items, grid.result.stack_handles.items, pane_stack_grid.viewId(view)) != null;
 }
 
-/// Minimize `view` into a blade at its row's edge (T4281, Mac
-/// `minimizePane`): the row collapses by one on the pane's side - the same
-/// restack a gutter drag makes, so the fold glides the same way - and the
-/// caret, if it was there, moves to the nearest pane still on show. False
-/// when the pane is not at an end of its run (the double-click then only
-/// focuses).
+/// Minimize `view` into a blade where it stands (T4281, Mac `minimizePane`;
+/// T4577, Mac 9bc4487641): at its row's edge from an end of the run, between
+/// its neighbours from the middle - a restack like a gutter drag's, so the
+/// fold glides the same way - and the caret, if it was there, moves to the
+/// nearest pane still on show. False when the pane is the last on show (the
+/// double-click then only focuses).
 pub fn minimizePane(self: *Window, view: *PaneView) bool {
     if (!self.paneCanMinimize(view)) return false;
     var grid = self.stackGrid() orelse return false;
@@ -485,7 +485,9 @@ pub fn minimizePane(self: *Window, view: *PaneView) bool {
             }
         }
     }
-    log.info("pane header minimize pane={s} side={s}", .{ view.paneId(), @tagName(m.change.collapse) });
+    const at = m.change.minimize;
+    const side: []const u8 = if (at == m.row.run.lo) "leading" else if (at == m.row.run.hi) "trailing" else "middle";
+    log.info("pane header minimize pane={s} side={s}", .{ view.paneId(), side });
     self.layoutSplits();
     self.repaintRearrangeHeaders();
     self.app.markLayoutDirty();

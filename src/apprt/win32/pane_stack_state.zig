@@ -39,6 +39,9 @@ const Range = layout.Range;
 const Restack = layout.Restack;
 const Row = layout.Row;
 const Stack = layout.Stack;
+const pin_mod = @import("pane_stack_pin.zig");
+/// The slot shares a restack or a tree change leaves a row (T4577).
+const shares_mod = @import("pane_stack_shares.zig");
 
 /// What is remembered about one row, by its key.
 const Entry = struct {
@@ -243,12 +246,15 @@ pub const PaneStackState = struct {
         return (self.rank(id) orelse return null) + 1;
     }
 
-    /// A pane minimized in a collapsed row comes back: the run grows to take
-    /// it in, sharing the space out evenly, and only when that won't fit does
-    /// a pane on the far edge minimize to make room. A pane already in the
-    /// run stays put, even when the window is too small to show all of it:
-    /// the layout shows the part around the focus. Only the rows `only` names,
-    /// when it is given.
+    /// A pane minimized in a collapsed row comes back, and no other (T4577,
+    /// Mac 9bc4487641 `bringOnShow`): it comes on show where it is, the space
+    /// shared out evenly, and the blades between it and the panes on show
+    /// stay blades (`Pin.restoringGivingWay`). Only when the row has no room
+    /// for it does a pane on show give way: the one used least recently,
+    /// a blade where it stood (sweeping it to the row's edge is T4571's). A
+    /// pane already on show stays put, even when the window is too small to
+    /// show all of the row: the layout shows the part around the focus. Only
+    /// the rows `only` names, when it is given.
     fn bringOnShow(self: *PaneStackState, id: Id, only: ?[]const Carried) void {
         var it = self.rows.iterator();
         while (it.next()) |kv| {
@@ -259,9 +265,18 @@ pub const PaneStackState = struct {
             if (only) |carried| if (findCarried(carried, key) == null) continue;
             const p = e.pin orelse continue;
             const index = itemIndex(items, id) orelse continue;
-            if (index >= p.start and index < p.start + p.count) continue;
-            const restored = p.restoringContiguous(index, e.capacity orelse p.count, items.len);
-            if (restored == null or restored.?.count != p.count) self.clearShares(e);
+            if (p.shows(index)) continue;
+            // How recently each item had focus: its panes' best rank.
+            var ranks: [pin_mod.max_items]?u32 = @splat(null);
+            const m = @min(items.len, ranks.len);
+            for (items[0..m], ranks[0..m]) |item, *r| {
+                for (item) |pane| if (self.rank(pane)) |x| {
+                    r.* = if (r.*) |y| @min(x, y) else x;
+                };
+            }
+            const fits: pin_mod.FitsCount = .{ .most = e.capacity orelse p.shownCount() + 1 };
+            const restored = p.restoringGivingWay(index, items.len, fits, ranks[0..m]).pin;
+            if (restored == null or restored.?.shownCount() != p.shownCount()) self.clearShares(e);
             e.pin = restored;
             if (restored == null) self.clearItems(e);
         }
@@ -302,21 +317,16 @@ pub const PaneStackState = struct {
         }
 
         var run = row.run;
-        var sizes: ?[]f64 = try gpa.dupe(f64, row.sizes);
-        defer if (sizes) |s| gpa.free(s);
+        var tucked = row.tucked;
         var p: ?Pin = null;
         for (0..@max(1, times)) |_| {
-            p = Pin.restacking(run, .initEmpty(), row.items.len, change);
+            p = Pin.restacking(run, tucked, row.items.len, change);
             const next = p orelse break;
-            run = .{ .lo = next.start, .hi = next.start + next.count - 1 };
-            // The panes still on show keep the sizes they had; a pane coming
-            // back gets an average slot.
-            if (sizes) |s| {
-                const restacked = try restackShares(gpa, s, change);
-                gpa.free(s);
-                sizes = restacked;
-            }
+            run = next.hull();
+            tucked = next.tucked;
         }
+        const sizes = if (p) |q| try shares_mod.restacked(gpa, row, q) else null;
+        errdefer if (sizes) |s| gpa.free(s);
 
         const e = try self.entry(key);
         e.pin = p;
@@ -325,15 +335,15 @@ pub const PaneStackState = struct {
         if (p != null) {
             e.items = try dupeItems(gpa, row.items);
             e.shares = sizes;
-            sizes = null;
         }
         self.prune();
     }
 
     /// The row as a gutter drag leaves it (`layout.dragged`): `run` on show
-    /// at `sizes`, the rest strips. All of it on show is no collapse at all
-    /// (the tree's ratios size it). Mac `PaneStackState.show` (a81db68f9).
-    pub fn show(self: *PaneStackState, row: Row, run: Range, sizes: []const f64) Allocator.Error!void {
+    /// at `sizes` but for its `tucked` blades, the rest strips. All of it on
+    /// show is no collapse at all (the tree's ratios size it). Mac
+    /// `PaneStackState.show` (a81db68f9; `tucked` 9bc4487641).
+    pub fn show(self: *PaneStackState, row: Row, run: Range, tucked: pin_mod.Set, sizes: []const f64) Allocator.Error!void {
         const gpa = self.gpa;
         const key = try row.key(gpa);
         defer gpa.free(key);
@@ -349,7 +359,8 @@ pub const PaneStackState = struct {
             self.clearItems(kv.value_ptr);
         }
 
-        if (run.count() >= row.items.len) {
+        const p = Pin.init(run.lo, run.count(), tucked);
+        if (p.showsAll(row.items.len)) {
             if (self.rows.getPtr(key)) |e| {
                 e.pin = null;
                 self.clearShares(e);
@@ -369,49 +380,12 @@ pub const PaneStackState = struct {
         const items = try dupeItems(gpa, row.items);
         errdefer freeItems(gpa, items);
         const e = try self.entry(key);
-        e.pin = .{ .start = run.lo, .count = run.count() };
+        e.pin = p;
         self.clearShares(e);
         self.clearItems(e);
         e.shares = shares;
         e.items = items;
         self.prune();
-    }
-
-    /// What `change` makes of a run's slot sizes: the panes still on show
-    /// keep theirs, a pane coming back gets an average slot, all normalised
-    /// to shares. Null for no sizes. Caller frees.
-    pub fn restackShares(gpa: Allocator, sizes: []const f64, change: Restack) Allocator.Error!?[]f64 {
-        if (sizes.len == 0) return null;
-        var list: std.ArrayListUnmanaged(f64) = .empty;
-        errdefer list.deinit(gpa);
-        try list.appendSlice(gpa, sizes);
-        var total: f64 = 0;
-        for (sizes) |s| total += s;
-        const average = total / @as(f64, @floatFromInt(sizes.len));
-        switch (change) {
-            .collapse => |side| if (list.items.len > 1) switch (side) {
-                .leading => _ = list.orderedRemove(0),
-                .trailing => _ = list.pop(),
-            },
-            .expand => |side| switch (side) {
-                .leading => try list.insert(gpa, 0, average),
-                .trailing => try list.append(gpa, average),
-            },
-            // Which share leaves needs the run; until the gestures read the
-            // tucked pin (T4577) the tree's ratios size the row again.
-            .minimize => {
-                list.deinit(gpa);
-                return null;
-            },
-        }
-        var sum: f64 = 0;
-        for (list.items) |s| sum += s;
-        if (!(sum > 0)) {
-            list.deinit(gpa);
-            return null;
-        }
-        for (list.items) |*s| s.* /= sum;
-        return try list.toOwnedSlice(gpa);
     }
 
     /// Set how a stacked row's run is divided (a grip between cards dragged).
@@ -641,7 +615,7 @@ pub const PaneStackState = struct {
         var best_n: usize = std.math.maxInt(usize);
         for (self.stacks) |st| {
             const index = itemIndex(st.items, id) orelse continue;
-            if (st.run.contains(index)) continue;
+            if (st.run.contains(index) and !(index < pin_mod.max_items and st.tucked.isSet(index))) continue;
             const n = paneCount(st.items);
             if (n < best_n) {
                 best = st;
@@ -674,7 +648,7 @@ pub const PaneStackState = struct {
             defer self.gpa.free(key);
             const p = self.pin(key) orelse continue;
             const index = itemIndex(row, id) orelse continue;
-            if (index < p.start or index >= p.start + p.count) return true;
+            if (!p.shows(index)) return true;
         }
         return false;
     }
@@ -810,7 +784,7 @@ pub const PaneStackState = struct {
             const key = try keyOf(a, row);
             const p = (if (findCarried(carried, key)) |i| carried[i].pin else self.pin(key)) orelse continue;
             const index = itemIndex(row, id) orelse continue;
-            const target = std.math.clamp(index, p.start, p.start + p.count - 1);
+            const target = p.nearestShown(index);
             if (target == index) continue;
             var best: ?Id = null;
             var best_rank: u32 = std.math.maxInt(u32);
@@ -839,14 +813,14 @@ pub const PaneStackState = struct {
             for (new, new_keys) |row, row_key| {
                 const origin = (try self.originOf(a, row, row_key, items, key, e.items, new_keys)) orelse continue;
                 const carried = p.carrying(origin);
-                const sizes = try carriedShares(a, p, carried, origin, e.shares);
+                const sizes = try shares_mod.carriedShares(a, p, carried, origin, e.shares);
                 if (findCarried(result.items, row_key)) |i| {
                     // A row carried into twice: a collapsed row, and a
                     // collapsed row nested in one of its items whose column
                     // emptied into it. What either minimized stays
                     // minimized: the run is what both show.
                     const earlier = &result.items[i];
-                    const both = intersecting(earlier.pin, carried, row.len);
+                    const both = shares_mod.intersecting(earlier.pin, carried, row.len);
                     if (!Pin.eql(both, earlier.pin)) earlier.shares = null;
                     earlier.pin = both;
                 } else {
@@ -1004,45 +978,6 @@ fn entryIn(gpa: Allocator, map: *Map, key: []const Id) Allocator.Error!*Entry {
     const gop = try map.getOrPut(gpa, owned);
     gop.value_ptr.* = .{};
     return gop.value_ptr;
-}
-
-/// The shares a carried run keeps: the slots on show keep their sizes when
-/// they are the same slots; a slot that joined the run shares it out evenly
-/// (null), and a slot that became several (a column merged into the row)
-/// shares its size out among them.
-fn carriedShares(a: Allocator, p: Pin, carried: ?Pin, origin: []const ?usize, old_in: ?[]const f64) Allocator.Error!?[]f64 {
-    const c = carried orelse return null;
-    const old = old_in orelse return null;
-    if (old.len != p.count) return null;
-    const slots = try a.alloc(usize, c.count);
-    var n: usize = 0;
-    for (c.start..c.start + c.count) |i| {
-        const o = origin[i] orelse continue;
-        if (o < p.start or o - p.start >= old.len) continue;
-        slots[n] = o - p.start;
-        n += 1;
-    }
-    if (n != c.count) return null;
-    const sizes = try a.alloc(f64, n);
-    var total: f64 = 0;
-    for (slots, sizes) |slot, *size| {
-        const shared = std.mem.count(usize, slots, &.{slot});
-        size.* = old[slot] / @as(f64, @floatFromInt(shared));
-        total += size.*;
-    }
-    if (sizes.len < 2 or !(total > 0)) return null;
-    for (sizes) |*size| size.* /= total;
-    return sizes;
-}
-
-/// The run two pins of a row of `n` both show; null is the whole row. When
-/// they share nothing, the first.
-fn intersecting(a: ?Pin, b: ?Pin, n: usize) ?Pin {
-    const lo = @max(if (a) |p| p.start else 0, if (b) |p| p.start else 0);
-    const hi = @min(if (a) |p| p.start + p.count else n, if (b) |p| p.start + p.count else n);
-    if (lo >= hi) return a;
-    if (hi - lo >= n) return null;
-    return .{ .start = lo, .count = hi - lo };
 }
 
 fn findCarried(carried: []const Carried, key: []const Id) ?usize {
@@ -1254,16 +1189,26 @@ test "pane_stack_state: rank is the place in the focus history" {
 
 test "pane_stack_state: a collapse keeps the sizes of the panes still on show" {
     const third: f64 = 1.0 / 3.0;
-    const collapsed = (try PaneStackState.restackShares(testing.allocator, &.{ 300, 600, 300 }, .{ .collapse = .trailing })).?;
-    defer testing.allocator.free(collapsed);
-    try testing.expectEqual(@as(usize, 2), collapsed.len);
-    try testing.expectApproxEqAbs(third, collapsed[0], 1e-12);
-    try testing.expectApproxEqAbs(2 * third, collapsed[1], 1e-12);
-    const expanded = (try PaneStackState.restackShares(testing.allocator, &.{ 400, 400 }, .{ .expand = .leading })).?;
-    defer testing.allocator.free(expanded);
-    try testing.expectEqual(@as(usize, 3), expanded.len);
-    for (expanded) |s| try testing.expectApproxEqAbs(third, s, 1e-12);
-    try testing.expect(try PaneStackState.restackShares(testing.allocator, &.{}, .{ .collapse = .leading }) == null);
+    var state = PaneStackState.init(testing.allocator);
+    defer state.deinit();
+    const ids = [_]Id{ 1, 2, 3, 4 };
+    const items = singles(4, &ids);
+    try state.restack(.{ .items = &items, .run = .{ .lo = 0, .hi = 2 }, .sizes = &.{ 300, 600, 300 } }, .{ .collapse = .trailing }, 1);
+    try expectShares(&state, &ids, &.{ third, 2 * third });
+    // Coming back, a pane gets an average slot.
+    try state.restack(.{ .items = &items, .run = .{ .lo = 1, .hi = 2 }, .sizes = &.{ 400, 400 } }, .{ .expand = .leading }, 1);
+    try expectShares(&state, &ids, &.{ third, third, third });
+    // Minimized mid-row (T4577): a blade where it stands, the panes either
+    // side keeping their sizes.
+    try state.restack(.{ .items = &items, .run = .{ .lo = 0, .hi = 2 }, .sizes = &.{ 300, 600, 300 } }, .{ .minimize = 1 }, 1);
+    try expectPin(&state, &ids, Pin.init(0, 3, tuckedSet(&.{1})));
+    try expectShares(&state, &ids, &.{ 0.5, 0.5 });
+}
+
+fn tuckedSet(items: []const usize) pin_mod.Set {
+    var s: pin_mod.Set = .initEmpty();
+    for (items) |i| s.set(i);
+    return s;
 }
 
 test "pane_stack_state: collapsing a row leaves the rows nested in it alone" {
@@ -1359,6 +1304,8 @@ test "pane_stack_state: the stack state round-trips by leaf position" {
     const old_items = singles(5, &old_ids);
     try collapsedToOne(&before, &old_items);
     try before.resize(.{ .items = &old_items, .run = .{ .lo = 2, .hi = 2 }, .sizes = &.{1} }, &.{1.0});
+    // Room for one: each focus brings its pane out in the other's place.
+    try before.noteItems(&old_items, 1);
     before.noteFocus(12);
     before.noteFocus(13);
 
@@ -1468,8 +1415,10 @@ test "pane_stack_state: focusing a minimized pane with no room slides the run to
     try state.restack(.{ .items = &items, .run = .{ .lo = 0, .hi = 2 } }, .{ .collapse = .trailing }, 1);
     try state.noteItems(&items, 2);
     state.noteFocus(ids[3]);
-    // b minimizes on the far edge.
-    try expectPin(&state, &ids, .{ .start = 2, .count = 2 });
+    // Only d comes out (T4577, Mac `withoutRoomThePaneOnShowNearestIt...`):
+    // b, nearest it, gives way where it stands, and c stays a blade - a b
+    // and c between a and d.
+    try expectPin(&state, &ids, Pin.init(0, 4, tuckedSet(&.{ 1, 2 })));
 }
 
 test "pane_stack_state: focusing a minimized pane with room restores the split" {
@@ -1498,18 +1447,18 @@ test "pane_stack_state: focusing a pane already in the run changes nothing" {
     try testing.expect(state.sharesFor(&ids) != null);
 }
 
-test "pane_stack_state: a focus before any layout uses the run as its room" {
-    // No capacity noted yet: the run's own size is the room, so the run
-    // slides rather than grows.
+test "pane_stack_state: a focus before any layout lets the row grow by one" {
+    // No room noted yet: one more on show is the room (Mac 9bc4487641
+    // `bringOnShow`, `most = pin.shown.count + 1`), so the strip comes out
+    // and nothing gives way - here that is the whole row.
     var state = PaneStackState.init(testing.allocator);
     defer state.deinit();
     const ids = [_]Id{ 1, 2, 3 };
     const items = singles(3, &ids);
     try state.restack(.{ .items = &items, .run = .{ .lo = 0, .hi = 2 }, .sizes = &.{ 1, 1, 1 } }, .{ .collapse = .trailing }, 1);
     state.noteFocus(3);
-    try expectPin(&state, &ids, .{ .start = 1, .count = 2 });
-    // Same number of slots: the sizes are kept.
-    try testing.expect(state.sharesFor(&ids) != null);
+    try expectPin(&state, &ids, null);
+    try testing.expect(state.sharesFor(&ids) == null);
 }
 
 test "pane_stack_state: a snapshot replays a drag from where it started" {
@@ -1530,7 +1479,7 @@ test "pane_stack_state: a snapshot replays a drag from where it started" {
     var collapsed = try state.snapshot(&ids);
     defer collapsed.deinit(testing.allocator);
     state.noteFocus(1);
-    try expectPin(&state, &ids, .{ .start = 0, .count = 2 });
+    try expectPin(&state, &ids, null);
     try state.restoreSnapshot(&ids, collapsed);
     try expectPin(&state, &ids, .{ .start = 1, .count = 2 });
 }
@@ -1638,12 +1587,16 @@ test "pane_stack_state: is the provider the layout reads" {
     try testing.expect(r1.leaf(4).?.is_tucked);
     try testing.expect(r1.leaf(3).?.is_tucked);
 
-    // Focusing the far strip brings it on show; the room is all four.
+    // Focusing the far strip brings it on show, and only it (T4577): 3
+    // stays a blade between 2 and 4.
     state.noteFocus(4);
     var r2 = try layout.compute(testing.allocator, &nodes, 6, rect, metrics, state.provider());
     defer r2.deinit();
     try testing.expect(!r2.leaf(4).?.is_tucked);
-    try testing.expectEqual(@as(usize, 0), r2.stacks.items.len);
+    try testing.expect(r2.leaf(3).?.is_tucked);
+    try testing.expectEqual(@as(usize, 1), r2.stacks.items.len);
+    try testing.expectEqual(Range{ .lo = 0, .hi = 3 }, r2.stacks.items[0].run);
+    try testing.expect(r2.stacks.items[0].tucked.isSet(2));
 }
 
 // -- tests: carrying a collapse over a tree change (T2083): Mac's
@@ -1891,8 +1844,9 @@ test "pane_stack_state: a pane added among the strips is a strip until it is foc
             try expectPin(&state, &key, .{ .start = 3, .count = 1 }); // a strip, unfocused
             state.noteFocus(9);
         }
-        // Focused, it comes out like any strip: the run grows to it.
-        try expectPin(&state, &key, .{ .start = 1, .count = 3 });
+        // Focused, it comes out like any strip, and only it (T4577): b
+        // stays a blade between x and c.
+        try expectPin(&state, &key, Pin.init(1, 3, tuckedSet(&.{2})));
     }
 }
 

@@ -2,9 +2,10 @@
 //! `PaneHeaderCommands.minimizing` / `minimizePane`, e7db2f5264).
 //!
 //! A double-click on a pane header - or the ... menu's "Minimize to Blade" -
-//! collapses the pane's row by one on the pane's side: the same restack a
-//! gutter drag makes. Only a pane at an END of its row's run on show can turn
-//! into a strip, because a run is contiguous; anywhere else the gesture only
+//! turns the pane into a blade WHERE IT STANDS (T4577, Mac 9bc4487641): at
+//! its row's edge from an end of the run on show, between its neighbours from
+//! anywhere else (`Restack.minimize`). Any pane on show with another on show
+//! beside it can; the last one on show cannot, and there the gesture only
 //! focuses and the menu row is disabled.
 //!
 //! Pure: the caller hands in the rows of the active tab's grid (its dividers'
@@ -17,6 +18,7 @@ const PaneStackState = @import("pane_stack_state.zig").PaneStackState;
 const Id = layout.Id;
 const Row = layout.Row;
 const Restack = layout.Restack;
+const Pin = layout.Pin;
 
 pub const Minimizing = struct {
     row: Row,
@@ -24,9 +26,9 @@ pub const Minimizing = struct {
 };
 
 /// The row `pane` would minimize in, and how: the innermost row (fewest
-/// panes) in which the pane is an item of its own, with the pane at one end
-/// of the run on show and something else on show beside it. Null when the
-/// pane cannot become a blade.
+/// panes) in which the pane is an item of its own, with the pane on show and
+/// something else on show beside it. Null when the pane cannot become a
+/// blade.
 pub fn minimizing(rows: []const Row, pane: Id) ?Minimizing {
     var pick: Pick = .{};
     for (rows) |row| pick.consider(row, pane);
@@ -63,26 +65,20 @@ const Pick = struct {
 
 fn decideRow(row: Row, pane: Id) ?Minimizing {
     const index = soleItemIndex(row, pane).?;
-    if (!row.run.contains(index) or row.run.count() <= 1) return null;
-    if (index == row.run.lo) return .{ .row = row, .change = .{ .collapse = .leading } };
-    if (index == row.run.hi) return .{ .row = row, .change = .{ .collapse = .trailing } };
-    return null;
+    const on = Pin.init(row.run.lo, row.run.count(), row.tucked);
+    if (!on.shows(index) or on.shownCount() <= 1) return null;
+    return .{ .row = row, .change = .{ .minimize = index } };
 }
 
 /// Where the caret goes once `pane` has folded away in `m.row`: the nearest
-/// item still on show (the neighbour on the side away from the fold), and
-/// within it - a nested column, say - a pane on show there, the one focused
-/// last first. Mac `keepFocusOnShow`.
+/// item still on show (the earlier on a tie), and within it - a nested
+/// column, say - a pane on show there, the one focused last first. Mac
+/// `keepFocusOnShow`.
 pub fn focusAfter(state: *const PaneStackState, m: Minimizing, pane: Id) ?Id {
     const index = soleItemIndex(m.row, pane) orelse return null;
-    const target = switch (m.change) {
-        .collapse => |side| switch (side) {
-            .leading => index + 1,
-            .trailing => if (index == 0) return null else index - 1,
-        },
-        .expand, .minimize => return null,
-    };
-    if (target >= m.row.items.len) return null;
+    const after = Pin.restacking(m.row.run, m.row.tucked, m.row.items.len, m.change) orelse return null;
+    const target = after.nearestShown(index);
+    if (target == index or target >= m.row.items.len) return null;
     var best: ?Id = null;
     var best_rank: u32 = std.math.maxInt(u32);
     var best_shown = false;
@@ -116,18 +112,35 @@ fn paneCount(row: Row) usize {
 
 const testing = std.testing;
 
-test "a pane at either end of a three-pane run minimizes toward its own side" {
+test "a pane at either end of a three-pane run becomes a blade at the row's edge" {
     const items = [_][]const Id{ &.{1}, &.{2}, &.{3} };
     const rows = [_]Row{.{ .items = &items, .run = .{ .lo = 0, .hi = 2 } }};
     const first = minimizing(&rows, 1).?;
-    try testing.expectEqual(layout.Side.leading, first.change.collapse);
+    try testing.expectEqual(@as(usize, 0), first.change.minimize);
+    try testing.expect(Pin.eql(Pin.restacking(rows[0].run, .initEmpty(), 3, first.change), Pin.init(1, 2, .initEmpty())));
     const last = minimizing(&rows, 3).?;
-    try testing.expectEqual(layout.Side.trailing, last.change.collapse);
+    try testing.expectEqual(@as(usize, 2), last.change.minimize);
+    try testing.expect(Pin.eql(Pin.restacking(rows[0].run, .initEmpty(), 3, last.change), Pin.init(0, 2, .initEmpty())));
 }
 
-test "a pane in the middle of its run cannot become a blade" {
+test "a pane in the middle of its run becomes a blade between its neighbours" {
+    // T4577, Mac 9bc4487641: it used to be refused - a run was contiguous.
     const items = [_][]const Id{ &.{1}, &.{2}, &.{3} };
     const rows = [_]Row{.{ .items = &items, .run = .{ .lo = 0, .hi = 2 } }};
+    const m = minimizing(&rows, 2).?;
+    try testing.expectEqual(@as(usize, 1), m.change.minimize);
+    var t: @import("pane_stack_pin.zig").Set = .initEmpty();
+    t.set(1);
+    try testing.expect(Pin.eql(Pin.restacking(rows[0].run, .initEmpty(), 3, m.change), Pin.init(0, 3, t)));
+}
+
+test "a pane on show between mid-row blades can minimize; one of the blades cannot" {
+    // a |b| c d: c minimizes into a second blade beside b.
+    const items = [_][]const Id{ &.{1}, &.{2}, &.{3}, &.{4} };
+    var t: @import("pane_stack_pin.zig").Set = .initEmpty();
+    t.set(1);
+    const rows = [_]Row{.{ .items = &items, .run = .{ .lo = 0, .hi = 3 }, .tucked = t }};
+    try testing.expectEqual(@as(usize, 2), minimizing(&rows, 3).?.change.minimize);
     try testing.expect(minimizing(&rows, 2) == null);
 }
 
@@ -142,8 +155,8 @@ test "the last pane on show cannot minimize, nor a pane already a strip" {
 test "the edge of a partly collapsed run is the run's edge, not the row's" {
     const items = [_][]const Id{ &.{1}, &.{2}, &.{3}, &.{4} };
     const rows = [_]Row{.{ .items = &items, .run = .{ .lo = 1, .hi = 2 } }};
-    try testing.expectEqual(layout.Side.leading, minimizing(&rows, 2).?.change.collapse);
-    try testing.expectEqual(layout.Side.trailing, minimizing(&rows, 3).?.change.collapse);
+    try testing.expectEqual(@as(usize, 1), minimizing(&rows, 2).?.change.minimize);
+    try testing.expectEqual(@as(usize, 2), minimizing(&rows, 3).?.change.minimize);
 }
 
 test "the innermost row the pane is an item of decides" {
@@ -158,9 +171,9 @@ test "the innermost row the pane is an item of decides" {
     const m = minimizing(&rows, 3).?;
     try testing.expectEqual(@as(usize, 2), m.row.items.len);
     try testing.expectEqual(@as(Id, 2), m.row.items[0][0]);
-    try testing.expectEqual(layout.Side.trailing, m.change.collapse);
+    try testing.expectEqual(@as(usize, 1), m.change.minimize);
     // Pane 1 is an item only of the outer row.
-    try testing.expectEqual(layout.Side.leading, minimizing(&rows, 1).?.change.collapse);
+    try testing.expectEqual(@as(usize, 0), minimizing(&rows, 1).?.change.minimize);
 }
 
 test "a pane in no row (a window's only pane) cannot minimize" {
@@ -174,6 +187,8 @@ test "the caret moves to the neighbour still on show, away from the fold" {
     const rows = [_]Row{.{ .items = &items, .run = .{ .lo = 0, .hi = 2 } }};
     try testing.expectEqual(@as(?Id, 2), focusAfter(&state, minimizing(&rows, 1).?, 1));
     try testing.expectEqual(@as(?Id, 2), focusAfter(&state, minimizing(&rows, 3).?, 3));
+    // From the middle, the nearest still on show - the earlier on a tie.
+    try testing.expectEqual(@as(?Id, 1), focusAfter(&state, minimizing(&rows, 2).?, 2));
 }
 
 test "within a neighbouring column the caret goes to the pane focused last" {

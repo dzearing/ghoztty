@@ -1,13 +1,13 @@
 {
     "guard":  "viewer-narrow-pane",
     "script":  "test/win32/viewer-narrow-pane.ps1",
-    "generated":  "2026-12-23T21:24:24-08:00",
-    "commit":  "a088cce6c3",
+    "generated":  "2026-12-23T23:02:37-08:00",
+    "commit":  "65fcbd0ad5",
     "uncommitted":  [
                         "src/apprt/win32/pane_stack_layout.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/pane_stack_layout.zig":  "8f7c248773096c870c5902f46643e7cee7c2201c3b1f4b28c8163ff39aa934c6",
+                  "src/apprt/win32/pane_stack_layout.zig":  "86ab0618e5b97d4e760254c7b35f774ebf835e13e2f7a1d3af2420a76d4f1b6c",
                   "src/apprt/win32/viewer_nav_layout.zig":  "a2cbe44d312b7fcbad2a92621a356f572d896a824bf03a29d97939d4bce2e034",
                   "src/apprt/win32/viewer_toc_layout.zig":  "9f24eedd78eb88d2083bf724ce8a96a1b928dd65044ef8f07e239f274d78679c",
                   "src/apprt/win32/viewer_toc_paint.zig":  "353c0802811f14858d91b2fbabcff40d41fdf63a673ebf5cedc041a858df1e40",

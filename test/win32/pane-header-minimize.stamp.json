@@ -1,22 +1,25 @@
 {
     "guard":  "pane-header-minimize",
     "script":  "test/win32/pane-header-minimize.ps1",
-    "generated":  "2026-12-23T16:17:15-08:00",
-    "commit":  "06c4110d75",
+    "generated":  "2026-12-23T22:54:42-08:00",
+    "commit":  "65fcbd0ad5",
     "uncommitted":  [
-                        "src/apprt/win32/window_pane_header_cmds.zig"
+                        "src/apprt/win32/pane_minimize.zig",
+                        "src/apprt/win32/pane_stack_state.zig",
+                        "src/apprt/win32/window_pane_header_cmds.zig",
+                        "test/win32/pane-header-minimize.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/pane_minimize.zig":  "957010c2d6009c16a44ccf2594a3362fa51e10f81190b02317dfbec6335068b5",
-                  "src/apprt/win32/pane_stack_state.zig":  "e388de448fe44bf976c51f6912833c48454a055d3b02a965c4b5921798f641fe",
+                  "src/apprt/win32/pane_minimize.zig":  "47f634eefcbd18f093bdfca6b72f321ad1f1ee4867706aca370cd88121aa7039",
+                  "src/apprt/win32/pane_stack_state.zig":  "9fd62af39ef55b9c7d1f1e08537f0f3fe28991c9e77070c17fd8a441705a1fed",
                   "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
                   "src/apprt/win32/window_pane_header.zig":  "d0d7be8101fa2756e0d5def27bc9b7a2d1575c8cb4e0151a25b2ffb538651c21",
-                  "src/apprt/win32/window_pane_header_cmds.zig":  "56a98007151e088cca4d49985be1ea31c6fe3d22e04c1ba1354cf6916da7505d",
+                  "src/apprt/win32/window_pane_header_cmds.zig":  "93c0baaede26ecc9602acfde4e8c9d06ac575b4ee15ebc5bf5918366ebf9559e",
                   "src/apprt/win32/window_stack_state.zig":  "6719c9046c0c621aae91d71915f4f18cd89e83c86f0100cb091b94ca7d55bcba",
                   "src/apprt/win32/window_wndproc.zig":  "dd60a5d52e1be67f7ab819385f872f1e64d4706dc036c1b06bf7e21aed51fd6f",
-                  "test/win32/pane-header-minimize.ps1":  "0c3094a7f48a969e1e47e6805e54daeeb3d00ec3ec35c57e9ebfcc3a797f7593"
+                  "test/win32/pane-header-minimize.ps1":  "f8c6a19c1a985655d9e130b5444e987709ae5a43f0a2ac1f41d22451f1161232"
               },
     "code":  {
-                 "test/win32/pane-header-minimize.ps1":  "code1:62066e5300ccfe3388c4dba5ef95dc34c9363ec41b30a3de9c2830b806375386"
+                 "test/win32/pane-header-minimize.ps1":  "code1:3769075df11d945ceecdd8737a8c18478d8af6b3dbde19e8b1a1fc1ad7ff9f8c"
              }
 }

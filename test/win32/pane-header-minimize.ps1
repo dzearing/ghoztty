@@ -1,7 +1,7 @@
 # T4281 acceptance: a DOUBLE-CLICK on a pane header minimizes the pane into a
-# blade (Mac `PaneHeaderCommands.minimizePane`, e7db2f5264) - but only a pane
-# at an END of its row's run on show; anywhere else the double-click only
-# focuses.
+# blade (Mac `PaneHeaderCommands.minimizePane`, e7db2f5264) WHERE IT STANDS:
+# at the row's edge from an end of the run on show, between its neighbours
+# from the middle (T4577, Mac 9bc4487641). Only the last pane on show cannot.
 #
 # THE GAP. On Mac, double-clicking a pane's header collapses its row by one on
 # the pane's side - the same restack a gutter drag makes - and the caret moves
@@ -12,16 +12,18 @@
 # `minimized` (T2103) and `focused`; the keyboard focus is read from the GUI
 # thread; the pane windows' widths say the panes still on show took the room.
 #
-# Claims (three panes side by side: L | M | R):
-#   A) a double-click on M's header (the MIDDLE of the run) minimizes nothing,
-#      and M is the focused pane
-#   B) a double-click on R's header (the run's trailing end) minimizes R, and
-#      only R
-#   C) the caret moves off the blade to M, the nearest pane on show - in the
+# Claims (four panes side by side: L | M | N | R):
+#   A) a double-click on M's header (the MIDDLE of the run) minimizes M, and
+#      only M - a blade between L and N, logged as the middle - and L and N
+#      stay on show either side of it (T4577; before it, the middle only
+#      focused)
+#   B) a double-click on R's header (the run's trailing end) minimizes R too,
+#      and only R joins M
+#   C) the caret moves off the blade to N, the nearest pane on show - in the
 #      model AND the keyboard
-#   D) M widens: the panes on show take the room R gave up
+#   D) N widens: the panes on show take the room R gave up
 #   E) a double-click on L's header (the leading end) minimizes L too
-#   F) M, now the last pane on show, cannot be minimized: a double-click on its
+#   F) N, now the last pane on show, cannot be minimized: a double-click on its
 #      header leaves it on show
 #
 # -NegativeControl double-clicks R's BODY (below its header) for claim B, where
@@ -162,37 +164,41 @@ try {
     if ($app.Process -and $app.Process.HasExited) { Write-TestAssertedNothing -Reason 'GUI died at launch' }
     $top = Wait-TestWindow -ProcessId ([int]$app.Pid) -Class 'GhozttyWindow'
     if ($top -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'top window not found' }
-    Set-TestWindowSize -Window $top -Width 1500 -Height 800 | Out-Null
+    Set-TestWindowSize -Window $top -Width 1800 -Height 800 | Out-Null
     Start-Sleep -Milliseconds 500  # settle: the resize relayout lands on the app loop, unobservable from here before the split
     & $exe +split --direction=right --name=phm_mid | Out-Null
     [void](Wait-PaneCount $top 2)
-    & $exe +split --direction=right --name=phm_right --pane=phm_mid | Out-Null
-    $boxes = Wait-PaneCount $top 3
-    Start-Sleep -Milliseconds 800  # settle: the third pane exists; its placement pass is what the boxes below read
+    & $exe +split --direction=right --name=phm_next --pane=phm_mid | Out-Null
+    [void](Wait-PaneCount $top 3)
+    & $exe +split --direction=right --name=phm_right --pane=phm_next | Out-Null
+    $boxes = Wait-PaneCount $top 4
+    Start-Sleep -Milliseconds 800  # settle: the fourth pane exists; its placement pass is what the boxes below read
     $boxes = Get-PaneBoxes $top
-    Assert ($boxes.Count -eq 3) "setup: three panes side by side (got $($boxes.Count))"
-    if ($boxes.Count -ne 3) { Write-TestAssertedNothing -Reason 'the splits never produced three panes' }
+    Assert ($boxes.Count -eq 4) "setup: four panes side by side (got $($boxes.Count))"
+    if ($boxes.Count -ne 4) { Write-TestAssertedNothing -Reason 'the splits never produced four panes' }
     Assert (-not (Test-TestDesktopLeak -ProcessId ([int]$app.Pid))) 'GUI is NOT enumerable on the interactive desktop'
     $leaves = Get-ListLeaves
-    Assert ($leaves.Count -eq 3 -and @($leaves | Where-Object Minimized).Count -eq 0) 'setup: +list reports three leaves, none minimized'
+    Assert ($leaves.Count -eq 4 -and @($leaves | Where-Object Minimized).Count -eq 0) 'setup: +list reports four leaves, none minimized'
     # Named by place, not by the split that made them: the tree walk +list does
     # reads a row left to right, whichever pane each split happened to divide.
-    $nL = $leaves[0].Name; $nM = $leaves[1].Name; $nR = $leaves[2].Name
-    Write-Host "      leaves left to right: $nL | $nM | $nR"
-    $L = $boxes[0]; $M = $boxes[1]; $R = $boxes[2]
+    $nL = $leaves[0].Name; $nM = $leaves[1].Name; $nN = $leaves[2].Name; $nR = $leaves[3].Name
+    Write-Host "      leaves left to right: $nL | $nM | $nN | $nR"
+    $L = $boxes[0]; $M = $boxes[1]; $N = $boxes[2]; $R = $boxes[3]
     foreach ($b in $boxes) { Write-Host "      pane: left=$($b.Left) top=$($b.Top) w=$($b.Width) hwnd=$($b.Hwnd)" }
     $dpi = Get-TestWindowDpi -Window $top
     $band = [int][math]::Round(30.0 * ($dpi / 96.0), [MidpointRounding]::AwayFromZero)
 
-    # --- Claim A: the middle of the run only focuses -----------------------
-    $minBefore = Get-LogCount 'pane header minimize pane='
+    # --- Claim A: the middle of the run becomes a blade where it stands ------
     Assert (Send-HeaderDoubleClick $top $M $band) 'A: double-click on the middle pane''s header delivered'
-    $leaves = Wait-Leaves { param($l) ($l | Where-Object { $_.Name -eq $nM -and $_.Focused }) -ne $null } 4
-    Start-Sleep -Milliseconds 600  # settle: claim A asserts NOTHING folded, so there is no change to poll for
-    $leaves = Get-ListLeaves
-    Assert (@($leaves | Where-Object Minimized).Count -eq 0) "A: nothing minimized ($(@($leaves | Where-Object Minimized | ForEach-Object Name) -join ','))"
-    Assert ((Get-Leaf $nM).Focused) 'A: the middle pane is the focused one'
-    Assert ((Get-LogCount 'pane header minimize pane=') -eq $minBefore) 'A: no minimize was logged'
+    $leaves = Wait-Leaves { param($l) ($l | Where-Object { $_.Name -eq $nM -and $_.Minimized }) -ne $null } 5
+    $minimized = @($leaves | Where-Object Minimized | ForEach-Object Name)
+    Assert ($minimized.Count -eq 1 -and $minimized[0] -eq $nM) "A: the middle pane, and only it, is minimized (minimized: $($minimized -join ','))"
+    Assert ((Get-LogCount 'pane header minimize pane=.*side=middle') -ge 1) 'A: logged as a fold in the middle of the run'
+    Start-Sleep -Milliseconds 700  # settle: the fold's glide lands before the boxes are read
+    $mid = Get-PaneBoxes $top
+    $lA = $mid | Where-Object { $_.Hwnd -eq $L.Hwnd } | Select-Object -First 1
+    $nA = $mid | Where-Object { $_.Hwnd -eq $N.Hwnd } | Select-Object -First 1
+    Assert ($lA -and $nA -and $lA.Left -lt $nA.Left) 'A: L and N stay on show either side of the blade'
 
     # --- Claims B-D: the trailing end folds into a blade --------------------
     if ($NegativeControl) {
@@ -202,28 +208,28 @@ try {
     }
     $leaves = Wait-Leaves { param($l) ($l | Where-Object { $_.Name -eq $nR -and $_.Minimized }) -ne $null } 5
     $minimized = @($leaves | Where-Object Minimized | ForEach-Object Name)
-    Assert ($minimized.Count -eq 1 -and $minimized[0] -eq $nR) "B: the right pane, and only it, is minimized (minimized: $($minimized -join ','))"
+    Assert ($minimized.Count -eq 2 -and ($minimized -contains $nR) -and ($minimized -contains $nM)) "B: the right pane joins the middle one, and only it (minimized: $($minimized -join ','))"
     if ($NegativeControl) { throw 'negative control: claim B has been scored; stopping' }
     Assert ((Get-LogCount 'pane header minimize pane=.*side=trailing') -ge 1) 'B: the fold was the row''s trailing collapse'
 
-    $leaves = Wait-Leaves { param($l) ($l | Where-Object { $_.Name -eq $nM -and $_.Focused }) -ne $null } 3
-    Assert ((Get-Leaf $nM).Focused) 'C: the model''s caret moved to the middle pane, the nearest on show'
+    $leaves = Wait-Leaves { param($l) ($l | Where-Object { $_.Name -eq $nN -and $_.Focused }) -ne $null } 3
+    Assert ((Get-Leaf $nN).Focused) 'C: the model''s caret moved to N, the nearest pane on show'
     $kb = 0
     for ($t = 0; $t -lt 20; $t++) {
         $kb = [int64](Get-TestFocusedWindow -Window $top)
-        if ($kb -eq $M.Hwnd) { break }
+        if ($kb -eq $N.Hwnd) { break }
         Start-Sleep -Milliseconds 100
     }
-    Assert ($kb -eq $M.Hwnd) "C: the keyboard followed it (focused=$kb, middle=$($M.Hwnd))"
+    Assert ($kb -eq $N.Hwnd) "C: the keyboard followed it (focused=$kb, N=$($N.Hwnd))"
 
     $deadline = (Get-Date).AddSeconds(4)
     do {
         $now = Get-PaneBoxes $top
-        $m2 = $now | Where-Object { $_.Hwnd -eq $M.Hwnd } | Select-Object -First 1
-        if ($m2 -and $m2.Width -gt $M.Width + 50) { break }
+        $m2 = $now | Where-Object { $_.Hwnd -eq $N.Hwnd } | Select-Object -First 1
+        if ($m2 -and $m2.Width -gt $N.Width + 50) { break }
         Start-Sleep -Milliseconds 150
     } while ((Get-Date) -lt $deadline)
-    Assert ($m2 -and $m2.Width -gt $M.Width + 50) "D: the middle pane widened into the room (was $($M.Width) px, now $($m2.Width) px)"
+    Assert ($m2 -and $m2.Width -gt $N.Width + 50) "D: N widened into the room (was $($N.Width) px, now $($m2.Width) px)"
 
     # --- Claim E: the leading end folds too -------------------------------
     $l2 = (Get-PaneBoxes $top) | Where-Object { $_.Hwnd -eq $L.Hwnd } | Select-Object -First 1
@@ -235,12 +241,12 @@ try {
 
     # --- Claim F: the last pane on show stays ------------------------------
     Start-Sleep -Milliseconds 700  # settle: the fold's glide lands before M's box is read for the click
-    $m3 = (Get-PaneBoxes $top) | Where-Object { $_.Hwnd -eq $M.Hwnd } | Select-Object -First 1
-    if (-not $m3) { $m3 = $M }
+    $m3 = (Get-PaneBoxes $top) | Where-Object { $_.Hwnd -eq $N.Hwnd } | Select-Object -First 1
+    if (-not $m3) { $m3 = $N }
     $minBefore = Get-LogCount 'pane header minimize pane='
     Assert (Send-HeaderDoubleClick $top $m3 $band) 'F: double-click on the last pane on show delivered'
     Start-Sleep -Milliseconds 900  # settle: claim F asserts NOTHING folded, so there is no change to poll for
-    Assert (-not (Get-Leaf $nM).Minimized) 'F: the last pane on show is not minimized'
+    Assert (-not (Get-Leaf $nN).Minimized) 'F: the last pane on show is not minimized'
     Assert ((Get-LogCount 'pane header minimize pane=') -eq $minBefore) 'F: no minimize was logged'
     Complete-TestBody
 } catch {

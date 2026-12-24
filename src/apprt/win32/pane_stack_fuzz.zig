@@ -252,7 +252,7 @@ const Fuzz = struct {
         var it = self.state.rows.iterator();
         while (it.next()) |kv| {
             const p = kv.value_ptr.pin orelse continue;
-            try lines.append(a, try std.fmt.allocPrint(a, "{any}={d}+{d}", .{ kv.key_ptr.*, p.start, p.count }));
+            try lines.append(a, try std.fmt.allocPrint(a, "{any}={d}+{d}~{x}", .{ kv.key_ptr.*, p.start, p.count, p.tucked.mask }));
         }
         std.mem.sort([]const u8, lines.items, {}, lessString);
         return std.mem.join(a, "; ", lines.items);
@@ -268,7 +268,7 @@ const Fuzz = struct {
             const p = self.state.pin(try stack_state.keyOf(a, row));
             for (row, 0..) |item, i| {
                 if (i > 0) try w.writeAll(" ");
-                const in_run = if (p) |pin| i >= pin.start and i < pin.start + pin.count else false;
+                const in_run = if (p) |pin| pin.shows(i) else false;
                 if (in_run) try w.writeAll("[");
                 for (item, 0..) |id, j| try w.print("{s}{d}", .{ if (j > 0) "," else "", id });
                 if (in_run) try w.writeAll("]");
@@ -486,7 +486,7 @@ fn unexcused(a: Allocator, f: *Fuzz, before: []const Id, pane: Id, rows_before: 
             if (!has(pr.key, id) or !has(pr.key, pane)) continue;
             var only = true;
             for (pr.pin.start..pr.pin.start + pr.pin.count) |i| {
-                if (!has(pr.row[i], pane)) only = false;
+                if (pr.pin.shows(i) and !has(pr.row[i], pane)) only = false;
             }
             const rest = try minus(a, pr.key, &.{}, pane);
             const survived = for (keys_after.items) |k| {

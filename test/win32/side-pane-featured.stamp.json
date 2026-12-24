@@ -1,14 +1,15 @@
 {
     "guard":  "side-pane-featured",
     "script":  "test/win32/side-pane-featured.ps1",
-    "generated":  "2026-12-23T21:23:52-08:00",
-    "commit":  "a088cce6c3",
+    "generated":  "2026-12-23T23:00:27-08:00",
+    "commit":  "65fcbd0ad5",
     "uncommitted":  [
-                        "src/apprt/win32/pane_stack_layout.zig"
+                        "src/apprt/win32/pane_stack_layout.zig",
+                        "src/apprt/win32/pane_stack_state.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/pane_stack_layout.zig":  "8f7c248773096c870c5902f46643e7cee7c2201c3b1f4b28c8163ff39aa934c6",
-                  "src/apprt/win32/pane_stack_state.zig":  "e388de448fe44bf976c51f6912833c48454a055d3b02a965c4b5921798f641fe",
+                  "src/apprt/win32/pane_stack_layout.zig":  "86ab0618e5b97d4e760254c7b35f774ebf835e13e2f7a1d3af2420a76d4f1b6c",
+                  "src/apprt/win32/pane_stack_state.zig":  "9fd62af39ef55b9c7d1f1e08537f0f3fe28991c9e77070c17fd8a441705a1fed",
                   "src/apprt/win32/Window.zig":  "e943b56f4c38bd09debfb91f245b1591c61edf0e8eee7a4fabe42fd67af7ceef",
                   "src/apprt/win32/window_wndproc.zig":  "dd60a5d52e1be67f7ab819385f872f1e64d4706dc036c1b06bf7e21aed51fd6f",
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa"

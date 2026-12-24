@@ -24,10 +24,12 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const layout = @import("pane_stack_layout.zig");
 const stack_state = @import("pane_stack_state.zig");
+const pin_mod = @import("pane_stack_pin.zig");
 
 const Id = layout.Id;
 const Row = layout.Row;
 const Range = layout.Range;
+const Pin = layout.Pin;
 const RowRatio = layout.RowRatio;
 const PaneStackState = stack_state.PaneStackState;
 
@@ -45,8 +47,9 @@ pub const RowDrag = struct {
     offset: f64,
     /// Each item's size when the drag began; null for a strip.
     sizes: []const ?f64,
-    /// The run the last step left on show.
+    /// The run the last step left on show, and its mid-row blades.
     run: Range,
+    tucked: pin_mod.Set = .initEmpty(),
     /// The row's shares, one per item, when the last step left all of it on
     /// show: what the window sizes the tree's splits of the row by.
     shares: []f64,
@@ -80,9 +83,12 @@ pub const RowDrag = struct {
         copy.minimums = try a.dupe(f64, row.minimums);
         const sizes = try a.alloc(?f64, row.items.len);
         @memset(sizes, null);
-        for (0..row.run.count()) |k| {
-            const i = row.run.lo + k;
+        // One size per item on show, mid-row blades skipped (T4577).
+        var k: usize = 0;
+        for (row.run.lo..row.run.hi + 1) |i| {
+            if (i < pin_mod.max_items and row.tucked.isSet(i)) continue;
             if (i < sizes.len and k < row.sizes.len) sizes[i] = row.sizes[k];
+            k += 1;
         }
         const key = try copy.key(a);
         const shares = try a.alloc(f64, row.items.len);
@@ -98,6 +104,7 @@ pub const RowDrag = struct {
             .offset = offset,
             .sizes = sizes,
             .run = row.run,
+            .tucked = row.tucked,
             .shares = shares,
             .origin = origin,
         };
@@ -128,10 +135,11 @@ pub const RowDrag = struct {
         defer self.gpa.free(d.sizes);
         if (self.isOrigin(d)) {
             try state.restore(&self.origin);
-        } else try state.show(self.row, d.run, d.sizes);
-        const restacked = d.run.lo != self.run.lo or d.run.hi != self.run.hi;
+        } else try state.show(self.row, d.run, d.tucked, d.sizes);
+        const restacked = d.run.lo != self.run.lo or d.run.hi != self.run.hi or d.tucked.mask != self.tucked.mask;
         self.run = d.run;
-        const all = d.run.count() == self.row.items.len and d.sizes.len == self.shares.len;
+        self.tucked = d.tucked;
+        const all = d.showsAll(self.row.items.len) and d.sizes.len == self.shares.len;
         if (all) {
             var total: f64 = 0;
             for (d.sizes) |s| total += s;
@@ -159,6 +167,7 @@ pub const RowDrag = struct {
     /// Whether `d` is the row as the drag found it.
     fn isOrigin(self: *const RowDrag, d: layout.Dragged) bool {
         if (d.run.lo != self.row.run.lo or d.run.hi != self.row.run.hi) return false;
+        if (d.tucked.mask != self.row.tucked.mask) return false;
         if (d.sizes.len != self.row.sizes.len) return false;
         for (d.sizes, self.row.sizes) |x, y| if (@abs(x - y) > 1e-6) return false;
         return true;
@@ -174,7 +183,7 @@ pub const RowDrag = struct {
             if (std.mem.indexOfScalar(Id, item, focused) != null) break i;
         } else return null;
         if (p.count == 0) return null;
-        const target = std.math.clamp(index, p.start, p.start + p.count - 1);
+        const target = p.nearestShown(index);
         if (target == index) return null;
         // A pane folded into a strip of a stack nested in the item (a column
         // whose own row is collapsed) is no place for the caret, however
@@ -209,14 +218,28 @@ pub const RowDrag = struct {
 /// `splitDidDragStack`.
 pub fn gripBoundary(h: layout.StackHandle) usize {
     return switch (h.kind) {
-        .between => |slot| h.row.run.lo + slot + 1,
+        // The second card: the (slot + 1)th item on show (T4577).
+        .between => |slot| nthShown(h.row, slot + 1),
         .expand => |side| switch (side) {
             .leading => h.row.run.lo,
             .trailing => h.row.run.hi + 1,
         },
-        // Beside mid-row blades (T4576); resizing across them is T4577's.
+        // Beside mid-row blades (T4576): the panes across them resize, the
+        // blades riding along (T4577, `pane_stack_dragged.zig`).
         .beside => |boundary| boundary,
     };
+}
+
+/// The row index of the `k`th item on show in `row` (mid-row blades
+/// skipped).
+fn nthShown(row: Row, k: usize) usize {
+    var seen: usize = 0;
+    for (row.run.lo..row.run.hi + 1) |i| {
+        if (i < pin_mod.max_items and row.tucked.isSet(i)) continue;
+        if (seen == k) return i;
+        seen += 1;
+    }
+    return row.run.hi;
 }
 
 /// What a double-click on a grip did (`evenRun`).
@@ -239,7 +262,7 @@ pub fn evenRun(gpa: Allocator, state: *PaneStackState, h: layout.StackHandle) Al
         .expand, .beside => return null,
     }
     const row = h.row;
-    const n = row.run.count();
+    const n = row.run.count() - row.tucked.count();
     if (n == 0) return null;
     if (n >= row.items.len) {
         const shares = try gpa.alloc(f64, row.items.len);
@@ -249,7 +272,7 @@ pub fn evenRun(gpa: Allocator, state: *PaneStackState, h: layout.StackHandle) Al
     const even = try gpa.alloc(f64, n);
     defer gpa.free(even);
     @memset(even, 1);
-    try state.show(row, row.run, even);
+    try state.show(row, row.run, row.tucked, even);
     return .run;
 }
 
@@ -372,7 +395,7 @@ test "grip between cards: resizes the pair, folds on its far side, and never bri
     row.run = .{ .lo = 0, .hi = 1 };
     row.sizes = &.{ 554, 554 };
     row.extent = 1164;
-    try state.show(row, row.run, row.sizes);
+    try state.show(row, row.run, row.tucked, row.sizes);
     // The grip between a and b sits at 559.
     var drag = try RowDrag.begin(testing.allocator, &state, row, 1, 559);
     defer drag.deinit(&state);
@@ -403,7 +426,7 @@ test "grip at the run's edge: pulled out brings the strip out alone, the other s
     row.run = .{ .lo = 0, .hi = 1 };
     row.sizes = &.{ 554, 554 };
     row.extent = 1164;
-    try state.show(row, row.run, row.sizes);
+    try state.show(row, row.run, row.tucked, row.sizes);
     const at = 1164.0 - 46.0 + 5.0;
     var drag = try RowDrag.begin(testing.allocator, &state, row, 2, at);
     defer drag.deinit(&state);
@@ -449,7 +472,7 @@ test "T2409 even run: three uneven cards and two folded blades, a grip between c
         .gap = 10,
         .peek = 36,
     };
-    try state.show(row, row.run, row.sizes);
+    try state.show(row, row.run, row.tucked, row.sizes);
     // Either grip between cards: the same even run.
     for ([_]usize{ 0, 1 }) |slot| {
         const done = (try evenRun(testing.allocator, &state, gripOf(row, .{ .between = slot }))) orelse
@@ -489,7 +512,7 @@ test "T2409 even run: a grip where the run meets its strips has no double-click"
     row.run = .{ .lo = 0, .hi = 1 };
     row.sizes = &.{ 700, 408 };
     row.extent = 1164;
-    try state.show(row, row.run, row.sizes);
+    try state.show(row, row.run, row.tucked, row.sizes);
     try testing.expect((try evenRun(testing.allocator, &state, gripOf(row, .{ .expand = .trailing }))) == null);
     const shares = state.sharesFor(&key_3) orelse return error.TestExpectedShares;
     try testing.expectApproxEqAbs(@as(f64, 700.0 / 1108.0), shares[0], 1e-9);
@@ -589,4 +612,60 @@ test "focus: T2284 the caret goes to the pane on show in a column, not one folde
     _ = try drag.moved(&state, 700);
     // c folded; the column is nearest, and b is what shows of it.
     try testing.expectEqual(@as(?Id, 2), drag.focusAfterRestack(&state, 3));
+}
+
+/// a |b|c| e d in 1630: a and d on show at 769, b and c blades between them
+/// (T4577, Mac `bladesBetween`).
+fn bladesBetween() Row {
+    var t: pin_mod.Set = .initEmpty();
+    t.set(1);
+    t.set(2);
+    return .{
+        .items = &items_4,
+        .run = .{ .lo = 0, .hi = 3 },
+        .tucked = t,
+        .sizes = &.{ 769, 769 },
+        .extent = 1630,
+        .minimums = &.{ 300, 300, 300, 300 },
+        .gap = 10,
+        .peek = 36,
+    };
+}
+const items_4 = [_][]const Id{ &.{1}, &.{2}, &.{3}, &.{4} };
+
+test "beside: a grip beside mid-row blades resizes the panes across them, the blades riding along" {
+    var state = PaneStackState.init(testing.allocator);
+    defer state.deinit();
+    const row = bladesBetween();
+    const handle: layout.StackHandle = .{ .row = row, .direction = .horizontal, .frame = .{ .x = 0, .y = 0, .w = 1630, .h = 600 }, .position = 774, .kind = .{ .beside = 1 }, .gutter = .{ .x = 0, .y = 0, .w = 0, .h = 0 } };
+    try testing.expectEqual(@as(usize, 1), gripBoundary(handle));
+    var drag = try RowDrag.begin(testing.allocator, &state, row, gripBoundary(handle), 0);
+    defer drag.deinit(&state);
+    // Right: a grows, d narrows, b and c stay blades between them.
+    const step = try drag.moved(&state, 1000);
+    try testing.expect(!step.all_shown and !step.restacked);
+    const key = [_]Id{ 1, 2, 3, 4 };
+    const p = state.pin(&key).?;
+    try testing.expect(Pin.eql(p, Pin.init(0, 4, row.tucked)));
+    const shares = state.sharesFor(&key).?;
+    try testing.expectApproxEqAbs(@as(f64, 995) / (995 + 1630 - 1005 - 82), shares[0], 1e-9);
+    // Past d's minimum it tucks at the edge; b and c never come out.
+    try testing.expect((try drag.moved(&state, 1300)).restacked);
+    try testing.expect(Pin.eql(state.pin(&key).?, Pin.init(0, 1, .initEmpty())));
+}
+
+test "between: a grip between cards either side of mid-row blades names the card after it" {
+    // a b |c| d: the grip between a and b is slot 0; between b and d there is
+    // none (the blade's gutters are beside grips). With c tucked, slot 1 is
+    // past b, at d.
+    var t: pin_mod.Set = .initEmpty();
+    t.set(2);
+    var row = bladesBetween();
+    row.tucked = t;
+    row.sizes = &.{ 500, 500, 500 };
+    const h: layout.StackHandle = .{ .row = row, .direction = .horizontal, .frame = .{ .x = 0, .y = 0, .w = 1630, .h = 600 }, .position = 0, .kind = .{ .between = 0 }, .gutter = .{ .x = 0, .y = 0, .w = 0, .h = 0 } };
+    try testing.expectEqual(@as(usize, 1), gripBoundary(h));
+    var h2 = h;
+    h2.kind = .{ .between = 1 };
+    try testing.expectEqual(@as(usize, 3), gripBoundary(h2));
 }
