@@ -8,7 +8,7 @@
 2100	macos/Sources/Features/Remote/MachineChooserView.swift	baseline 2026-12-16
 1700	macos/Sources/Features/Remote/RemoteActivityMonitorView.swift	baseline 2026-12-16
 1900	macos/Sources/Features/Splits/SplitTree.swift	baseline 2026-12-16
-4600	macos/Sources/Features/Terminal/BaseTerminalController.swift	baseline 2026-12-16
+4700	macos/Sources/Features/Terminal/BaseTerminalController.swift	adopted 2026-12-23: T4574: merge of origin/main 8622bb7c43 (Mac 9bc4487641) grew BaseTerminalController.swift 4600 -> 4610; Mac-side code, not this seat's to split
 2300	macos/Sources/Features/Terminal/TerminalController.swift	baseline 2026-12-16
 4100	macos/Sources/Features/Viewer/ViewerView.swift	baseline 2026-12-16
 2600	macos/Sources/Ghostty/Ghostty.App.swift	baseline 2026-12-16
