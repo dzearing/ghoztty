@@ -1,0 +1,21 @@
+{
+  "version": "1.60.1",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "New panes open before the focused one on Windows: Ctrl+D splits left, Ctrl+Shift+D up, the pane menu offers Split Left / Split Up, and the sidebar + adds to the left." },
+        { "text": "A stacked row is now laid out piece by piece, so blades the user leaves between two panes can sit between them." },
+        { "text": "Bringing out one minimized pane brings out only that pane, and a pane in the middle of a row can minimize where it stands." },
+        { "text": "A pane that steps aside to make room in a stacked row now moves to the row's edge." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A grow drag beside a viewer no longer uncovers the viewer's host window as a black strip beside its card." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The rules for a new pane's two-beat arrival are in place for Windows: room first, then a 0.32s fade." },
+        { "text": "A split can arrive in two beats on Windows: the neighbour glides aside, then the new pane fades in." }
+      ] }
+  ]
+}
