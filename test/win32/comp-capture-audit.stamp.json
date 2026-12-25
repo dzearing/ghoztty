@@ -1,13 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-24T22:08:08-08:00",
-    "commit":  "fe5703ac83",
+    "generated":  "2026-12-24T23:28:53-08:00",
+    "commit":  "41b01fe598",
     "uncommitted":  [
-                        "test/win32/pane-arrival-fade.ps1",
-                        "test/win32/pane-stack-strip-hold.ps1",
-                        "test/win32/session-blades-update.ps1",
-                        "test/win32/stash-restore.ps1"
+                        "test/win32/session-blades.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -472,7 +469,7 @@
                   "test/win32/self-spawn-audit.ps1":  "f7be29f3b35947dbefe27866db48ad4524996c2486c748a0641c5012f1acb13a",
                   "test/win32/send-keys-bracketed.ps1":  "f8aae8f9e1c3d3ca0c4bbdbea9e1c063a384a40992cf41d87278d4064c9c1c70",
                   "test/win32/send-keys-soak.ps1":  "c1e52a71d459c9a34b0b89d7a6083a3deddc3003c193fda14d96493fbb1994d9",
-                  "test/win32/session-blades.ps1":  "4407b071be3eb116a67e18f756b4c1551ad8f63c4282a448fb3b6496f19a6338",
+                  "test/win32/session-blades.ps1":  "3a8e59741f7550aac6e0171801bb367c6c554b2efc98fbc2d9b1a53cdaeaed7d",
                   "test/win32/session-blades-update.ps1":  "bdc95e074185696611b68206665e6b39c49f305f47d3bd7121879d3c8a5f3784",
                   "test/win32/session-close.ps1":  "cfb0e628f888ef54446b92b79658c32f7da72055f8686bc93ea61de32b3b26e8",
                   "test/win32/session-crash-recover.ps1":  "28370a624fb060b264f6dc0e3e877078b3348902aa801812fd91a3f9f2150946",

@@ -747,6 +747,14 @@ test "T3126: a Mac window's blades and focus history come across onto its tab" {
     try testing.expectEqualSlices(u32, &.{ 2, 0 }, ps.recency);
     const windows = try groupIntoWindows(arena, &.{e});
     try testing.expectEqual(@as(u32, 1), windows[0].tabs[0].pane_stack.?.rows[0].count);
+    try testing.expect(ps.rows[0].tucked == null);
+
+    // Blades mid-row (T4578, Mac 9bc4487641 `Persisted.Row.tucked`).
+    const mid = try translate(arena,
+        \\{"id":"e","paneStack":{"rows":[{"leaves":[0,1,2,3],"start":0,"count":4,"tucked":[1,2]}],
+        \\"recency":[0]},"tree":{"leaf":{"_0":{"sessionID":"aaaa"}}}}
+    );
+    try testing.expectEqualSlices(u32, &.{ 1, 2 }, mid.pane_stack.?.rows[0].tucked.?);
 
     // A blob from before the field, or a garbled one, keeps every row side
     // by side - and the window.

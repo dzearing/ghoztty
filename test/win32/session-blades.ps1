@@ -35,6 +35,10 @@
 #      workspace and back leaves the row exactly as it was - s1 the only pane
 #      on show in every sample of the shared window, the caret on s1, no
 #      stack glide and no blade brought out by focus in the app's log
+#   H) T4578 (Mac 9bc4487641): a row saved with blades in its MIDDLE (s1, s2
+#      tucked between P and s3) comes back with them as blades, and the
+#      app re-saves `tucked`; run between C and D, which then read the row
+#      as C left it
 #   G) T3210: a `+split --focus` aimed into the PARKED workspace's collapsed
 #      row puts that workspace back on show with the new pane on show and
 #      holding the caret; the split's parked layout already brought it out,
@@ -277,6 +281,47 @@ try {
     Assert-Blades 'C'
     Stop-App
 
+    # ---- H: blades in the MIDDLE of the row come back (T4578) -----------------
+    # Mac 9bc4487641 `aRestoredRowKeepsItsMidRowBlades`: the whole row's hull
+    # on show (start 0, count 4) with s1 and s2 tucked between P and s3. Before
+    # T4578 the row saved only its hull, so the middle blades came back open.
+    # The row is put back as C left it afterwards, so D onward read the same.
+    if ($NegativeControl) {
+        Say '== H: skipped under -NegativeControl (the manifest has no row to tuck)'
+    } else {
+        Say '== H: a row saved with two mid-row blades (s1, s2)'
+        $text = Read-Manifest
+        $rowC = '"start"\s*:\s*1\s*,\s*"count"\s*:\s*1'
+        $patched = [regex]::Replace($text, $rowC, '"start":0,"count":4,"tucked":[1,2],"t4578_marker":1')
+        $patched = [regex]::Replace($patched, '"recency"\s*:\s*\[[^\]]*\]', '"recency":[0,3]')
+        Assert ($patched -match '"tucked":\[1,2\]') 'H setup: the row patched to its hull with s1 and s2 tucked'
+        Write-Manifest $patched
+        Start-App
+        $shown = @(Wait-Shown $script:top 2)
+        $leaves = @(Wait-ListLeaves)
+        Say ("      +list: {0}; {1} pane HWND(s) visible" -f (Format-Leaves $leaves), $shown.Count)
+        $byName = @{}; foreach ($l in $leaves) { $byName[$l.Name] = $l }
+        Assert ($leaves.Count -eq 4) "H: the window came back with four panes (got $($leaves.Count))"
+        Assert ($byName['s1'] -and $byName['s1'].Minimized -and $byName['s2'] -and $byName['s2'].Minimized) 'H: s1 and s2 come back as blades in the middle of the row'
+        Assert ($byName['s3'] -and -not $byName['s3'].Minimized) 'H: s3, at the row end, is on show'
+        Assert (@($leaves | Where-Object Minimized).Count -eq 2) "H: exactly two blades (got $(@($leaves | Where-Object Minimized).Count))"
+        Assert ($shown.Count -eq 2) "H: two pane HWNDs on show (got $($shown.Count))"
+        Assert (@($leaves | Where-Object { $_.Minimized -and $_.Focused }).Count -eq 0) 'H: no blade holds the caret'
+        $deadline = (Get-Date).AddSeconds(15)
+        do {
+            Start-Sleep -Milliseconds 400
+            $saved = Read-Manifest
+        } while ($saved -match 't4578_marker' -and (Get-Date) -lt $deadline)
+        Assert ($saved -notmatch 't4578_marker') 'H: the app rewrote the manifest (the planted marker is gone)'
+        Assert ($saved -match '"start"\s*:\s*0\s*,\s*"count"\s*:\s*4\s*,\s*"tucked"\s*:\s*\[\s*1\s*,\s*2\s*\]') 'H: the rewrite still carries the mid-row blades (tucked [1,2])'
+        Stop-App
+        $text = Read-Manifest
+        $restored = [regex]::Replace($text, '"start"\s*:\s*0\s*,\s*"count"\s*:\s*4\s*,\s*"tucked"\s*:\s*\[[^\]]*\]', '"start":1,"count":1')
+        $restored = [regex]::Replace($restored, '"recency"\s*:\s*\[[^\]]*\]', '"recency":[1,0]')
+        Assert ($restored -match '"start":1,"count":1') 'H teardown: the row is put back as C left it'
+        Write-Manifest $restored
+    }
+
     # ---- D: a blade newest in the history never takes the caret ----------------
     Say '== D: the history names a blade (s3) first'
     $text = Read-Manifest
@@ -484,4 +529,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Say ''
-Write-TestVerdict -Label 'T3126 SESSION BLADES' -Pass $script:pass -Fail $script:fail -MinPass 56
+Write-TestVerdict -Label 'T3126 SESSION BLADES' -Pass $script:pass -Fail $script:fail -MinPass 66

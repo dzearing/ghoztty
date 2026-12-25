@@ -166,6 +166,10 @@ pub const Persisted = struct {
         count: u32 = 0,
         /// The run's slot shares, when the user sized them.
         shares: ?[]const f64 = null,
+        /// The blades inside the run, between items on show, ascending
+        /// (T4578, Mac 9bc4487641). Additive: an older build ignores it and
+        /// shows them, and a row saved by one has none.
+        tucked: ?[]const u32 = null,
 
         fn lessThan(_: void, a: Collapse, b: Collapse) bool {
             return std.mem.order(u32, a.leaves, b.leaves) == .lt;
@@ -518,6 +522,7 @@ pub const PaneStackState = struct {
                 .start = @intCast(p.start),
                 .count = @intCast(p.count),
                 .shares = if (kv.value_ptr.shares) |s| try a.dupe(f64, s) else null,
+                .tucked = try tuckedList(a, p.tucked),
             });
         }
         // A stable order, so an unchanged window writes unchanged bytes
@@ -547,6 +552,7 @@ pub const PaneStackState = struct {
             h.update(std.mem.sliceAsBytes(kv.key_ptr.*));
             h.update(std.mem.asBytes(&p.start));
             h.update(std.mem.asBytes(&p.count));
+            h.update(std.mem.asBytes(&p.tucked.mask));
             if (kv.value_ptr.shares) |s| h.update(std.mem.sliceAsBytes(s));
             sum +%= h.final();
         }
@@ -574,8 +580,10 @@ pub const PaneStackState = struct {
             if (hasDuplicate(key)) continue;
             const shares = if (row.shares) |s| try gpa.dupe(f64, s) else null;
             errdefer if (shares) |v| gpa.free(v);
+            var tucked: pin_mod.Set = .initEmpty();
+            for (row.tucked orelse &.{}) |at| if (at < pin_mod.max_items) tucked.set(at);
             const e = try self.entry(key);
-            e.pin = .{ .start = row.start, .count = row.count };
+            e.pin = Pin.init(row.start, row.count, tucked);
             self.clearShares(e);
             e.shares = shares;
             // How the layout orders the row, and how many fit, it notes itself
@@ -1168,6 +1176,16 @@ fn cloneMap(gpa: Allocator, map: *const Map) Allocator.Error!Map {
 
 // -- tests: Mac's PaneStackStateTests (the cases without rowsDidChange,
 // which are T2083's) and the PaneLayoutTests cases that exercise this type.
+
+/// A pin's blades as `Persisted.Collapse.tucked` writes them: null for none.
+fn tuckedList(a: Allocator, set: pin_mod.Set) Allocator.Error!?[]const u32 {
+    if (set.count() == 0) return null;
+    const out = try a.alloc(u32, set.count());
+    var it = set.iterator(.{});
+    var i: usize = 0;
+    while (it.next()) |at| : (i += 1) out[i] = @intCast(at);
+    return out;
+}
 
 fn singles(comptime n: usize, ids: *const [n]Id) [n][]const Id {
     var out: [n][]const Id = undefined;

@@ -534,6 +534,9 @@ test {
     // the above, the rules a strip lives by checked after every step (T2129,
     // Mac's PaneStackFuzzTests) - same deal.
     _ = @import("win32/pane_stack_fuzz.zig");
+    // Mid-row blades saved with the window and taken back (T4578, Mac
+    // midRowBladesRoundTripAdditively) - same deal.
+    _ = @import("win32/pane_stack_persist_tests.zig");
     // A pane's own progress light - the ring circling a busy pane and the
     // percentage line across its top (T1899) - same deal.
     _ = @import("win32/busy_light.zig");
