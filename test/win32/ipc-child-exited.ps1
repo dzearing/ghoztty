@@ -10,7 +10,9 @@
 # (previously showed NOTHING), abnormal exit shows the rich in-terminal
 # diagnostic (command + runtime), no modal dialog exists, and a REAL key
 # press (posted to the surface — `+send-keys` writes to the PTY and cannot
-# exercise the close-on-key path) closes the waited pane.
+# exercise the close-on-key path) closes the waited pane. Section 5 (T3385)
+# repeats the exit-0 / exit-3 checks with session persistence ON, where the
+# agent hosts the ConPTY instead of the app.
 #
 # T217: runs on a BACKGROUND Win32 desktop (test/win32/lib/TestDesktop.ps1),
 # so it never takes the user's foreground - asserted at the end, not assumed.
@@ -42,6 +44,8 @@ function Assert($name, $cond) {
 }
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3385: section 5 runs under persistence, so it gets this run's own agent.
+[void](Set-GhozttyTestAgentLineage -Tag 't3385')
 
 # T248: one shared reset instead of a private copy — see lib\CleanSlate.ps1.
 # It kills the sibling agent too and drops the debug session-layout manifest,
@@ -162,8 +166,60 @@ $list = Get-ListJson
 Assert "ce0 closed by key press" ($null -eq ($list.data.windows | Where-Object { $_.target -eq 'ce0' }))
 Assert "ce3 still open (abnormal path waits)" ($null -ne ($list.data.windows | Where-Object { $_.target -eq 'ce3' }))
 
-"== teardown"
 & $Exe +close --target=ce3 2>&1 | Out-Null
+
+# T3385: sections 1-2 run with persistence OFF, so they cover the local
+# ConPTY path (src/termio/Exec.zig, the T3383 paint gate). The default is
+# persistence ON: the agent hosts the ConPTY and frames EXIT after the
+# session's final DATA (src/termio/Remote.zig). Same assertions, agent path,
+# several runs each because the race is a timing one.
+"== 5: persistence ON (agent-hosted ConPTY): fast exits keep their notice"
+Stop-DebugGhoztty
+$app2 = Start-OnTestDesktop -Exe $Exe -Arguments @('--session-persistence=true')
+$launched += $app2.Pid
+$boot2 = Wait-TestWindow -ProcessId $app2.Pid -Class 'GhozttyWindow'
+Assert "persistence app launched" (-not ($app2.Process -and $app2.Process.HasExited))
+Assert "persistence app window found" ($boot2 -ne [IntPtr]::Zero)
+# Proof the agent path is the one under test: the agent lists the boot
+# window's session. A read of 0 here means the arm below would only repeat
+# sections 1-2.
+$alive = -1
+$sw = [Diagnostics.Stopwatch]::StartNew()
+while ($sw.ElapsedMilliseconds -lt 15000) {
+    $out = (& $Exe +sessions --json 2>$null | Out-String)
+    try { $alive = @(@($out | ConvertFrom-Json) | ForEach-Object { $_ } | Where-Object { $_.alive }).Count } catch { $alive = -1 }
+    if ($alive -ge 1) { break }
+    Start-Sleep -Milliseconds 400
+}
+Assert "agent hosts the sessions (+sessions alive: $alive)" ($alive -ge 1)
+
+foreach ($i in 1..3) {
+    $t = "pe0$i"
+    & $Exe +new-window --target=$t -e cmd /c exit 0 2>&1 | Out-Null
+    Assert "$t new-window exit 0" ($LASTEXITCODE -eq 0)
+    Start-Sleep -Seconds 4
+    $p = Get-PaneName $t
+    Assert "$t pane discovered" (-not [string]::IsNullOrEmpty($p))
+    $tx = Read-Pane $p 10
+    Assert "$t press-any-key notice shown (agent path)" ($tx -match 'Process exited')
+    if ($tx -notmatch 'Process exited') { "    +read of ${p}: <<$tx>>" }
+    & $Exe +close --target=$t 2>&1 | Out-Null
+}
+foreach ($i in 1..3) {
+    $t = "pe3$i"
+    & $Exe +new-window --target=$t -e cmd /c exit 3 2>&1 | Out-Null
+    Assert "$t new-window exit 0" ($LASTEXITCODE -eq 0)
+    Start-Sleep -Seconds 4
+    $p = Get-PaneName $t
+    Assert "$t pane discovered" (-not [string]::IsNullOrEmpty($p))
+    $tx = Read-Pane $p 20
+    Assert "$t diagnostic header shown (agent path)" ($tx -match 'failed to launch')
+    Assert "$t runtime shown (agent path)" ($tx -match 'Runtime:')
+    if ($tx -notmatch 'failed to launch') { "    +read of ${p}: <<$tx>>" }
+    & $Exe +close --target=$t 2>&1 | Out-Null
+}
+
+"== teardown"
 # The try's last statement (body-complete-audit D1): an unwind above skips it,
 # so the verdict reads DID NOT FINISH instead of green.
 Complete-TestBody

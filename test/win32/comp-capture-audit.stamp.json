@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-24T23:28:53-08:00",
-    "commit":  "41b01fe598",
+    "generated":  "2026-12-25T00:47:00-08:00",
+    "commit":  "5e312ed934",
     "uncommitted":  [
-                        "test/win32/session-blades.ps1"
+                        "test/win32/ipc-child-exited.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -257,7 +257,7 @@
                   "test/win32/install-prepare.ps1":  "7ea665ce38e6860d29dc1d1bc56a490fd49ce1c7e0c6034c3925f37d0124b574",
                   "test/win32/install-restart.ps1":  "713e229e1b75a03e552ab15eeed363d84df12887d73410e80624b171272dde02",
                   "test/win32/install-walkthrough.ps1":  "b9bdfcd08be4d593a4c0402a70a9e46ef1e6cd97563b47254ee13f0561752e21",
-                  "test/win32/ipc-child-exited.ps1":  "64b4bd336c1f9742aaed474e62f55f124ad53a1a0d745eb40dd7619ae42b0794",
+                  "test/win32/ipc-child-exited.ps1":  "77aa8502031dc79d8da6be6017d0d432d54136fbf13bd46e877096a1e7c6af64",
                   "test/win32/ipc-command-keepalive.ps1":  "8ea529b040efe1c68c9e05338cc4891cd127d06668a9316ca093df8c36425d51",
                   "test/win32/ipc-fake-server.ps1":  "9d8e13d29c266916b1f65168c58d3b9b93b8a172ad32b6d5174fbcfeee78cfeb",
                   "test/win32/ipc-floor-setup.ps1":  "28aaf7abf2a2e34135a3150477a4806db5807263d5d7fc252a9f96320c8be472",
