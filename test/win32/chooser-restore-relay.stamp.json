@@ -1,0 +1,21 @@
+{
+    "guard":  "chooser-restore-relay",
+    "script":  "test/win32/chooser-restore-relay.ps1",
+    "generated":  "2026-12-25T04:42:10-08:00",
+    "commit":  "208c950685",
+    "uncommitted":  [
+                        "src/apprt/win32/chooser_restore.zig",
+                        "src/apprt/win32/relay_manifest.zig",
+                        "src/apprt/win32/RelayWindowRestore.zig",
+                        "test/win32/chooser-restore-relay.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/chooser_restore.zig":  "e1bb6eab148c6a9c4eab156dbb15d834d3610cfd3d4273f1431596e3eef8eba6",
+                  "src/apprt/win32/relay_manifest.zig":  "2693b3b6cf0c6e026a0b88267542f85e79e39503d716fb16286acd5d48f8612b",
+                  "src/apprt/win32/RelayWindowRestore.zig":  "f467d87b4b73bef665601ab11e566863ae9810fe39c83c2bb69adbce9790f1f9",
+                  "test/win32/chooser-restore-relay.ps1":  "11bf5effb201544b1f65dafd924f000c386f197bff7961d1cad9484ae35be41f"
+              },
+    "code":  {
+                 "test/win32/chooser-restore-relay.ps1":  "code1:7ea141d1072b585147898c16f7f6da7fd405f970640ac5acd67eb17d49467488"
+             }
+}

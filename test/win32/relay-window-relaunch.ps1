@@ -1,3 +1,7 @@
+# @parallel-unsafe - its relaunch restore probes the far session with a 5 s
+# timeout and missed its 20 s window beside another GUI script on a loaded box
+# (T3390 sweep, 2026-12-25), while passing alone.
+#
 # T3352 acceptance: a relay window open when Ghoztty goes away comes back at
 # the next launch, re-attached to the same session on the far machine, under the
 # same name - the Windows counterpart of Mac's RemoteSessionManifest (WP-D2).

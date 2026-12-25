@@ -2658,6 +2658,20 @@ $GuardTable = @(
             'src\apprt\win32\RelayWindowRestore.zig'
         )
     },
+    # T3390: the chooser's contextual Restore - the button that reads
+    # "Restore" on a machine the record still holds windows for, and the
+    # scoped replay it starts.
+    [pscustomobject]@{
+        Name   = 'chooser-restore-relay'
+        Script = 'test\win32\chooser-restore-relay.ps1'
+        Stamp  = 'test\win32\chooser-restore-relay.stamp.json'
+        Covers = @(
+            'test\win32\chooser-restore-relay.ps1',
+            'src\apprt\win32\chooser_restore.zig',
+            'src\apprt\win32\relay_manifest.zig',
+            'src\apprt\win32\RelayWindowRestore.zig'
+        )
+    },
     # T1544: the moves above SURVIVE a restart. A relocation is only durable if
     # its commit re-pushes the manifest (`markLayoutDirty`) and the restore
     # rebuilds each window from its cross-run uuid, so the row names the

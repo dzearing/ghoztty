@@ -70,6 +70,7 @@ const chooser_menu = @import("chooser_menu.zig");
 const chooser_sessions = @import("chooser_sessions.zig");
 const chooser_cpu = @import("chooser_cpu.zig");
 const chooser_help = @import("chooser_help.zig");
+const chooser_restore = @import("chooser_restore.zig");
 const chooser_row_counts = @import("chooser_row_counts.zig");
 const chooser_tooltip = @import("chooser_tooltip.zig");
 const dial_failure = @import("dial_failure.zig");
@@ -2787,6 +2788,8 @@ fn refreshDetail(self: *MachineChooser) void {
         self.primary_btn,
         if (row == null) w32.SW_HIDE else w32.SW_SHOW,
     );
+    var id_buf: [256]u8 = undefined; // "Restore" when the record has windows here (T3390)
+    chooser_restore.sync(self.window.app, self.primary_btn, self.relay_base, self.selectedDeviceId(&id_buf));
     self.applyActionComposition(l);
 }
 
@@ -5190,6 +5193,7 @@ fn openSelection(self: *MachineChooser) void {
                 self.setHint("Not signed in — use Sign in with Google above.");
                 return;
             };
+            if (chooser_restore.restore(app, self.relay_base, dev.id)) return self.close(true);
             // Dial synchronously while the chooser is still alive (relay_base,
             // token and dev.id are borrowed from it); close only on success.
             _ = app.openRelayWindow(self.relay_base, dev.id, tok, .{}) catch |err| {

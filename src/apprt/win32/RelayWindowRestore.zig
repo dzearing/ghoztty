@@ -86,19 +86,45 @@ pub const Job = struct {
 /// to a window open right now is not this restore's to settle, so it is left
 /// out of the snapshot.
 pub fn start(app: *App) bool {
+    return startScoped(app, null);
+}
+
+/// The record ids of every window open right now, pointing into the windows
+/// themselves (not at copies: the list outlives the loop iteration). Null when
+/// the list could not be built.
+fn openIds(app: *App, alloc: Allocator) ?std.ArrayList([]const u8) {
+    var ids: std.ArrayList([]const u8) = .empty;
+    for (app.windows.items) |win| {
+        if (win.relay_manifest_id) |*id| ids.append(alloc, id) catch {
+            ids.deinit(alloc);
+            return null;
+        };
+    }
+    return ids;
+}
+
+/// GUI thread: how many of `machine`'s recorded windows the chooser's Restore
+/// could bring back now (T3390, Mac `restorableCount(for:)`).
+pub fn restorableCount(app: *App, machine: relay_manifest.Machine) usize {
+    const alloc = app.core_app.alloc;
+    var ids = openIds(app, alloc) orelse return 0;
+    defer ids.deinit(alloc);
+    return app.relay_manifest.restorableCount(machine, ids.items);
+}
+
+/// `start`, limited to one machine when `scope` is set: the chooser's
+/// contextual Restore (T3390). Same worker, same fates, same adoption as the
+/// launch restore - Mac routes `.restoreRemote` through the one
+/// `restoreRemoteWindows` too.
+pub fn startScoped(app: *App, scope: ?relay_manifest.Machine) bool {
     const alloc = app.core_app.alloc;
     const hwnd = app.msg_hwnd orelse return false;
     if (app.relay_manifest.count() == 0) return false;
 
-    var open_ids: std.ArrayList([]const u8) = .empty;
+    var open_ids = openIds(app, alloc) orelse return false;
     defer open_ids.deinit(alloc);
-    for (app.windows.items) |win| {
-        // Point into the window itself, not at a copy: the list outlives the
-        // loop iteration.
-        if (win.relay_manifest_id) |*id| open_ids.append(alloc, id) catch return false;
-    }
 
-    const entries = app.relay_manifest.snapshotForRestore(alloc, open_ids.items) catch |err| {
+    const entries = app.relay_manifest.snapshotScoped(alloc, open_ids.items, scope) catch |err| {
         log.warn("relay window restore: snapshot failed err={}", .{err});
         return false;
     };

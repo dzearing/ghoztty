@@ -115,6 +115,14 @@ session and resume it later from the Cmd-Shift-N chooser.
   `+new-remote-window` window the far layouts never describe, or one left open
   at a quit while signed out. The replay skips entries owned by a window that is
   open right now. The end-to-end sign-in check is T3584.
+- **The chooser offers what the record still holds** (T3390, Mac
+  `restorableCount(for:)` / `.restoreRemote`): on a relay machine with recorded
+  windows that have a session id, are not open now and are not mid-restore
+  (`Manifest.restorableCount`), the primary button reads "Restore" or
+  "Restore (N)" instead of "New Window", and it, Return and a row double-click
+  replay only that machine's entries (`RelayWindowRestore.startScoped`,
+  `chooser_restore.zig`). This is the recovery when the launch restore could not
+  reach the machine. Acceptance: `test\win32\chooser-restore-relay.ps1`.
 
 The user's answer is recorded as a **pin** (`SessionDetachPin`), not as a
 one-shot intent write, because a single close marks CLOSE-on-free twice from two

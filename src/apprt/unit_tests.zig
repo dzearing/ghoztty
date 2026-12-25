@@ -1048,6 +1048,10 @@ test {
     // word for word (T1633), same no-OS-imports deal.
     _ = @import("win32/chooser_help.zig");
 
+    // The chooser's contextual Restore caption (T3390): "New Window",
+    // "Restore", "Restore (N)", Mac's `primaryButtonTitle`.
+    _ = @import("win32/chooser_restore.zig");
+
     // Pure machine-chooser management menu model (T176) and the words of its
     // Rename / Remove flows, shared by the win32 and GTK choosers (T3814).
     _ = @import("win32/chooser_menu.zig");

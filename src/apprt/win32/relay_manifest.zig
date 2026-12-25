@@ -66,6 +66,17 @@ pub const Entry = struct {
     title_by_user: bool = false,
 };
 
+/// One relay machine: the scope of a chooser Restore (T3390).
+pub const Machine = struct {
+    relay_base: []const u8,
+    device: []const u8,
+
+    pub fn owns(self: Machine, e: Entry) bool {
+        return std.mem.eql(u8, e.relay_base, self.relay_base) and
+            std.mem.eql(u8, e.device, self.device);
+    }
+};
+
 /// What `register` records. Every slice is borrowed and duped.
 pub const New = struct {
     relay_base: []const u8,
@@ -262,11 +273,24 @@ pub const Manifest = struct {
         alloc: Allocator,
         skip_ids: []const []const u8,
     ) ![]Entry {
+        return self.snapshotScoped(alloc, skip_ids, null);
+    }
+
+    /// `snapshotForRestore` limited to one machine when `scope` is set (T3390):
+    /// the chooser's contextual Restore replays only the highlighted machine's
+    /// entries, Mac's `restoreRemoteWindows { $0.relayBase == base &&
+    /// $0.deviceID == device }`.
+    pub fn snapshotScoped(
+        self: *Manifest,
+        alloc: Allocator,
+        skip_ids: []const []const u8,
+        scope: ?Machine,
+    ) ![]Entry {
         var out: std.ArrayList(Entry) = .empty;
         errdefer freeSnapshot(alloc, out.items);
         defer out.deinit(alloc);
         for (self.slots.items) |s| {
-            if (!wanted(s, skip_ids)) continue;
+            if (!wanted(s, skip_ids, scope)) continue;
             const dup = try dupeEntryWith(alloc, s.entry);
             out.append(alloc, dup) catch |err| {
                 freeEntry(alloc, dup);
@@ -277,17 +301,37 @@ pub const Manifest = struct {
         // nothing stuck in flight - and mark only what was handed out, so a
         // skipped entry is never left in flight with nobody to release it.
         for (self.slots.items) |*s| {
-            if (wanted(s.*, skip_ids)) s.in_flight = true;
+            if (wanted(s.*, skip_ids, scope)) s.in_flight = true;
         }
         return out.toOwnedSlice(alloc);
     }
 
-    fn wanted(s: Slot, skip_ids: []const []const u8) bool {
+    fn wanted(s: Slot, skip_ids: []const []const u8, scope: ?Machine) bool {
         if (s.in_flight) return false;
+        if (scope) |m| if (!m.owns(s.entry)) return false;
         for (skip_ids) |id| {
             if (std.mem.eql(u8, s.entry.id, id)) return false;
         }
         return true;
+    }
+
+    /// How many of `machine`'s entries a Restore could bring back right now
+    /// (T3390, Mac `restorableEntries`): same relay and device, a captured
+    /// session id (something to re-attach to), not owned by a window open now
+    /// (`open_ids`), and not already being restored. Drives the chooser's
+    /// primary button: "New Window" at 0, "Restore" at 1, "Restore (N)" past.
+    pub fn restorableCount(
+        self: *const Manifest,
+        machine: Machine,
+        open_ids: []const []const u8,
+    ) usize {
+        var n: usize = 0;
+        for (self.slots.items) |s| {
+            const sid = s.entry.session_id orelse continue;
+            if (sid.len == 0 or !machine.owns(s.entry)) continue;
+            if (wanted(s, open_ids, machine)) n += 1;
+        }
+        return n;
     }
 
     /// A sign-in rebuilt `sessions` on (`relay_base`, `device`) from the far
@@ -533,6 +577,40 @@ test "relay manifest: a sign-in replay skips entries owned by open windows (T338
     try testing.expect(m.isInFlight(&kept));
     // The skipped entry is not left in flight with nobody to release it.
     try testing.expect(!m.isInFlight(&live));
+}
+
+test "relay manifest: a machine's restorable count and its scoped snapshot (T3390)" {
+    var m = Manifest.load(testing.allocator, null);
+    defer m.deinit();
+    const here = Machine{ .relay_base = "b", .device = "d" };
+    const one = try m.register(.{ .relay_base = "b", .device = "d", .session_id = "s1" }, null);
+    const open = try m.register(.{ .relay_base = "b", .device = "d", .session_id = "s2" }, null);
+    // Never reported a session: nothing to attach to, so it is not offered.
+    _ = try m.register(.{ .relay_base = "b", .device = "d" }, null);
+    _ = try m.register(.{ .relay_base = "b", .device = "d", .session_id = "" }, null);
+    // Another machine, and the same device id on another relay.
+    const other = try m.register(.{ .relay_base = "b", .device = "e", .session_id = "s3" }, null);
+    _ = try m.register(.{ .relay_base = "c", .device = "d", .session_id = "s4" }, null);
+
+    try testing.expectEqual(@as(usize, 2), m.restorableCount(here, &.{}));
+    try testing.expectEqual(@as(usize, 1), m.restorableCount(here, &.{&open}));
+    try testing.expectEqual(@as(usize, 0), m.restorableCount(.{ .relay_base = "x", .device = "d" }, &.{}));
+
+    // The scoped snapshot takes this machine's entries only - the session-less
+    // ones too, so the restore drops them the way the launch restore does.
+    const snap = try m.snapshotScoped(testing.allocator, &.{&open}, here);
+    defer {
+        freeSnapshot(testing.allocator, snap);
+        testing.allocator.free(snap);
+    }
+    try testing.expectEqual(@as(usize, 3), snap.len);
+    try testing.expectEqualStrings(&one, snap[0].id);
+    try testing.expect(m.isInFlight(&one));
+    try testing.expect(!m.isInFlight(&open));
+    try testing.expect(!m.isInFlight(&other));
+    // In flight is not offered a second time.
+    try testing.expectEqual(@as(usize, 0), m.restorableCount(here, &.{&open}));
+    try testing.expectEqual(@as(usize, 1), m.restorableCount(.{ .relay_base = "b", .device = "e" }, &.{}));
 }
 
 test "relay manifest: a sign-in rebuild supersedes the older entries for its sessions (T3389)" {
