@@ -1186,6 +1186,19 @@ $GuardTable = @(
             'src\apprt\win32\relaunch_guard.zig'
         )
     },
+    # A portable (unzipped) copy updates its own folder by converting it to
+    # the side-by-side layout, and puts it back on any failure (T3403).
+    [pscustomobject]@{
+        Name   = 'portable-update'
+        Script = 'test\win32\portable-update.ps1'
+        Stamp  = 'test\win32\portable-update.stamp.json'
+        Covers = @(
+            'test\win32\portable-update.ps1',
+            'src\apprt\win32\portable_migrate.zig',
+            'src\apprt\win32\update_sbs.zig',
+            'src\apprt\win32\app_update_apply.zig'
+        )
+    },
     # Under the side-by-side install, registrations name the stable root
     # launcher, never app-<v> (T4119): the agent Run value and the ghoztty://
     # handler, with a control that removes the launchers.

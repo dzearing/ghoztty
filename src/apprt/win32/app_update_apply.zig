@@ -89,6 +89,7 @@ const update_install = @import("update_install.zig");
 const quit_deadline = @import("quit_deadline.zig");
 const update_sbs = @import("update_sbs.zig");
 const msi_migrate = @import("msi_migrate.zig");
+const portable_migrate = @import("portable_migrate.zig");
 const config_watch = @import("config_watch.zig");
 const update_reopen = @import("update_reopen.zig");
 const app_restart = @import("app_restart.zig");
@@ -217,10 +218,11 @@ pub fn applyStagedUpdate(self: *App) void {
     w32.PostQuitMessage(0);
 }
 
-/// Which update path this copy takes (T4155, T4165): side-by-side when it runs
-/// from `<root>\app-<v>\`, the in-place migration when it is the exe of an
-/// installed MSI product, msiexec otherwise. Read where it is needed rather
-/// than cached, so the answer is always this image's.
+/// Which update path this copy takes (T4155, T4165, T3403): side-by-side when
+/// it runs from `<root>\app-<v>\`, the in-place migration when it is the exe
+/// of an installed MSI product, the portable conversion for an unpacked copy,
+/// msiexec otherwise. Read where it is needed rather than cached, so the
+/// answer is always this image's.
 pub fn updateMode(alloc: Allocator) update_sbs.Mode {
     const exe = internal_os.self_exe.productExePathAlloc(alloc) catch return .msi;
     defer alloc.free(exe);
@@ -230,7 +232,8 @@ pub fn updateMode(alloc: Allocator) update_sbs.Mode {
     var arena_state = std.heap.ArenaAllocator.init(alloc);
     defer arena_state.deinit();
     const product = !running_sbs and msiProductOf(arena_state.allocator(), exe) != null;
-    return update_sbs.decideMode(running_sbs, product, env);
+    const portable = !running_sbs and !product and portable_migrate.isPortableCopy(arena_state.allocator(), exe);
+    return update_sbs.decideMode(running_sbs, product, portable, env);
 }
 
 /// The ProductCode of the installed MSI product `exe` is the root exe of, or
@@ -260,6 +263,8 @@ pub const SbsApplyJob = struct {
     /// Set for an MSI-installed copy (T4165): the product `msi_migrate`
     /// retires while it converts `root` to the side-by-side layout.
     product_code: ?[]u8 = null,
+    /// Set for a portable copy (T3403): `portable_migrate` converts `root`.
+    portable: bool = false,
     /// Set by the worker: null = installed and current.json flipped.
     err: ?anyerror = null,
 
@@ -274,6 +279,7 @@ pub const SbsApplyJob = struct {
     /// The install itself: `update_sbs.apply` beside the running version, or
     /// for an MSI-installed copy the whole in-place migration.
     fn run(self: *SbsApplyJob, alloc: Allocator) !void {
+        if (self.portable) return portable_migrate.runJob(alloc, self.root, self.zip, self.version);
         const code = self.product_code orelse {
             const outcome = try update_sbs.apply(alloc, self.root, self.zip, self.version);
             log.info("update: side-by-side apply {t} for win-v{s}", .{ outcome, self.version });
@@ -313,53 +319,50 @@ pub const SbsApplyJob = struct {
 };
 
 /// The job for the staged ZIP, or null (with the reason logged) when this
-/// copy is neither running from a side-by-side layout nor the exe of an
-/// installed MSI product after all.
+/// copy is neither running from a side-by-side layout, nor the exe of an
+/// installed MSI product, nor a portable unpack after all.
 pub fn makeSbsJob(self: *App, origin: update_apply.Origin) ?*SbsApplyJob {
+    return makeSbsJobOrError(self, origin) catch null;
+}
+
+fn makeSbsJobOrError(self: *App, origin: update_apply.Origin) !*SbsApplyJob {
     const alloc = self.core_app.alloc;
-    const zip = self.update_staged_msi orelse return null;
-    const version = self.update_latest_ver orelse return null;
-    const exe = internal_os.self_exe.productExePathAlloc(alloc) catch return null;
+    const zip = self.update_staged_msi orelse return error.NothingStaged;
+    const version = self.update_latest_ver orelse return error.NothingStaged;
+    const exe = try internal_os.self_exe.productExePathAlloc(alloc);
     defer alloc.free(exe);
     var product_code: ?[]u8 = null;
+    errdefer if (product_code) |c| alloc.free(c);
+    var portable = false;
     const root: []const u8 = if (update_sbs.runningFrom(exe)) |from| from.root else blk: {
-        if (updateMode(alloc) != .migrate) {
-            log.err("update: a side-by-side package is staged but {s} is neither in an app-<v> folder nor an installed MSI product; not installing it", .{exe});
-            return null;
+        switch (updateMode(alloc)) {
+            .migrate => {
+                var arena_state = std.heap.ArenaAllocator.init(alloc);
+                defer arena_state.deinit();
+                const code = msiProductOf(arena_state.allocator(), exe) orelse return error.NotTheInstalledCopy;
+                product_code = try alloc.dupe(u8, code);
+            },
+            .portable => portable = true,
+            else => {
+                log.err("update: a side-by-side package is staged but {s} is neither in an app-<v> folder, an installed MSI product nor a portable copy; not installing it", .{exe});
+                return error.NotTheInstalledCopy;
+            },
         }
-        var arena_state = std.heap.ArenaAllocator.init(alloc);
-        defer arena_state.deinit();
-        const code = msiProductOf(arena_state.allocator(), exe) orelse return null;
-        product_code = alloc.dupe(u8, code) catch return null;
-        break :blk std.fs.path.dirnameWindows(exe) orelse {
-            alloc.free(product_code.?);
-            return null;
-        };
+        break :blk std.fs.path.dirnameWindows(exe) orelse return error.NotTheInstalledCopy;
     };
-    const job = alloc.create(SbsApplyJob) catch {
-        if (product_code) |c| alloc.free(c);
-        return null;
-    };
+    const root_owned = try alloc.dupe(u8, root);
+    errdefer alloc.free(root_owned);
+    const zip_owned = try alloc.dupe(u8, zip);
+    errdefer alloc.free(zip_owned);
+    const version_owned = try alloc.dupe(u8, version);
+    errdefer alloc.free(version_owned);
+    const job = try alloc.create(SbsApplyJob);
     job.* = .{
         .product_code = product_code,
-        .root = alloc.dupe(u8, root) catch {
-            if (product_code) |c| alloc.free(c);
-            alloc.destroy(job);
-            return null;
-        },
-        .zip = alloc.dupe(u8, zip) catch {
-            if (product_code) |c| alloc.free(c);
-            alloc.free(job.root);
-            alloc.destroy(job);
-            return null;
-        },
-        .version = alloc.dupe(u8, version) catch {
-            if (product_code) |c| alloc.free(c);
-            alloc.free(job.root);
-            alloc.free(job.zip);
-            alloc.destroy(job);
-            return null;
-        },
+        .portable = portable,
+        .root = root_owned,
+        .zip = zip_owned,
+        .version = version_owned,
         .origin = origin,
     };
     return job;
@@ -377,6 +380,8 @@ pub fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
     self.update_sbs_applying = true;
     if (job.product_code) |code| {
         log.warn("update: migrating MSI product {s} at {s} to the side-by-side layout at win-v{s} ({t})", .{ code, job.root, job.version, origin });
+    } else if (job.portable) {
+        log.warn("update: converting the portable copy at {s} to the side-by-side layout at win-v{s} ({t})", .{ job.root, job.version, origin });
     } else {
         log.warn("update: side-by-side install of win-v{s} starting into {s} ({t})", .{ job.version, job.root, origin });
     }

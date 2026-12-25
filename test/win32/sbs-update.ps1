@@ -23,7 +23,7 @@
 #   D  a payload missing an image (correct digest) fails the apply: the app
 #      stays up, the old version stays current, the menu row says it failed
 #   E  GHOZTTY_UPDATE_MODE=msi from the same root takes the MSI
-#   F  NEGATIVE CONTROL: a flat copy (not in app-<v>) takes the MSI as before
+#   F  a flat copy (not in app-<v>) is a portable copy now and takes the ZIP too
 #   G  a ZIP already staged installs at launch, before any window
 #
 #   powershell -NoProfile -File test\win32\sbs-update.ps1
@@ -275,11 +275,14 @@ if ($true) {
     Assert ($e.Log -match 'latest=win-v9\.9\.9 msi=file:///.*Ghoztty-9\.9\.9-x64\.msi') 'E: GHOZTTY_UPDATE_MODE=msi takes the MSI from a side-by-side root'
     Assert ((Test-Path $stagedMsi) -and -not (Test-Path $stagedZip)) 'E: the MSI was staged, the ZIP was not'
 
-    # -- F. NEGATIVE CONTROL: a flat copy ----------------------------------
+    # -- F. a flat copy is portable (T3403) --------------------------------
+    # Its own conversion is test\win32\portable-update.ps1; build output's
+    # MSI path is that script's negative control. Auto-install is off here,
+    # so this only stages.
     Reset-State
     $f = Invoke-Case -Label 'flat' -App (Join-Path $flat 'ghoztty.exe') -Env @{ GHOZTTY_UPDATE_AUTO_APPLY = $null } -WatchSecs 10
-    Assert ($f.Log -match 'latest=win-v9\.9\.9 msi=file:///.*Ghoztty-9\.9\.9-x64\.msi') 'F: a copy outside app-<v> still takes the MSI'
-    Assert ((Test-Path $stagedMsi) -and -not (Test-Path $stagedZip)) 'F: the MSI was staged, the ZIP was not'
+    Assert ($f.Log -match 'latest=win-v9\.9\.9 msi=file:///.*Ghoztty-portable-9\.9\.9-x64\.zip') 'F: a flat portable copy takes the portable ZIP (T3403)'
+    Assert ((Test-Path $stagedZip) -and -not (Test-Path $stagedMsi)) 'F: the ZIP was staged, the MSI was not'
 
     # -- G. staged before, installed at launch -----------------------------
     Reset-State

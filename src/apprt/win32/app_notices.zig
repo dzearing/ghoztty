@@ -205,6 +205,8 @@ pub fn runUpdateApplier(alloc: Allocator) ?u8 {
     // The MSI-to-side-by-side migration's debug entry (T4164); the update
     // path calls `msi_migrate.migrate` itself (T4165).
     if (msi_migrate.runFromEnv(alloc)) |code| return code;
+    // The portable conversion's debug entry (T3403).
+    if (@import("portable_migrate.zig").runFromEnv(alloc)) |code| return code;
     return update_install.runFromEnv(alloc);
 }
 

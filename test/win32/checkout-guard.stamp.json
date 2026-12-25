@@ -1,13 +1,13 @@
 {
     "guard":  "checkout-guard",
     "script":  "test/win32/checkout-guard.ps1",
-    "generated":  "2026-12-25T04:11:53-08:00",
-    "commit":  "208c950685",
+    "generated":  "2026-12-25T06:41:59-08:00",
+    "commit":  "45b190d294",
     "uncommitted":  [
                         "scripts/guard-due.ps1"
                     ],
     "files":  {
-                  "scripts/guard-due.ps1":  "cd78c6ed6da9d8b0687c9b6301558902066b0445cdf77765af015f6820633381",
+                  "scripts/guard-due.ps1":  "3d728e6eb2e1fbab017921a8385d2456be38df8a58df4d777bca7de82c14acac",
                   "scripts/suite-run.ps1":  "2f258a16ad2b4df82dbe4ae7b625c3e4d1a8aa9e5cfa2dcea0be30ab43196e5f",
                   "test/win32/checkout-guard.ps1":  "724f046a0bd26214db4f4805321f3976bb193c5d7be9b8d0a2140179063bd508",
                   "test/win32/lib/BuildMode.ps1":  "2b7b8c0a3932d0c74daec49c94d03fac934568bdf5da38e582400f2f9fde5ca8",
@@ -15,7 +15,7 @@
                   "test/win32/lib/TestScore.ps1":  "3fb664ca0d24b67641b761935f5956fecc2773a91915507f5d9b03d8934c10ba"
               },
     "code":  {
-                 "scripts/guard-due.ps1":  "code1:643362e40f8f8669c8bb4e9a88e7aef8e0fa733858d6c4009bb7a31b6622739f",
+                 "scripts/guard-due.ps1":  "code1:6708d936a110fa9002bc6bb8f637c66605cdb3cb75509fa8ea44c88251b24fdf",
                  "scripts/suite-run.ps1":  "code1:34f372f52c9e5fa59d33b0a1bfe834d9e7e864d73427e04935d05706ee8f56b1",
                  "test/win32/checkout-guard.ps1":  "code1:f6f94ae2a88891d0d6a40f4e5e9b557dc26498362c37f0d5ef62d786fe87d9bd",
                  "test/win32/lib/BuildMode.ps1":  "code1:aea42d57bc39055d127ce55051150a9dd4e697cbd41918f5ce0e9d2b03461dd7",

@@ -1,11 +1,12 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-25T04:50:38-08:00",
-    "commit":  "208c950685",
+    "generated":  "2026-12-25T07:13:13-08:00",
+    "commit":  "45b190d294",
     "uncommitted":  [
-                        "test/win32/chooser-restore-relay.ps1",
-                        "test/win32/relay-window-relaunch.ps1"
+                        "test/win32/portable-update.ps1",
+                        "test/win32/sbs-update.ps1",
+                        "test/win32/update-target-guard.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -399,6 +400,7 @@
                   "test/win32/pixel-oracle-audit.ps1":  "1af4585a75c0eba82c2b7dcb88ab4a8c4f1cd1e75db5624afd0bbb2bb51ab163",
                   "test/win32/pixel-scan.ps1":  "ed2e640f16766b9a4cd8048505c14c050e5d9bbb8e0bb8b908e53783ab411846",
                   "test/win32/plain-child-strip-fill.ps1":  "2428e66469e4cd1266d7c3b8ab70390016ba19de87f1d0686902eaea6c79e435",
+                  "test/win32/portable-update.ps1":  "eb5633504b514822710697259be0b69686766fe7f4f5e1b1002062c9dc51962c",
                   "test/win32/pr-health.ps1":  "0479c3eb62b0c0ef8cd92eaef3c3e4ab5d5352bfcfb74384ab2b35cff414e5fe",
                   "test/win32/printclient-audit.ps1":  "16f9df2515595c31bc952786e9523cdb01415f4fde0623cc028ac42f9362f99d",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a",
@@ -463,7 +465,7 @@
                   "test/win32/sbs-identity.ps1":  "3f3cee149fe29c2dba32dc0dd64aec634f9e5987ae51416c92d0c127b02c6527",
                   "test/win32/sbs-launcher.ps1":  "d966869ee4736c582348dcce08fb14eabca2f8bd071d376bb52a0b32a0858c28",
                   "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
-                  "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286",
+                  "test/win32/sbs-update.ps1":  "2207f22f5d732db40ebea9c1d90d5c0a548c9062126c03ca5ed6250bc7fd2de0",
                   "test/win32/scratch-dir.ps1":  "cb85d54bb628c7d2dc467be54a5eb6e0e2083d94cc166470f82074cd129dbe9f",
                   "test/win32/scrollback-clear-memory.ps1":  "6a16a164eb3e43ed14cec034cb78f63b252465524305168b54ea58c33ee2d325",
                   "test/win32/scrollback-narrow.ps1":  "67ef6dceb10f8a735bed4c59fdfccd2b23f67102fd7bf0b0bc07e7e25754689d",
@@ -580,7 +582,7 @@
                   "test/win32/update-progress.ps1":  "8072f7491ab432094f5742d7fe667110a060189d5c4a581f92e1ef208771f4f7",
                   "test/win32/update-real-msi.ps1":  "3da4e05442f8c785fc9b847fb66bbceadb24dbf132b8fd976cfaf416ca24f13a",
                   "test/win32/update-sessions-survive.ps1":  "3e4ff3ef365ced62ff5c6b25b158508cb18f6ee64c83b77aec7723a9fde2b92e",
-                  "test/win32/update-target-guard.ps1":  "974f769665137f3b098d25bde89298dc26146f6077d0f1427420ff490fbcbd1e",
+                  "test/win32/update-target-guard.ps1":  "d18ea9750d53b583427ab7a659fbf9a73cc2d99502f2c153c95cec129bdbb62e",
                   "test/win32/upgrade-no-fork.ps1":  "9812b7ca0c2b022741c18885aaa8a110578379341fe8e895453394be4b0581ac",
                   "test/win32/upgrade-resume-readiness.ps1":  "e5957b091de230bdc31d0899be7e58f5d258658c578513d707d121c696ab01a0",
                   "test/win32/upgrade-staleness.ps1":  "15865bc5780aba16b7b051b93075fbf060aa8c146bdd1d20a7056565174e332c",

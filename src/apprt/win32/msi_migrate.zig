@@ -579,6 +579,9 @@ fn tidyThread() void {
     const exe = internal_os.self_exe.productExePathAlloc(arena) catch return;
     const from = update_sbs.runningFrom(exe) orelse return;
     _ = tidyRoot(arena, from.root, startMenuPrograms(arena) catch null, builtin.mode == .Debug);
+    // A portable copy's old share\ and gl\, held by the copy that converted
+    // the folder (T3403).
+    _ = @import("portable_migrate.zig").sweepLegacy(arena, from.root);
 }
 
 fn fileNonEmpty(dir: std.fs.Dir, sub: []const u8, name: []const u8) bool {

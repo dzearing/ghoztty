@@ -925,6 +925,16 @@
             "unset": "shipped-elsewhere",
             "note": "T3393: =1 makes a Debug build enforce the installed-copy target guard even while GHOZTTY_UPDATE_MSI_CODE is set; unset = the guard is advisory under that seam, which every canned-package update harness runs with. Release builds always enforce."
         },
+        "GHOZTTY_UPDATE_MODE": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T4155/T3403: =msi keeps a side-by-side, MSI-product or portable copy on the msiexec path (update-target-guard pins its sandbox copy to the guarded arm with it); unset = the copy's own path, which sbs-update A-D and portable-update A-D run."
+        },
+        "GHOZTTY_PORTABLE_MIGRATE": {
+            "class": "enable",
+            "unset": "shipped-elsewhere",
+            "note": "T3403: the DEBUG-ONLY direct entry to portable_migrate.convert (portable-update D holds a file to prove the rollback deterministically); unset = the shipping caller, the app's update worker, which portable-update A runs end to end."
+        },
         "GHOZTTY_UPDATE_REPORT": {
             "class": "non-default",
             "unset": "armed",

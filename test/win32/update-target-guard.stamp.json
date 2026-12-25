@@ -1,10 +1,10 @@
 {
     "guard":  "update-target-guard",
     "script":  "test/win32/update-target-guard.ps1",
-    "generated":  "2026-12-08T13:11:17-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-25T05:17:11-08:00",
+    "commit":  "45b190d294",
     "uncommitted":  [
-                        "src/apprt/win32/update_install.zig"
+                        "test/win32/update-target-guard.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
@@ -12,10 +12,10 @@
                   "src/apprt/win32/update_target.zig":  "81e78859640bd220c3e105401042030ba88fb1d45cc012b49b574e564bc035a7",
                   "src/apprt/win32/update_target_msi.zig":  "47644e8dec7b3f4cc1744b0aa7e8c76be4b0f47d2eb587ab88ff20f25a9bc6f4",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
-                  "test/win32/update-target-guard.ps1":  "974f769665137f3b098d25bde89298dc26146f6077d0f1427420ff490fbcbd1e"
+                  "test/win32/update-target-guard.ps1":  "d18ea9750d53b583427ab7a659fbf9a73cc2d99502f2c153c95cec129bdbb62e"
               },
     "code":  {
                  "test/win32/lib/ApplierSandbox.ps1":  "code1:3d41e1bfcdd50de97efd44c8aea391dee98a6858f650e0895d2717466a551476",
-                 "test/win32/update-target-guard.ps1":  "code1:a2a7bccf7a7ece271b819b8420f5fdc639ac48e5a1a893dd5bf14f0db0671d2b"
+                 "test/win32/update-target-guard.ps1":  "code1:f028c548511e8bf3172cb5bed73612c608ee42bd9251ddaa7d0ce990d31a974b"
              }
 }
