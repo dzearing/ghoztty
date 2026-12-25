@@ -1065,3 +1065,11 @@ as the digest that showed them.
 - Look at every pane in a row at once (a chord spreads a crowded row into equal small pictures, folded panes included; click brings only that one out)
 - Split to the right, just this once (Alt while splitting opens on the right without changing the left-first default)
 - Another app's memory hunger cannot make typing stutter (new angle on low-memory trims: the keystroke path stays resident while another program holds most of the RAM)
+
+## 2026-12-25
+
+- Windows stay where you put them in the sidebar (rows keep their order while titles and status change; drag a row to move it)
+- The PC is nearly out of memory, and Ghoztty says who (a title-bar note naming the program holding the most memory when the whole PC runs low)
+- "Ran out of memory" instead of a bare exit code (the Process exited notice says the PC ran out of memory and names what held it)
+- Pin a window to the top of the sidebar (new angle on pinning: pinned sidebar rows stay first, in pin order)
+- A busy title repaints one row, not the whole sidebar (a title change repaints only its sidebar row)
