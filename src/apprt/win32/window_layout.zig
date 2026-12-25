@@ -778,6 +778,8 @@ pub fn layoutSplits(self: *Window) void {
         self.placeTabs(tree, &grid, &hdwp);
         // The runs on show stick to the next layout (`stickyRun`).
         self.stackState().noteStacks(grid.result.stacks.items) catch {};
+        // Whether a pane joining a row fits beside the others (T4586).
+        self.stackState().noteRooms(grid.result.rooms.items) catch {};
     }
     self.noteStackPersistChange();
     if (pane_stash.stashedCount(tree) > 0) self.placeStashed(tree, rect, &hdwp);

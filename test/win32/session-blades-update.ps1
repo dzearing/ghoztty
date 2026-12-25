@@ -420,6 +420,12 @@ try {
         if ($null -eq $wb) { $wb = [IntPtr]::Zero; Start-Sleep -Milliseconds 300 }
     }
     if ($wb -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'the wb window never opened' }
+    # Maximized FIRST (T4586): a pane split into a row that has no room for it
+    # makes the least recently used pane give way (Mac makeRoom forArrivals),
+    # and that strip would outlive the maximize. The row has to have room for
+    # every pane as it arrives for "nothing minimized" below to hold.
+    [void](Send-TestSysCommand -Window $wb -Command maximize)
+    Start-Sleep -Milliseconds 1200
     & $exe +split --target=wb --direction=right --name=s1 | Out-Null
     Start-Sleep -Milliseconds 800
     & $exe +split --pane=s1 --direction=right --name=v "--view=$doc" | Out-Null
@@ -432,8 +438,6 @@ try {
     Start-Sleep -Milliseconds 1000
     & $exe +stash --target=x | Out-Null
     Start-Sleep -Milliseconds 1000
-    [void](Send-TestSysCommand -Window $wb -Command maximize)
-    Start-Sleep -Milliseconds 1200
     Assert (Test-TestWindowZoomed -Window $wb) 'setup: wb is maximized (the real WM_SYSCOMMAND)'
     $before = @(Wait-BladeLeaves)
     Say ("      wb +list before: {0}" -f (Format-Leaves $before))

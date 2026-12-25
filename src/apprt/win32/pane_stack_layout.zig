@@ -336,6 +336,7 @@ pub const Pin = pin_mod.Pin;
 const pin_mod = @import("pane_stack_pin.zig");
 /// A stacked row's pieces, placed (T4576): `pane_stack_pieces.zig`.
 const pieces = @import("pane_stack_pieces.zig");
+const room_mod = @import("pane_stack_room.zig");
 
 /// What a gutter of a row dragged makes of it - any gutter, mid-row blades
 /// riding along (Mac `PaneLayout.dragged`): `pane_stack_dragged.zig` (T4577).
@@ -644,6 +645,8 @@ pub const Result = struct {
     dividers: std.ArrayListUnmanaged(Divider) = .empty,
     stacks: std.ArrayListUnmanaged(Stack) = .empty,
     stack_handles: std.ArrayListUnmanaged(StackHandle) = .empty,
+    /// Every row's room, side by side or stacked (T4586, Mac `rooms`).
+    rooms: std.ArrayListUnmanaged(room_mod.RoomAt) = .empty,
     /// The tree as laid out, one entry per input node (leaves keep their
     /// input value): every side-by-side row's ratios are the ones on screen,
     /// after minimums. A divider drag starts from these, so it moves what the
@@ -881,11 +884,16 @@ const Engine = struct {
         const gaps = e.metrics.gap * @as(f64, @floatFromInt(row.len - 1));
         var comfortable_total = gaps;
         var compact_total = gaps;
+        var card: f64 = 0;
         for (row) |it| {
             comfortable_total += try e.comfortable(it.node, d);
-            compact_total += try e.compact(it.node, d);
+            const c = try e.compact(it.node, d);
+            compact_total += c;
+            card = @max(card, c);
         }
         const fits_side_by_side = comfortable_total <= extent or compact_total <= extent;
+        const m = e.metrics;
+        try e.result.rooms.append(e.a, .{ .key = try e.keyOf(row), .room = .of(extent, card, m.gap, m.peek, m.floor_peek, row.len) });
         if ((try e.pinned(row)) == null and fits_side_by_side) {
             // Side by side. Prefer every pane at full size; only when that
             // can't fit may a nested row give way and stack.

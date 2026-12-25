@@ -43,6 +43,7 @@ const pin_mod = @import("pane_stack_pin.zig");
 /// The slot shares a restack or a tree change leaves a row (T4577).
 const shares_mod = @import("pane_stack_shares.zig");
 const sweep_mod = @import("pane_stack_sweep.zig");
+const room_mod = @import("pane_stack_room.zig");
 
 /// What is remembered about one row, by its key.
 const Entry = struct {
@@ -199,6 +200,9 @@ pub const PaneStackState = struct {
     /// Rows whose panes gave way to make room, to sweep to the edge in the
     /// window's tree (`pane_stack_sweep`, T4571): the window takes them.
     sweeps: sweep_mod.Queue = .{},
+    /// Every row's room as last laid out, side by side or stacked: whether a
+    /// pane joining a row fits beside the others (T4586, `pane_stack_room`).
+    rooms: room_mod.Rooms = .{},
 
     pub fn init(gpa: Allocator) PaneStackState {
         return .{ .gpa = gpa };
@@ -209,6 +213,7 @@ pub const PaneStackState = struct {
         freeStacks(self.gpa, self.stacks);
         if (self.seen) |*a| a.deinit();
         self.sweeps.deinit(self.gpa);
+        self.rooms.deinit();
         self.* = undefined;
     }
 
@@ -607,6 +612,11 @@ pub const PaneStackState = struct {
         for (self.stacks) |st| try self.noteItems(st.items, st.fits);
     }
 
+    /// Every row's room, as the layout just laid it out (Mac `noteRooms`).
+    pub fn noteRooms(self: *PaneStackState, rooms: []const room_mod.RoomAt) Allocator.Error!void {
+        try self.rooms.note(self.gpa, rooms);
+    }
+
     /// The run a stacked row of exactly these items showed when last laid
     /// out: it sticks (`pane_stack_layout.stickyRun`).
     pub fn shownRun(self: *const PaneStackState, items: []const []const Id) ?Range {
@@ -735,6 +745,7 @@ pub const PaneStackState = struct {
         var arena = std.heap.ArenaAllocator.init(gpa);
         defer arena.deinit();
         const a = arena.allocator();
+        const before = try room_mod.pinsBefore(a, self, old);
         const carried = try self.carriedRows(a, old, new);
         for (carried) |c| {
             // Copied before the entry is looked up: an insert moves entries.
@@ -773,6 +784,19 @@ pub const PaneStackState = struct {
         if (self.recency.first()) |focused| self.bringOnShow(focused, carried);
         if (self.featured) |f| {
             if (rowsContain(new, f)) self.bringOnShow(f, carried) else self.featured = null;
+        }
+        // Panes that joined a row with no room for them: panes on show give
+        // way and are swept to its edge (T4586, Mac `makeRoom(forArrivals:)`).
+        for (try room_mod.arrivals(a, self, old, new, before)) |m| {
+            const items = try dupeItems(gpa, m.items);
+            errdefer freeItems(gpa, items);
+            const e = try self.entry(m.key);
+            e.pin = m.pin;
+            self.clearShares(e);
+            self.clearItems(e);
+            e.items = items;
+            e.capacity = m.pin.shownCount();
+            self.sweeps.push(gpa, m.items, m.gave_way.items(), m.pin.shown()) catch {};
         }
         self.prune();
     }
