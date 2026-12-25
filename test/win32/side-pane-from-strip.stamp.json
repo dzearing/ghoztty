@@ -1,20 +1,20 @@
 {
     "guard":  "side-pane-from-strip",
     "script":  "test/win32/side-pane-from-strip.ps1",
-    "generated":  "2026-12-24T11:52:37-08:00",
-    "commit":  "548477e5d4",
+    "generated":  "2026-12-24T15:48:59-08:00",
+    "commit":  "f8f6b3e5a0",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_wndproc.zig"
+                        "test/win32/side-pane-from-strip.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_state.zig":  "696cf7a7c9d3e3ad6ebc1cb698165230667e320608c20b63eeb21161c473e3b3",
-                  "src/apprt/win32/Window.zig":  "19789e73fe982830ad1195194044239f80b5f3fea56cb6bf94354f7d9df10eb3",
+                  "src/apprt/win32/Window.zig":  "884cc968247c1820038e80e7c7cdbef5c8611b0cf982b6f63cf53339b94a4b4b",
                   "src/apprt/win32/window_gutters_strips.zig":  "fdd77f337d1cc8c995b58bd95182177470ada48b81cec453d86dd98e05556e9a",
                   "src/apprt/win32/window_wndproc.zig":  "ab446156ed671239093baa21767d52e0c5676e5b06ed7fb5e476dae0820b88c9",
-                  "test/win32/side-pane-from-strip.ps1":  "905582220dc8d3f0acce9496331db4c4cf5dcaf3f12c74be698987538b3957b3"
+                  "test/win32/side-pane-from-strip.ps1":  "34c57dd187e746e1eee3b38cb3cb7af8ebbdb748eaf053d9e5a421c68b8d2368"
               },
     "code":  {
-                 "test/win32/side-pane-from-strip.ps1":  "code1:b8a891d43e876201331ae232af8d74ed7d5524f2911c65cdd1eeba37a813c110"
+                 "test/win32/side-pane-from-strip.ps1":  "code1:563ce23ada2ea8d452bb2d33f07eafa9772515a0b525cd04d4c146679e4c0020"
              }
 }

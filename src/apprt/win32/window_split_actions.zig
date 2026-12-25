@@ -443,8 +443,9 @@ pub fn insertPaneAsSplit(
     };
     defer insert_tree.deinit();
 
-    // Split the current tree at the target pane - or, for a split that leaves
-    // the caret where it is, beside the pane on show nearest it (T2925).
+    // Split the current tree at the target pane, even one the user minimized
+    // (T4583, Mac 9bc4487641): a row's run is no longer contiguous, so a
+    // featured split beside a strip brings out only the new pane.
     // A split of a pane tab splits its PLACE (T4303, Mac): the new pane goes
     // beside the whole group, never into the middle of its tabs.
     // `+split --tab` (T4305) joins the anchor's own place as a tab instead:
@@ -462,10 +463,9 @@ pub fn insertPaneAsSplit(
             return err;
         };
     } else split: {
-        const anchor = if (self.split_background) self.backgroundSplitAnchor(tab, handle) else handle;
         break :split try self.tab_trees[tab].split(
             alloc,
-            self.tabPlace(tab, anchor),
+            self.tabPlace(tab, handle),
             direction,
             ratio,
             &insert_tree,

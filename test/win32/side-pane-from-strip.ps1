@@ -1,15 +1,14 @@
-# T2925 acceptance: a side pane split off a strip the user minimized leaves
-# the strips minimized.
+# T4583 (was T2925) acceptance: a side pane split off a strip the user
+# minimized goes in right beside that strip, and leaves the strips minimized.
 #
-# THE CLAIM. Mac 251a1a1dc (`BaseTerminalController.backgroundSplitAnchor`):
-# a split that leaves the caret where it is (an agent's `+split`, a side pane)
-# anchored at a pane the user minimized in a collapsed row goes in beside the
-# pane on show nearest that anchor. The new pane is FEATURED (T2257) so it
-# comes on show, and a row's run is contiguous, so landing beyond a strip it
-# pulled that strip - and every strip between it and the run - back out with
-# it. Only the user brings a minimized pane back out. The win32 port is
-# `Window.backgroundSplitAnchor`, called by `insertPaneAsSplit` when the split
-# is in the background.
+# THE CLAIM. Mac 9bc4487641 (backgroundSplitAnchor is gone): a split that
+# leaves the caret where it is (an agent's `+split`, a side pane) anchored at
+# a pane the user minimized goes in beside THAT pane, in tree order. The new
+# pane is FEATURED (T2257) so it comes on show, and since T4577 a row's run is
+# no longer contiguous (the tucked pin), so featuring it brings out only the
+# new pane: the strip it went in beside stays a blade. Before T4583 win32
+# re-anchored at the pane on show nearest the strip (T2925's
+# `Window.backgroundSplitAnchor`), which put the side pane in the wrong place.
 #
 # Layout (stack-collapse-carry.ps1's): P | s1 | s2 | s3 | s4 at 1500 DIP, the
 # P|s1 divider dragged right until two panes are on show, so the row is
@@ -21,13 +20,15 @@
 #        A1) +list reports s2, s3, s4 still minimized
 #        A2) side is on show
 #        A3) the caret has not moved
+#        A4) side is the leaf right after s4 in tree order (beside the strip)
 #   B) +split --view --direction=right --name=view (a viewer side pane)
 #        B1) s2, s3, s4 still minimized
 #        B2) view is on show
 #        B3) the caret has not moved
+#        B4) view is the leaf right after s4 in tree order
 #
-# -NegativeControl inverts A1 to "a strip came back out" - the answer before
-# T2925 - and MUST fail.
+# -NegativeControl inverts A4 to "side went in somewhere other than beside
+# s4" - the answer before T4583 - and MUST fail.
 #
 # Hermetic: per-run LOCALAPPDATA, per-run agent binary override, a private IPC
 # pipe suffix, and it only ever kills ghoztty processes launched from this
@@ -112,6 +113,13 @@ function Format-Leaves($leaves) {
 function Minimized-Names($leaves) {
     return (@($leaves | Where-Object Minimized | ForEach-Object Name | Sort-Object) -join ',')
 }
+# The leaf name right after `$Name` in tree order, or '' when it is last/absent.
+function Get-NameAfter($names, [string]$Name) {
+    $names = @($names)
+    $i = [array]::IndexOf($names, $Name)
+    if ($i -lt 0 -or $i + 1 -ge $names.Count) { return '' }
+    return [string]$names[$i + 1]
+}
 function Wait-Until([scriptblock]$Probe, [int]$Seconds = 6) {
     $deadline = (Get-Date).AddSeconds($Seconds)
     do {
@@ -147,7 +155,7 @@ try {
     Assert (Test-Path $agent) 'ghoztty-agent exe exists in zig-out'
     [void](Assert-GhozttyIsolatedBuild -Exe $exe)
     if ($NegativeControl) {
-        Say 'NEGATIVE CONTROL: A1 is inverted to "a strip came back out" - this run MUST fail'
+        Say 'NEGATIVE CONTROL: A4 is inverted to "side went in somewhere other than beside s4" - this run MUST fail'
     }
 
     # ---- setup: P | s1 | s2 | s3 | s4 at 1500 DIP -----------------------------
@@ -233,14 +241,17 @@ try {
     $side = @($a | Where-Object { $_.Name -eq 'side' }) | Select-Object -First 1
     if ($null -eq $side) { Write-TestAssertedNothing -Reason "the side pane never appeared in +list ($out)" }
     $minA = @($a | Where-Object { $_.Minimized -and $_.Name -ne 'side' } | ForEach-Object Name | Sort-Object) -join ','
-    if ($NegativeControl) {
-        Assert ($minA -ne 's2,s3,s4') "NEGATIVE: a strip came back out (minimized: '$minA')"
-    } else {
-        Assert ($minA -eq 's2,s3,s4') "A1: s2, s3, s4 stay minimized (minimized: '$minA')"
-    }
+    Assert ($minA -eq 's2,s3,s4') "A1: s2, s3, s4 stay minimized (minimized: '$minA')"
     Assert (-not $side.Minimized) 'A2: the side pane is on show'
     $fA = @($a | Where-Object Focused) | Select-Object -First 1
     Assert ($null -ne $fA -and $fA.Id -eq $caret.Id) "A3: the caret stays on $($caret.Name) ($(Format-Leaves $a))"
+    $namesA = @($a | ForEach-Object Name)
+    $afterS4A = Get-NameAfter $namesA 's4'
+    if ($NegativeControl) {
+        Assert ($afterS4A -ne 'side') "NEGATIVE: side went in somewhere other than beside s4 (after s4: '$afterS4A')"
+    } else {
+        Assert ($afterS4A -eq 'side') "A4: side went in right beside s4 (after s4: '$afterS4A')"
+    }
 
     # ---- B: a viewer side pane off the same strip -------------------------------
     Say '== B: +split --view off s4 (still a strip), right, without --focus'
@@ -257,6 +268,8 @@ try {
     Assert (-not $view.Minimized) 'B2: the viewer side pane is on show'
     $fB = @($b | Where-Object Focused) | Select-Object -First 1
     Assert ($null -ne $fB -and $fB.Id -eq $caret.Id) "B3: the caret stays on $($caret.Name) ($(Format-Leaves $b))"
+    $afterS4B = Get-NameAfter @($b | ForEach-Object Name) 's4'
+    Assert ($afterS4B -eq 'view') "B4: the viewer went in right beside s4 (after s4: '$afterS4B')"
 
     Complete-TestBody
 } catch {
@@ -290,4 +303,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Say ''
-Write-TestVerdict -Label 'T2925 SIDE PANE FROM STRIP' -Pass $script:pass -Fail $script:fail
+Write-TestVerdict -Label 'T4583 SIDE PANE FROM STRIP' -Pass $script:pass -Fail $script:fail

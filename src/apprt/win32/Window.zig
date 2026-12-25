@@ -911,7 +911,6 @@ pub const stackLeavesOf = window_stack_state.stackLeavesOf;
 pub const isStackMinimized = window_stack_state.isStackMinimized;
 pub const caretPaneOnShow = window_stack_state.caretPaneOnShow;
 pub const adoptsFocus = window_stack_state.adoptsFocus;
-pub const backgroundSplitAnchor = window_stack_state.backgroundSplitAnchor;
 pub const paneOnShowAfter = window_stack_state.paneOnShowAfter;
 pub const stackRowsOf = window_stack_state.stackRowsOf;
 pub const stackState = window_stack_state.stackState;

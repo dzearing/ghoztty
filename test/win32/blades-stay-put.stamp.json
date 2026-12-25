@@ -1,10 +1,10 @@
 {
     "guard":  "blades-stay-put",
     "script":  "test/win32/blades-stay-put.ps1",
-    "generated":  "2026-12-24T07:33:35-08:00",
-    "commit":  "63a083d69d",
+    "generated":  "2026-12-24T18:04:37-08:00",
+    "commit":  "f8f6b3e5a0",
     "uncommitted":  [
-                        "test/win32/blades-stay-put.ps1"
+                        "src/apprt/win32/window_stack_state.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_minimize.zig":  "47f634eefcbd18f093bdfca6b72f321ad1f1ee4867706aca370cd88121aa7039",
@@ -15,7 +15,7 @@
                   "src/apprt/win32/pane_stack_state.zig":  "696cf7a7c9d3e3ad6ebc1cb698165230667e320608c20b63eeb21161c473e3b3",
                   "src/apprt/win32/window_gutters_strips.zig":  "fdd77f337d1cc8c995b58bd95182177470ada48b81cec453d86dd98e05556e9a",
                   "src/apprt/win32/window_pane_header_cmds.zig":  "93c0baaede26ecc9602acfde4e8c9d06ac575b4ee15ebc5bf5918366ebf9559e",
-                  "src/apprt/win32/window_stack_state.zig":  "89f0fb671b333ac4ab07597915a32e159cb7d46a40306297bd7d7ec2845aa01c",
+                  "src/apprt/win32/window_stack_state.zig":  "7a480704cb73d82cef5aaff210d4fe9845f598d605ed102a141eee932fd505ac",
                   "test/win32/blades-stay-put.ps1":  "d72fd6372f4b36198a0ad645330b634c00477cdf8438e48f194e93d395023d80"
               },
     "code":  {
