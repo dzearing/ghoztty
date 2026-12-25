@@ -1,0 +1,17 @@
+{
+    "guard":  "window-color",
+    "script":  "test/win32/window-color.ps1",
+    "generated":  "2026-12-25T02:06:28-08:00",
+    "commit":  "d6e4f6b6aa",
+    "uncommitted":  [
+                        "test/win32/window-color.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/context_menu.zig":  "2a9069fde73deebf347d630af273e6336caf13b6608b358d38c1bd311af326bc",
+                  "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
+                  "test/win32/window-color.ps1":  "e088308bd9bccad51e543025c43bb334f0e9d3bdfd2fbefdc04e1443307b302e"
+              },
+    "code":  {
+                 "test/win32/window-color.ps1":  "code1:545a91c5f5183578e094ab7c0a6f95d3dc18c2a7531853d20844e265433c68ca"
+             }
+}

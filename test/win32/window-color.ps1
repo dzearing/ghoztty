@@ -61,6 +61,18 @@ if ($ExePath) { $exe = $ExePath }
 # harness's CreateProcessW), so they address THIS run's instance and nothing
 # else on the box.
 $env:GHOZTTY_PIPE_SUFFIX = "-colortest$PID"
+# T3386: section 1's band probe reads the banner POPUP (GhozttyBannerOverlay),
+# and two later defaults each hid that popup, so the probe read "(no overlay)"
+# and scored 0 colors - red since 2026-11-22 with nothing wrong in the tint.
+# Both are pinned off here, as pane-banner.ps1 does (measured: either one alone
+# still finds no popup):
+#   - the composition present (T2514's default) shows the card as a child
+#     visual of the pane instead; the popup remains the shipped fallback on any
+#     machine without GL/D3D interop (pane-banner.ps1's T2747 note);
+#   - the pane header (`--macos-pane-header`, launch args below) keeps a set
+#     banner hidden until its (i) shows it (T4274, Mac paneBannerShown).
+# The glass capture below goes through the pane's own renderer either way.
+$env:GHOZTTY_COMP_PRESENT = '0'
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\PaneCapture.ps1')
@@ -156,7 +168,15 @@ function Measure-BannerBand([int]$procId, [IntPtr]$top, [string]$target) {
         $pane = @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object Visible)
         if ($pane.Count -ge 1) { $overlay = Get-Overlay $procId $pane[0] }
     }
-    if (-not $overlay) { return @{ Px = '(no overlay)'; Colors = 0 } }
+    if (-not $overlay) {
+        # Name what WAS there, so a red says which half moved.
+        $ovs = @(Get-TestWindows -ProcessId $procId -Class 'GhozttyBannerOverlay' |
+            ForEach-Object { "($($_.Left),$($_.Top),$($_.Right),$($_.Bottom) vis=$($_.Visible))" })
+        $pns = @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' |
+            ForEach-Object { "($($_.Left),$($_.Top),$($_.Right),$($_.Bottom) vis=$($_.Visible))" })
+        Write-Host "  banner probe: overlays=[$($ovs -join ' ')] panes=[$($pns -join ' ')]"
+        return @{ Px = '(no overlay)'; Colors = 0 }
+    }
     $shot = Get-TestWindowPixels -Window ([IntPtr]$overlay.Hwnd) -Sync
     try {
         return @{
@@ -189,7 +209,7 @@ $app = Start-OnTestDesktop -Exe $exe -Arguments @(
     # covered by desk-variant.ps1), and a glass pane mixes its tint 40/60
     # with that gradient (T1833).
     '--config-default-files=false', '--session-persistence=false', '--background=#101014',
-    '--macos-pane-style=flat')
+    '--macos-pane-style=flat', '--macos-pane-header=false')
 $appPid = [int]$app.Pid
 $launched += $appPid
 Start-Sleep -Seconds 3

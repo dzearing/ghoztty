@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-25T01:17:23-08:00",
-    "commit":  "1dff1926e6",
+    "generated":  "2026-12-25T02:26:24-08:00",
+    "commit":  "d6e4f6b6aa",
     "uncommitted":  [
 
                     ],
@@ -2060,7 +2060,7 @@
                   "test/win32/window-active-audit.ps1":  "713214a5212d2f50713ae9eaff05d788293b6f8ada9b6daa78d1dcf081406879",
                   "test/win32/window-close-dialogs.ps1":  "9a7ef9c5fdd795da8d3745a64b1e338b63863bd05562a8ab0cbe7be55205f7f6",
                   "test/win32/window-close-memory.ps1":  "c8e77a864a7a9188c14ecac7ec98c7f7aaac33ac0c19904a6b6e824fd0d3d4da",
-                  "test/win32/window-color.ps1":  "a084fa33aa2a295229fa83447b572402bf66a2b4b53ba9208f5caf4a21eee975",
+                  "test/win32/window-color.ps1":  "e088308bd9bccad51e543025c43bb334f0e9d3bdfd2fbefdc04e1443307b302e",
                   "test/win32/window-composite.ps1":  "2195d62357fdd8033ac51b43660ae83ef3ad4911690dc7817989f4bf57309c78",
                   "test/win32/window-count-scale.ps1":  "eaaf377dc04d8fb75de69f88c357cc69932c8d85f84f25058260dd0e59f7006f",
                   "test/win32/window-in-use.ps1":  "c79a51ec377224dfcdd808af977d1cfee3b5e07863b88339caa653a5180d28ff",
