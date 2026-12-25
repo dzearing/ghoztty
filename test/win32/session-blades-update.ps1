@@ -276,6 +276,29 @@ function Wait-Shown([IntPtr]$top, [int]$n, [int]$timeoutSec = 20) {
     return @(Get-VisiblePanes $top)
 }
 
+# $n terminals on show, tiled edge to edge (no two overlap along the run) and
+# the same two reads running (T4593). A split arrives in two beats: its
+# neighbours glide aside while their windows still hold the old, overlapping
+# places, and a divider computed from those reads lands inside a pane. Returns
+# the last read, sorted along the run.
+function Wait-Tiled([IntPtr]$top, [int]$n, [switch]$Rows, [int]$timeoutSec = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    $was = ''
+    do {
+        $v = if ($Rows) { @(Get-VisibleRows $top) } else { @(Get-VisiblePanes $top) }
+        $now = ($v | ForEach-Object { "$($_.Left),$($_.Top),$($_.Right),$($_.Bottom)" }) -join ' '
+        $tiled = $v.Count -eq $n
+        for ($k = 1; $tiled -and $k -lt $v.Count; $k++) {
+            $gapOk = if ($Rows) { $v[$k].Top -ge $v[$k - 1].Bottom } else { $v[$k].Left -ge $v[$k - 1].Right }
+            if (-not $gapOk) { $tiled = $false }
+        }
+        if ($tiled -and $now -eq $was) { return $v }
+        $was = $now
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    return $(if ($Rows) { @(Get-VisibleRows $top) } else { @(Get-VisiblePanes $top) })
+}
+
 # `wb`'s leaves from `+list --json`, as Name / Viewer / Focused / Minimized.
 function Get-BladeLeaves {
     $raw = (& $exe +list --json 2>$null) -join "`n"
@@ -460,7 +483,7 @@ try {
     [void](Send-TestKeys -Window $wc -Target ([IntPtr]$q0.Hwnd) -Key $newTabKey -Modifiers ctrl, shift)
     [void](Wait-Until { $r = Get-TabLeaves 'wc' 1; $r.Selected -and @($r.Leaves).Count -eq 1 })
     & $exe +split --target=wc --direction=right --name=t1 | Out-Null
-    $t2 = @(Wait-Shown $wc 2)
+    $t2 = @(Wait-Tiled $wc 2)
     $tabSetup = Get-TabLeaves 'wc' 1
     Say ("      wc tab 1{0}: {1}" -f $(if ($tabSetup.Selected) { '*' } else { '' }), (Format-Leaves $tabSetup.Leaves))
     if ($t2.Count -ne 2 -or -not $tabSetup.Selected -or @($tabSetup.Leaves).Count -ne 2) {
@@ -491,8 +514,7 @@ try {
     Say '== A3: wc tab 1 (q / d1 / d2): fold d1 and d2 with a real drag down'
     & $exe +split --pane=q --direction=down --name=d1 | Out-Null
     & $exe +split --pane=d1 --direction=down --name=d2 | Out-Null
-    [void](Wait-Until { @(Get-VisibleRows $wc).Count -eq 3 })
-    $c3 = @(Get-VisibleRows $wc)
+    $c3 = @(Wait-Tiled $wc 3 -Rows)
     if ($c3.Count -ne 3) { Write-TestAssertedNothing -Reason "wc's column never came up three high (got $($c3.Count))" }
     $wcr = Get-TestWindowRect -Window $wc
     # The grid's foot is inset from the frame by the same margin as its sides.

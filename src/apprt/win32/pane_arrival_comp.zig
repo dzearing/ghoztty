@@ -41,22 +41,6 @@ const slot_anim_end = 8;
 
 const max = arrival.max_arrivals;
 
-/// Whether splits arrive in two beats at all (T4580): off until the
-/// harnesses that time a split's layout have been taught to wait for the
-/// glide (T4593). `GHOZTTY_PANE_ARRIVAL=1` turns it on.
-pub fn enabled() bool {
-    const S = struct {
-        var cached: ?bool = null;
-    };
-    if (S.cached) |c| return c;
-    const on = if (std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_PANE_ARRIVAL")) |v| blk: {
-        defer std.heap.page_allocator.free(v);
-        break :blk std.mem.eql(u8, v, "1");
-    } else |_| false;
-    S.cached = on;
-    return on;
-}
-
 /// What a window keeps of its arriving panes: the pure `Set`, and beside
 /// each entry the visual it holds (its own reference) and the effect on it.
 pub const Arrivals = struct {

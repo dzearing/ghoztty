@@ -188,13 +188,12 @@ function Get-SlidSamples($run) {
 
 $saved = @{}
 foreach ($k in 'LOCALAPPDATA', 'GHOSTTY_LOCAL_AGENT_BIN', 'GHOZTTY_PIPE_SUFFIX', 'GHOZTTY_STACK_SLIDE_MS',
-    'GHOZTTY_PANE_ARRIVAL', 'GHOZTTY_TEST_NO_ARRIVAL_HOLD', 'GHOZTTY_TEST_REMOTE_SESSION_FILE') {
+    'GHOZTTY_TEST_NO_ARRIVAL_HOLD', 'GHOZTTY_TEST_REMOTE_SESSION_FILE') {
     $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
 }
 $env:GHOZTTY_PIPE_SUFFIX = "-arrival$PID"
 $env:GHOZTTY_STACK_SLIDE_MS = "$slideMs"
-# Off by default until T4593; this harness is its subject.
-$env:GHOZTTY_PANE_ARRIVAL = '1'
+# The arrival is on by default since T4593: no switch to set.
 if ($NegativeControl) { $env:GHOZTTY_TEST_NO_ARRIVAL_HOLD = '1' }
 else { Remove-Item env:GHOZTTY_TEST_NO_ARRIVAL_HOLD -ErrorAction SilentlyContinue }
 

@@ -331,10 +331,18 @@ try {
     # slot held it at - the restore draws no resize.
     if ($vis.Count -eq 2 -and $hidden.Count -eq 2) {
         & $exe +restore --target=s2 | Out-Null
-        $back = Wait-PaneWindows $top { param($ps) @($ps | Where-Object Visible).Count -eq 3 } 10
+        # A restore is an arrival (T4593): s1 glides aside to make s2's room
+        # and is drawn at its old size until it lands, so wait for the column
+        # to hold the stashed sizes rather than for three windows to show.
+        # A restore that draws the wrong size still fails, on the last read.
+        $hs = @($hidden | Sort-Object Top)
+        $back = Wait-PaneWindows $top {
+            param($ps)
+            $v = @($ps | Where-Object Visible | Sort-Object Left, Top)
+            $v.Count -eq 3 -and $v[1].Height -eq $hs[0].Height -and $v[2].Height -eq $hs[1].Height
+        } 10
         $back = @($back | Where-Object Visible | Sort-Object Left, Top)
         if ($back.Count -eq 3) {
-            $hs = @($hidden | Sort-Object Top)
             foreach ($k in 0, 1) {
                 $b = $back[1 + $k]; $w = $hs[$k]
                 Assert ($b.Width -eq $w.Width -and $b.Height -eq $w.Height) `

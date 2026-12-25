@@ -338,9 +338,10 @@ pub fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pan
     const shifted = same_tab and !same_view and self.takeColumnShift();
     // A pane new to this tab (T4580; Mac `PaneStackState.arrivals`): its
     // neighbours glide aside while it waits unseen at its place, then it
-    // fades in there - a split no longer snaps.
+    // fades in there - a split no longer snaps. On by default since T4593;
+    // with Animation effects off nothing glides and the pane is simply there.
     var arriving_buf: [pane_arrival.max_arrivals]pane_stack_grid.Id = undefined;
-    const arriving = if (same_view and pane_arrival_comp.enabled()) pane_arrival.arrivals(before, now[0..n], &arriving_buf) else arriving_buf[0..0];
+    const arriving = if (same_view) pane_arrival.arrivals(before, now[0..n], &arriving_buf) else arriving_buf[0..0];
     if (shifted) {
         const current: ?*const pane_stack_slide.Slide = if (self.stack_slide) |*s| s else null;
         var next = if (App.clientAreaAnimationsEnabled())

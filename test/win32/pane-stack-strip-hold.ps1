@@ -171,14 +171,19 @@ function Test-Side([string]$side) {
     & $exe +split --pane=s2 --direction=right --name=s3 | Out-Null
     $c = @(Wait-Shown $top 4)
     if ($c.Count -ne 4) { Write-TestAssertedNothing -Reason "$side`: four panes never came up on show (got $($c.Count))" }
-    # Four on show and the same columns twice running: the splits have laid out.
-    $deadline = (Get-Date).AddSeconds(10)
+    # Four on show, side by side, and the same columns twice running: the
+    # splits have laid out. A split arrives in two beats (T4593): its
+    # neighbours glide aside at this harness's slow slide while their windows
+    # keep the old, overlapping columns, so "unchanged" alone reads mid-glide.
+    $deadline = (Get-Date).AddSeconds(20)
     $was = ''
     do {
         Start-Sleep -Milliseconds 300
         $c = @(Get-VisiblePanes $top)
         $now = Format-Cols $c
-        if ($c.Count -eq 4 -and $now -eq $was) { break }
+        $tiled = $c.Count -eq 4
+        for ($k = 1; $tiled -and $k -lt $c.Count; $k++) { if ($c[$k].Left -lt $c[$k - 1].Right) { $tiled = $false } }
+        if ($tiled -and $now -eq $was) { break }
         $was = $now
     } while ((Get-Date) -lt $deadline)
     $y = [int](($c[0].Top + $c[0].Bottom) / 2)

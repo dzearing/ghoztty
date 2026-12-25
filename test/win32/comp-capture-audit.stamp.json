@@ -1,10 +1,13 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-24T19:41:06-08:00",
-    "commit":  "980358d812",
+    "generated":  "2026-12-24T22:08:08-08:00",
+    "commit":  "fe5703ac83",
     "uncommitted":  [
-                        "test/win32/session-blades-update.ps1"
+                        "test/win32/pane-arrival-fade.ps1",
+                        "test/win32/pane-stack-strip-hold.ps1",
+                        "test/win32/session-blades-update.ps1",
+                        "test/win32/stash-restore.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -333,7 +336,7 @@
                   "test/win32/palette-jump.ps1":  "ee11e403b39036691fbaf1f12aab1820f9a98ca96fc0d9a04f94e50200c1d7a7",
                   "test/win32/palette-order.ps1":  "1e6dad0a6262fdbd9261b64934605647d120c71f6c96c3e74d111a612401f509",
                   "test/win32/palette-shell-pick.ps1":  "80b70c06558fab7be94b93084b64856ffed1a687f7c52647edab6ed7e92165e5",
-                  "test/win32/pane-arrival-fade.ps1":  "c65f269b46f6fc3e14b7191340be82bc387760fc19039fad370a0286842d904b",
+                  "test/win32/pane-arrival-fade.ps1":  "2c776eacf027790f4bf1381d77af4aabe7b3edb2b2ebef6847bfd71498bb773b",
                   "test/win32/pane-banner.ps1":  "bc715f4ba062d02f9c81d73b5730cc584fea34dd3cc95dc09a812e2986747624",
                   "test/win32/pane-busy-light.ps1":  "e9153eef62564b4ee031d02ad2b7c8f989c5884a683c65387d3b606752eb1512",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
@@ -378,7 +381,7 @@
                   "test/win32/pane-stack-grid.ps1":  "dfcd236f29b165da5e00b13e3eedbbbf466c2d647f4e258f3cf35d108d7d2cdb",
                   "test/win32/pane-stack-slide.ps1":  "66301ec5e15c5858966d5fb8b9f9bf3eeaf6fadbd2d64b56345ab0f934332680",
                   "test/win32/pane-stack-strip.ps1":  "8d93c403c9289e78513721e74ff484244c3d28bcf6affa0c463dd2fa03fb6292",
-                  "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
+                  "test/win32/pane-stack-strip-hold.ps1":  "b396ea935bcbccdb85cd58a50df931ac7848aa0a13ead8c3897f85c37b543e1d",
                   "test/win32/pane-stack-strip-uia.ps1":  "a083e739b32a447ee020022a098b593f35c674adcb4213305fd9d943851576ae",
                   "test/win32/pane-stack-unfold.ps1":  "97a01c4bc8e4e3ed0596f7478c858852b07d0026084a292aabdc0ebe121d616b",
                   "test/win32/pane-tab-drop.ps1":  "ffdf555b35227298fbceab81becd8a9ac1bfa546c9c03ccf26fba24c0c0d6ccf",
@@ -470,7 +473,7 @@
                   "test/win32/send-keys-bracketed.ps1":  "f8aae8f9e1c3d3ca0c4bbdbea9e1c063a384a40992cf41d87278d4064c9c1c70",
                   "test/win32/send-keys-soak.ps1":  "c1e52a71d459c9a34b0b89d7a6083a3deddc3003c193fda14d96493fbb1994d9",
                   "test/win32/session-blades.ps1":  "4407b071be3eb116a67e18f756b4c1551ad8f63c4282a448fb3b6496f19a6338",
-                  "test/win32/session-blades-update.ps1":  "480a472181e0cfa78d5d50b8fb9f5e46c59c98921ebd98e41697c3afac40dedb",
+                  "test/win32/session-blades-update.ps1":  "bdc95e074185696611b68206665e6b39c49f305f47d3bd7121879d3c8a5f3784",
                   "test/win32/session-close.ps1":  "cfb0e628f888ef54446b92b79658c32f7da72055f8686bc93ea61de32b3b26e8",
                   "test/win32/session-crash-recover.ps1":  "28370a624fb060b264f6dc0e3e877078b3348902aa801812fd91a3f9f2150946",
                   "test/win32/session-layout-geometry-race.ps1":  "14240d5625c2b3e5f37d688605389a9889bc11af06c6a34c4772ccab1034d6f8",
@@ -533,7 +536,7 @@
                   "test/win32/startup-failure.ps1":  "17e72b90d659b5f98d19e3f18aa7aca5d9ba87004f41a10016ba96f08ca015ea",
                   "test/win32/stash-divider-drag.ps1":  "4134757458d5901fb054ee6b8c547fad766e904db689f03a7cebae7151354a79",
                   "test/win32/stash-recovery.ps1":  "e545b45f88561d7228eb9b6aff649c12a9eadb9b76989ce6a2014c5eed9a73b1",
-                  "test/win32/stash-restore.ps1":  "96ffe026e9a262f94f85c89e2b49c14b7fd327994fe67103033d0949c6165a72",
+                  "test/win32/stash-restore.ps1":  "38b8e3a89a86c919b528a10160d7fb628c63ba3c51a51ec5e3ed2a75e9a9e279",
                   "test/win32/stderr-capture-audit.ps1":  "928dd559d8e1df45f9fce6baa0071a920d997aca8977790161b1c41c34368efe",
                   "test/win32/stderr-launch-capture.ps1":  "7c95a6330bbc5d8e441a55cd8a63ef764d4a6a6fefad6b91f0726db02985746b",
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
