@@ -1,0 +1,9 @@
+{
+  "version": "1.60.5",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "fix(win32): a window-edge grow drag no longer flashes a black strip at the window edge." }
+      ] }
+  ]
+}
