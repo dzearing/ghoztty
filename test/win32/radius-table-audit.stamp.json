@@ -1,11 +1,11 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-26T06:47:16-08:00",
-    "commit":  "5d0133ec3e",
+    "generated":  "2026-12-26T08:36:11-08:00",
+    "commit":  "8ae5334289",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar_outline.zig",
-                        "src/apprt/win32/title_spinner.zig"
+                        "src/apprt/win32/viewer_crash_probe.zig",
+                        "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "bac4987de7b0d2e3e48cdd1473c895b2b3346fb09d93cb5aa5d7f0c634cd1842",
@@ -520,6 +520,7 @@
                   "src/apprt/win32/viewer_cards_comp.zig":  "b2e1633d10b1f5b19bbb2872256cdaa6f69d928ab8c9a43ab34efa73dab2b9d8",
                   "src/apprt/win32/viewer_comp.zig":  "0efc46c5b1d8501b4e7871fa80092aae9bfd0eb44b44c60dc5fe6e6d9beebb61",
                   "src/apprt/win32/viewer_content.zig":  "22ddba545612c9d7dfbbdba5c89d1ac1062873a74549272f1954e05cb32bec21",
+                  "src/apprt/win32/viewer_crash_probe.zig":  "50319b6fd3abf3d7cab44472aac019ca28796f3dc8b8cadeca429c0f6ba096cb",
                   "src/apprt/win32/viewer_diff.zig":  "89476bb32a1335b8bf4e5e34f1face45df66968030c3ed42bc9378f7322a77a7",
                   "src/apprt/win32/viewer_document.zig":  "0171029ff500c58fa6b8d184dcb580476fd75ac516a57e536db216eeed14e22c",
                   "src/apprt/win32/viewer_error_card.zig":  "ad6f9ccddb002f4cd7cda4c185370ae0d2b41102a528dccd327135383a2bad0e",
@@ -554,7 +555,7 @@
                   "src/apprt/win32/ViewerFindBar.zig":  "85e94e4893f15d514f09d9972cb486c40165132568abdc3a501a432d21b5817c",
                   "src/apprt/win32/ViewerImageDecode.zig":  "03dc90bc7d39a193efcc62670a04524fd400e11efa73d4f609e59a15b90ff265",
                   "src/apprt/win32/ViewerNavBar.zig":  "10a9e2de884c9668877eb7bb530b97d8302f012fc10537a978a24e6dc5ed7880",
-                  "src/apprt/win32/ViewerPane.zig":  "7e3b5436f2804bce388dbea5f454478ffeab5e11a39ba71b21ec0a1ef3bec9e9",
+                  "src/apprt/win32/ViewerPane.zig":  "8e97938fac0a74a9d248529c201785916ab1efae8d9ea630e075b153eeade6fd",
                   "src/apprt/win32/ViewerResourceServe.zig":  "47a69d4820ef19fc4507fa8d6b9d0613605a9880d5600dbf784900302ca103d6",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "160fa272e6672181258057611315f24d99c6a5b19b69fa84a9880079fbf565b3",
                   "src/apprt/win32/webview2.zig":  "504c56dc61c66057badf0a2df76ec6e7a0e74f5fda99884ff4c5081f77075079",

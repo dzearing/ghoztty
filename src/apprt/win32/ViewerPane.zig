@@ -95,6 +95,7 @@ const hidden_poll = @import("hidden_poll.zig");
 const reload_gate = @import("reload_gate.zig");
 const viewer_suspend = @import("viewer_suspend.zig");
 const viewer_process = @import("viewer_process.zig");
+const viewer_crash_probe = @import("viewer_crash_probe.zig");
 const viewer_image = @import("viewer_image.zig");
 const build_config = @import("../../build_config.zig");
 const ViewerTOCPanel = @import("ViewerTOCPanel.zig");
@@ -14677,11 +14678,18 @@ fn testCrashRenderer(pane: *ViewerPane) !void {
     const c = pane.controller orelse return error.NoController;
     const web = c.coreWebView() orelse return error.NoWebView;
     defer web.release();
-    if (!web.callDevToolsProtocolMethod(
-        std.unicode.utf8ToUtf16LeStringLiteral("Page.crash"),
-        std.unicode.utf8ToUtf16LeStringLiteral("{}"),
-        null,
-    )) return error.CrashRefused;
+    try viewer_crash_probe.crashRenderer(testing.allocator, web);
+}
+
+/// `waitFor` on what a crash or a kill should bring; a timeout also prints
+/// what the crash or kill did and what the box looks like (T3641).
+fn waitAfterCrash(msg: *w32.MSG, ready: *const fn (*ViewerPane) bool, pane: *ViewerPane) !void {
+    waitFor(msg, 30, ready, pane) catch |err| {
+        const web = if (pane.controller) |c| c.coreWebView() else null;
+        defer if (web) |v| v.release();
+        viewer_crash_probe.logEvidence(pane.paneId(), web);
+        return err;
+    };
 }
 
 /// Hand the page an input event (T3147). Chromium's hang monitor is driven by
@@ -14942,7 +14950,7 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
     // new one is started until the pane is shown - then exactly one reload.
     pane.setVisible(false);
     try testCrashRenderer(&pane);
-    try waitFor(&msg, 30, struct {
+    try waitAfterCrash(&msg, struct {
         fn deferred(p: *ViewerPane) bool {
             return p.process_reload_gate.owed;
         }
@@ -14974,7 +14982,7 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
     // into a new page.
     inline for (2..viewer_process.restart_limit + 1) |n| {
         try testCrashRenderer(&pane);
-        try waitFor(&msg, 30, struct {
+        try waitAfterCrash(&msg, struct {
             fn reloaded(p: *ViewerPane) bool {
                 return p.process_reloads >= n and Ready.rendered(p);
             }
@@ -14985,7 +14993,7 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
     // Past the cap inside the minute: no fourth respawn. The controller is
     // closed and the pane says why rather than staying blank.
     try testCrashRenderer(&pane);
-    try waitFor(&msg, 30, struct {
+    try waitAfterCrash(&msg, struct {
         fn gaveUp(p: *ViewerPane) bool {
             return p.state == .failed;
         }
@@ -15003,11 +15011,7 @@ fn testKillBrowser(pane: *ViewerPane) !void {
     const web = c.coreWebView() orelse return error.NoWebView;
     defer web.release();
     const pid = web.browserProcessId() orelse return error.NoBrowserPid;
-    const PROCESS_TERMINATE: u32 = 0x0001;
-    const h = w32.OpenProcess(PROCESS_TERMINATE | w32.SYNCHRONIZE, 0, pid) orelse return error.OpenProcessFailed;
-    defer _ = w32.CloseHandle(h);
-    if (std.os.windows.kernel32.TerminateProcess(h, 1) == 0) return error.TerminateFailed;
-    _ = w32.WaitForSingleObject(h, 10_000);
+    try viewer_crash_probe.killBrowser(pid);
 }
 
 test "T3115: viewer panes whose browser process dies come back on one new environment, and give up with a card past the cap" {
@@ -15113,7 +15117,7 @@ test "T3115: viewer panes whose browser process dies come back on one new enviro
     // documents are on screen again - re-rendered on ONE new environment.
     inline for (1..viewer_process.restart_limit + 1) |n| {
         try testKillBrowser(&a);
-        try waitFor(&msg, 30, struct {
+        try waitAfterCrash(&msg, struct {
             fn back(p: *ViewerPane) bool {
                 return p.browser_restarts >= n and Both.other.browser_restarts >= n and Both.up(p);
             }
@@ -15126,7 +15130,7 @@ test "T3115: viewer panes whose browser process dies come back on one new enviro
     // Past the cap inside the minute: no fourth environment. Both panes close
     // their controllers and say why rather than staying blank.
     try testKillBrowser(&a);
-    try waitFor(&msg, 30, struct {
+    try waitAfterCrash(&msg, struct {
         fn gaveUp(p: *ViewerPane) bool {
             return p.state == .failed and Both.other.state == .failed;
         }

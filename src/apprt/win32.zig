@@ -70,6 +70,9 @@ test {
     // nobody has checked.
     _ = @import("win32/PaneView.zig");
     _ = @import("win32/ViewerPane.zig");
+    // What the live renderer-crash/browser-kill tests did, for a timeout
+    // (T3641); its own test is the refusal to terminate a non-WebView2 pid.
+    _ = @import("win32/viewer_crash_probe.zig");
     // The composition-hosted viewer host's UI Automation override provider (T4080).
     _ = @import("win32/viewer_uia_host.zig");
     // The desktop snapshot + crop (T647). Its only caller, the feedback
