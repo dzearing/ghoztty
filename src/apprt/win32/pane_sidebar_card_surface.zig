@@ -17,6 +17,26 @@
 //!
 //! Pure policy, so the none lane tests it; `PaneSidebar` owns the GDI objects.
 const std = @import("std");
+const banner_card = @import("banner_card.zig");
+
+/// The side panel's card material for a `w` x `h` column, its card exactly
+/// on the layout's card `left`/`top`/`right`/`bottom` (client px; T4610).
+/// `banner_card.Metrics.init` alone floats the card its own 12 DIP inside
+/// every edge, which is the flat style's rail margin and nothing else: the
+/// elevated style lays its card out 10 DIP in with none trailing, so off the
+/// desk (the T4609 fallback) the painted card stopped 12 DIP short of the
+/// column's edge while the rows, the selection and the header's + were laid
+/// out to it - every one of them ran past the card's right edge.
+pub fn materialMetrics(w: i32, h: i32, scale: f32, left: i32, top: i32, right: i32, bottom: i32) banner_card.Metrics {
+    var m = banner_card.Metrics.init(w, h, scale);
+    m.insets = .{
+        .left = @floatFromInt(left),
+        .top = @floatFromInt(top),
+        .right = @floatFromInt(w - right),
+        .bottom = @floatFromInt(h - bottom),
+    };
+    return m;
+}
 
 /// Rows a new section is rounded up to. A drag that grows the window by a few
 /// pixels a step makes a new section once per quantum rather than once per
@@ -112,6 +132,38 @@ pub fn cardFallback(elevated: bool, has_desk: bool, has_bitmap: bool) CardFallba
     if (!has_bitmap) return .no_bitmap;
     if (elevated and !has_desk) return .no_desk;
     return .none;
+}
+
+test "materialMetrics puts the flat material's card exactly on the layout's card (T4610)" {
+    // The elevated style at 150%: 15 px leading, top and bottom, none
+    // trailing - the card runs to the column's edge.
+    const w: i32 = 330;
+    const h: i32 = 600;
+    const m = materialMetrics(w, h, 1.5, 15, 15, w, h - 15);
+    const c = m.card();
+    try testing.expectEqual(@as(f32, 15), c.left);
+    try testing.expectEqual(@as(f32, 15), c.top);
+    try testing.expectEqual(@as(f32, @floatFromInt(w)), c.right);
+    try testing.expectEqual(@as(f32, @floatFromInt(h - 15)), c.bottom);
+    // Before T4610 the card stopped its own 12 DIP short of that edge.
+    const plain = banner_card.Metrics.init(w, h, 1.5).card();
+    try testing.expectEqual(@as(f32, @floatFromInt(w)) - 18, plain.right);
+
+    // Painted: a pixel 3 px in from the column's edge, half way down, is
+    // the card's (inside its rim, not the margin's background).
+    const bg: @import("color_math.zig").Rgb = .{ .r = 12, .g = 14, .b = 20 };
+    const px = try testing.allocator.alloc(u32, @intCast(w * h));
+    defer testing.allocator.free(px);
+    banner_card.render(px, m, bg);
+    const fixed = px[@intCast((h >> 1) * w + (w - 3))];
+    banner_card.render(px, banner_card.Metrics.init(w, h, 1.5), bg);
+    const old = px[@intCast((h >> 1) * w + (w - 3))];
+    try testing.expect(fixed != old);
+
+    // The flat style's insets are the material's own margin: unchanged.
+    const flat = materialMetrics(w, h, 1.0, 12, 12, w - 12, h - 12).card();
+    const flat_plain = banner_card.Metrics.init(w, h, 1.0).card();
+    try testing.expectEqual(flat_plain, flat);
 }
 
 test "cardFallback: only an elevated card off the desk, or one with no bitmap, is a fallback" {

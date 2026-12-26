@@ -430,9 +430,11 @@ pub fn paintMaterial(pixels: []u32, w: i32, h: i32, bg: color_math.Rgb, scale: f
             },
         });
     } else {
-        // The banner card's margin IS the rail margin (12 DIP), so the card
-        // the material draws lands exactly on `layout().card`.
-        banner_card.render(pixels, banner_card.Metrics.init(w, h, scale), bg);
+        // The side panel's material, its card on `layout().card` (T4610):
+        // the banner card's own 12 DIP margin is the flat rail's alone, and
+        // an elevated card off the desk (T4609) is laid out 10 DIP in with
+        // none trailing.
+        banner_card.render(pixels, card_surface.materialMetrics(w, h, scale, card.left, card.top, card.right, card.bottom), bg);
     }
 }
 
