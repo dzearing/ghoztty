@@ -106,6 +106,12 @@ param(
     # filed mid-turn and honoured at that turn's step 6.5, so anything under an
     # hour is in-flight rather than stuck.
     [int]$RequestStaleHours = 3,
+    # Free space on the repo's drive (T4602): below this the run degrades and
+    # names the largest comparison worktrees a sweep would remove. A full drive
+    # stops every build, and with it the whole loop. -DiskFreeGB is the
+    # harness's seam (fakes the reading); -1 reads the real drive.
+    [double]$DiskFloorGB = 20,
+    [double]$DiskFreeGB = -1,
     [switch]$Json,
     # Gather the evidence a death leaves behind, for dissecting WHY.
     [switch]$Postmortem
@@ -124,6 +130,7 @@ if (-not $DeliverWatermark) { $DeliverWatermark = Join-Path $env:LOCALAPPDATA 'g
 . (Join-Path $PSScriptRoot 'lib\LoopLane.ps1')
 . (Join-Path $PSScriptRoot 'lib\LoopLedger.ps1')
 . (Join-Path $PSScriptRoot 'lib\DigestState.ps1')
+. (Join-Path $PSScriptRoot 'lib\StaleWorktrees.ps1')
 $IsoFmt = 'yyyy-MM-ddTHH:mm:ssK'
 function Now-Iso { (Get-Date).ToString($IsoFmt) }
 
@@ -737,6 +744,21 @@ if ($requestReason -and ($null -eq $requestAgeHours -or $requestAgeHours -ge $Re
         $(if ($null -ne $requestAgeHours) { " ($([math]::Round($requestAgeHours))h ago)" } else { '' }) +
         ": $requestReason - the next task-boundary run of scripts\daily-publish.ps1 ships it")
 }
+# T4602: a drive the comparison worktrees filled stops every build. Only a low
+# reading pays for the worktree walk and the sizes, so a healthy run stays fast.
+$disk = Get-RepoDiskState -Repo $Repo -FloorGB $DiskFloorGB -FreeGBOverride $DiskFreeGB
+$diskLargest = @()
+if ($disk.Low) {
+    try {
+        $sweepable = @(Get-StaleWorktrees -Repo $Repo | Where-Object { $_.Sweepable } | Select-Object -First 10)
+        $diskLargest = @($sweepable | ForEach-Object {
+                [pscustomobject]@{ Path = $_.Path; GB = [math]::Round((Get-TreeBuildBytes -Path $_.Path) / 1GB, 1) }
+            } | Sort-Object GB -Descending | Select-Object -First 3)
+    } catch {}
+    $named = if ($diskLargest.Count) { ' - largest sweepable: ' + (($diskLargest | ForEach-Object { "$($_.Path) ($($_.GB) GB)" }) -join ', ') } else { ' - no comparison worktree is sweepable' }
+    $notes += ("$($disk.Drive) has $($disk.FreeGB) GB free (floor $($disk.FloorGB) GB)$named; " +
+        'free it with: powershell -NoProfile -File scripts\worktree-sweep.ps1 sweep')
+}
 
 $verdict = 'healthy'
 $code = 0
@@ -802,6 +824,9 @@ if ($Json) {
         deliver          = $deliverState
         deliver_problems = $deliverProblems
         deliver_summary  = $deliverSummary
+        disk             = $disk.Text
+        disk_free_gb     = $disk.FreeGB
+        disk_largest     = @($diskLargest)
         stopped        = [bool]$stopReq
         lane           = $laneId
         lanes          = @($lanes)
@@ -810,7 +835,7 @@ if ($Json) {
 } else {
     $task = if ($inProgress.Count) { $inProgress -join ',' } else { 'none' }
     "$(Now-Iso) $($verdict.ToUpper()) uptime=$uptime turn=$turn turn_age=$(Format-Age $turnAgeMin) pane_state=$paneWorking state=$state pane=$pane pid=$loopPid " +
-    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard lane=$laneId lanes=$lanesText"
+    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard $($disk.Text) lane=$laneId lanes=$lanesText"
     foreach ($n in $notes) { "  - $n" }
 }
 

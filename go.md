@@ -1015,6 +1015,19 @@ Concretely, in order, with no stops in between:
    `docs/design/windows-parity-log.md`. Run `scripts\parity-tasks.ps1
    validate` before committing. Commit and push.
 
+   **Remove any comparison worktree you made** (T4602) — an A/B base, a
+   bisect, a control tree — in the same step that records its result:
+
+   ```
+   powershell -NoProfile -File scripts\worktree-sweep.ps1 remove -Path D:\git\ghoztty-t1234base
+   ```
+
+   It refuses a lane and a HEAD no remote has seen. Fifty left behind held
+   65 GB of build output and took D: to 10 GB on 2026-12-25. The watchdog's
+   6-hourly `worktree-sweep.ps1 sweep` (closed task, idle a day) is the net
+   under this, not a substitute, and `disk=` on `go-loop-health.ps1` degrades
+   below 20 GB free.
+
    **Commit through the guard, not with a bare `git commit -a`** (T948) — you
    share this working tree, and therefore this INDEX, with the other Claude
    window:

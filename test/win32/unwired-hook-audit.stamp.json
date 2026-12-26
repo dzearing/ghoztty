@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-26T08:37:01-08:00",
-    "commit":  "8ae5334289",
+    "generated":  "2026-12-26T12:12:11-08:00",
+    "commit":  "c53adf73c9",
     "uncommitted":  [
 
                     ],
@@ -2078,6 +2078,7 @@
                   "test/win32/window-size-memory.ps1":  "de44d45b030df89128ff89acd7bf09556272820bb433cf54a1ce9834ca4b25a8",
                   "test/win32/window-title.ps1":  "04acd1673ae8c82384fd45b27b72ccf3d082d56f6859dd2810fdf6a9cbc02547",
                   "test/win32/wmi-bound-audit.ps1":  "054555b6b278d56f99f41989e1b8aa7bac1b95b3eb460d0d59c6c03b8ab6220d",
+                  "test/win32/worktree-sweep.ps1":  "c07231d98fc77a7e94661d183ce5de2bb7aa67beed5aa218c7e5bf0d8dbeb962",
                   "test/win32/wsl-pane-lifecycle.ps1":  "bba604776a3db7a99c2e56c61ec764617a78ce66463c593a3fe57533416326dd",
                   "test/win32/zig-repro-t476.ps1":  "18809a84f951773567de7a6ed8dbe628d2ad3a7872b339e292a2bebd0afb1364"
               }

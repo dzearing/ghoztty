@@ -259,6 +259,7 @@ $probeScript = Join-Path $PSScriptRoot 'go-loop-pane-probe.ps1'
 . (Join-Path $PSScriptRoot 'lib\LoopPaneSession.ps1')
 # Get-GhozttyAppState (T4145): gone vs wedged, when +list does not answer.
 . (Join-Path $PSScriptRoot 'lib\AppState.ps1')
+. (Join-Path $PSScriptRoot 'lib\StaleWorktrees.ps1')   # Start-StaleWorktreeSweepIfDue (T4602)
 if (-not $AppExePath) { $AppExePath = Resolve-GhozttyAppExePath $GhozttyExe }
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = Get-LoopLaneTaskName $Lane
@@ -940,6 +941,16 @@ function Invoke-Tick {
                 Log "  $(if ($DryRun) { 'would reap' } else { 'reaped' }) $($reaped.Count) orphaned Start-Job worker(s) (pid $($reaped -join ',')): their parent is gone and their inherited handles hold tool hosts open (T2805)"
             }
         } catch { Log "  note: the orphan-job reaper failed: $($_.Exception.Message)" }
+        # T4602: comparison worktrees of closed tasks filled D: to 10 GB. Lane a
+        # alone sweeps (the lanes share one repo), at most every 6h, windowless
+        # and detached so a slow delete never holds up the tick.
+        if ($Lane -eq 'a' -and -not $DryRun) {
+            try {
+                if (Start-StaleWorktreeSweepIfDue -Repo $Repo) {
+                    Log '  started the comparison-worktree sweep (T4602; temp\worktree-sweep.json records it)'
+                }
+            } catch { Log "  note: the worktree sweep did not start: $($_.Exception.Message)" }
+        }
         $bgPending = @()
         $bgDead = @()
         $bgHung = @()

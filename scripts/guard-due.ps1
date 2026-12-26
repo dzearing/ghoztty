@@ -264,6 +264,19 @@ $GuardTable = @(
             'test\win32\loop-blocked-time.ps1'
         )
     },
+    # The comparison-worktree sweep and the disk floor (T4602). It deletes
+    # folders, so the line between "closed task's A/B tree" and "a lane" is the
+    # one a regression must not move quietly.
+    [pscustomobject]@{
+        Name   = 'worktree-sweep'
+        Script = 'test\win32\worktree-sweep.ps1'
+        Stamp  = 'test\win32\worktree-sweep.stamp.json'
+        Covers = @(
+            'scripts\worktree-sweep.ps1',
+            'scripts\lib\StaleWorktrees.ps1',
+            'test\win32\worktree-sweep.ps1'
+        )
+    },
     # Stage 0 of the upstream pull (T957): the upstream remote and the union merge
     # drivers. Neither is exercised by any lane - the remote is git config and
     # the drivers only fire inside a merge - so nothing else would notice a

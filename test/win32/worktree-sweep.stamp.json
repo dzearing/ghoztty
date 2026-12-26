@@ -1,0 +1,21 @@
+{
+    "guard":  "worktree-sweep",
+    "script":  "test/win32/worktree-sweep.ps1",
+    "generated":  "2026-12-26T09:45:16-08:00",
+    "commit":  "c53adf73c9",
+    "uncommitted":  [
+                        "scripts/lib/StaleWorktrees.ps1",
+                        "scripts/worktree-sweep.ps1",
+                        "test/win32/worktree-sweep.ps1"
+                    ],
+    "files":  {
+                  "scripts/lib/StaleWorktrees.ps1":  "cd49a37d096fd8df7728d0150005497d35786a38471bb5f08c12398267f9fc6f",
+                  "scripts/worktree-sweep.ps1":  "f6b30b0599f2c59ef211b35dc90ac9083e8c1ca84c5449668ee958ba7e31aab3",
+                  "test/win32/worktree-sweep.ps1":  "c07231d98fc77a7e94661d183ce5de2bb7aa67beed5aa218c7e5bf0d8dbeb962"
+              },
+    "code":  {
+                 "scripts/lib/StaleWorktrees.ps1":  "code1:7523095c913d869872c0cfb07d16175e473232bba82e8fa7f3ac8a0a9f7a918f",
+                 "scripts/worktree-sweep.ps1":  "code1:94b4cd0bf5e4e08d3028784b558d8965824033c9b8fe999a26ed7725fb2c7f27",
+                 "test/win32/worktree-sweep.ps1":  "code1:0052630c24cf500971b90eb8e7c96d7ebba7fa360627ea6454781b5f98d1c1d9"
+             }
+}

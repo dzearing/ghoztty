@@ -1,10 +1,14 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-25T06:01:00-08:00",
-    "commit":  "45b190d294",
+    "generated":  "2026-12-26T12:02:01-08:00",
+    "commit":  "c53adf73c9",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/go-loop-health.ps1",
+                        "scripts/go-loop-watchdog.ps1",
+                        "scripts/guard-due.ps1",
+                        "scripts/lib/StaleWorktrees.ps1",
+                        "scripts/worktree-sweep.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -54,11 +58,11 @@
                   "scripts/glass-viewer-onscreen.ps1":  "18b233c59d10a9db779dd8685f38088c94ee86ad5e4df31c65ef4e232a4d9995",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "f60fdb9fc56184e8dcac91ac65b1832d94ba00effc14cc48caeeaab8e93190ca",
-                  "scripts/go-loop-health.ps1":  "d3a3e45b1c83133b4770c1fef4210c480875e242905a2158437f6e71b89ab3bb",
+                  "scripts/go-loop-health.ps1":  "0861a3c6f8568598a47c676239978604615b00769fec4b694c8cd1d76c41932d",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
-                  "scripts/go-loop-watchdog.ps1":  "6c9d33dbfb1ae4108284d22a1074bd65a72411ff844ce75f8db5a082fdd5cb50",
-                  "scripts/guard-due.ps1":  "3d728e6eb2e1fbab017921a8385d2456be38df8a58df4d777bca7de82c14acac",
+                  "scripts/go-loop-watchdog.ps1":  "5a4d776495ffdc6f5dfaad30a8390fcef345947db4b1c52cf18697f5b3f7c24f",
+                  "scripts/guard-due.ps1":  "d08d837a12fb2aa65887910c5371aae9f7bf6c2154a7f7225447c6169a0d5727",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -112,6 +116,7 @@
                   "scripts/lib/RunVerdict.ps1":  "ed6bb40ba6413b29c93c3dfffddd61dbe0fd36068ae92429442ae07dd4a7cb4e",
                   "scripts/lib/ScratchDir.ps1":  "284abce7bc0301ff24c0149504e249b171452f1384cd2fd95b36f599baa2ae45",
                   "scripts/lib/SoakCache.ps1":  "2081301631efa8a72b41becc50ae0f7f09d94a81fc8217cf99e7c1a92edcaed3",
+                  "scripts/lib/StaleWorktrees.ps1":  "cd49a37d096fd8df7728d0150005497d35786a38471bb5f08c12398267f9fc6f",
                   "scripts/lib/StampMerge.ps1":  "c1397eeccbf3039c88b7d576b1c1948db4370987ebf053e8b9b6f50a6bf76926",
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
                   "scripts/lib/TreeIdle.ps1":  "2c4d18f221cbed25de68a4ebb694b447bb35b3307f5ccc28b025aa31a1ed9149",
@@ -161,6 +166,7 @@
                   "scripts/vt-escape-scan.ps1":  "a23758e33821d194e040b24ac5e9811b705f53c5fc0313633aa1478f11567ced",
                   "scripts/watchdog-ghoztty-windows.ps1":  "83c84a3e39fa70558219214014f9171145dff9acf2fefc00b221a2a9a28a06f2",
                   "scripts/whea-report.ps1":  "5d4554005cef2ad39479e2b89bb61f18e562d7ef662976f0e7abef706ea38616",
+                  "scripts/worktree-sweep.ps1":  "f6b30b0599f2c59ef211b35dc90ac9083e8c1ca84c5449668ee958ba7e31aab3",
                   "scripts/zig-build.ps1":  "152bcf709588b50e61222d4efdb1ea114ea20ba87ba6d75c2710531121e95912",
                   "scripts/zig-crash-repro.ps1":  "f2bb90664c97717417d38a7a566349d4704643cf8ce8be94e6820b486df73409",
                   "test/win32/argv-hazard-audit.ps1":  "5e6d8382b90b67ac3acb5ef30dba27c926ea6d90087212da2202b482b5155fdb",
