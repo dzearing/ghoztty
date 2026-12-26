@@ -1073,3 +1073,10 @@ as the digest that showed them.
 - "Ran out of memory" instead of a bare exit code (the Process exited notice says the PC ran out of memory and names what held it)
 - Pin a window to the top of the sidebar (new angle on pinning: pinned sidebar rows stay first, in pin order)
 - A busy title repaints one row, not the whole sidebar (a title change repaints only its sidebar row)
+## 2026-12-26
+
+- Jump back to the last workspace (one chord flips between the two most recently used workspaces, Alt+Tab for workspaces)
+- Type to find a window (typing with the left nav focused filters rows by title or folder; Enter jumps to the top match)
+- See a workspace before you switch to it (hovering a left-nav workspace shows a small live picture of its panes)
+- Middle-click a left-nav row to close it (new angle on middle-click to close: browser-tab gesture on sidebar rows, with the busy-pane warning)
+- Switching back is instant (the workspace just left keeps its last picture, shown at once on return while panes catch up)
