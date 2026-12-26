@@ -1,0 +1,10 @@
+{
+  "version": "1.60.6",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "fix(win32): an MSI install taking its update no longer crashes halfway through the migration." },
+        { "text": "fix(win32): windows in the left nav no longer swap places when Claude's busy/idle mark changes." }
+      ] }
+  ]
+}
