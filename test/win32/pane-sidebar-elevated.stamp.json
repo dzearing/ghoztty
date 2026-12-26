@@ -1,15 +1,14 @@
 {
     "guard":  "pane-sidebar-elevated",
     "script":  "test/win32/pane-sidebar-elevated.ps1",
-    "generated":  "2026-12-25T17:21:51-08:00",
-    "commit":  "dfabc3c6dd",
+    "generated":  "2026-12-25T19:23:15-08:00",
+    "commit":  "4e9f5ffe15",
     "uncommitted":  [
-                        "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_lifecycle.zig"
+                        "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/banner_card.zig":  "9697c5e10f7cbd77852c8d9318f8f1e65bffb6e934d6c8a673ccefc4ae5cb53f",
-                  "src/apprt/win32/chrome_comp.zig":  "bd2cf99705c34ac0da1a0a3a3096bd44fb34da86202bb71a757bb60ff115d0f5",
+                  "src/apprt/win32/chrome_comp.zig":  "f14e9e2b1ac9300591aca038a24e0f1e3d2ff49036d89e3ff3f6884aac0cb1d8",
                   "src/apprt/win32/pane_sidebar.zig":  "acfd26b4e5a471bc7139e9980beb7465426f0e6763553b28aed599c11e8565d3",
                   "src/apprt/win32/PaneDesk.zig":  "37d6dd5cf16cc73d3710d435ed9fd403803afa4fa8545c9c3c5081bf2bda7374",
                   "src/apprt/win32/PaneSidebar.zig":  "740adf19d29c1fc8c31ba9077957dfc7cf0dc5ddbde0220bca9fc5d248c8e88e",

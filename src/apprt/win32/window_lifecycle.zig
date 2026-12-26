@@ -776,6 +776,15 @@ pub fn releaseOwnedResources(self: *Window) void {
 /// single-window mode gives up and the adopter builds its own of. The pane
 /// stacks (which rows are folded) are the workspace's and stay.
 pub fn releaseWindowBound(self: *Window) void {
+    var host = releaseWindowBoundKeepHost(self);
+    if (host) |*cc| cc.deinit();
+}
+
+/// `releaseWindowBound`, except the chrome host (T4607): every layer this
+/// workspace hung in it is released, and the host itself - the window's
+/// device and targets - is handed back instead of torn down, for the
+/// single-window adopter to reset and keep. Null when there was none.
+pub fn releaseWindowBoundKeepHost(self: *Window) ?chrome_comp.Host {
     // A drag's composition thread holds the device the chrome host below
     // owns (T2770): joined before the host goes, whatever path got here
     // (T2816). No pane walk - the surfaces may already be gone.
@@ -790,10 +799,11 @@ pub fn releaseWindowBound(self: *Window) void {
     self.presenter = null;
     self.blade_rides.dropAll(null);
     self.dropSidebarColumn();
-    @import("desk_edge_backstop.zig").drop(&self.desk_edge);
+    // Off the backstop, which a handed host keeps (T4607).
+    @import("desk_edge_backstop.zig").detach(&self.desk_edge, if (self.chrome_host) |*cc| cc else null);
     // A new pane's held visual (T4580) goes before the device it lives on.
     self.stack_arrivals.deinit();
-    if (self.chrome_host) |*cc| cc.deinit();
+    const host = self.chrome_host;
     self.chrome_host = null;
     self.caption_mirror.deinit();
     self.caption_buf.deinit();
@@ -834,6 +844,7 @@ pub fn releaseWindowBound(self: *Window) void {
             @field(self, field) = null;
         }
     }
+    return host;
 }
 
 test "T3494: a tab identity answers empty past the tabs and keeps its own over a wrong-length adopt" {

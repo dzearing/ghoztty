@@ -229,7 +229,7 @@ const slot_dcomp_device_create_rectangle_clip = 24;
 const slot_dcomp_device_check_state = 26;
 const slot_dcomp_surface_begin_draw = 3;
 const slot_dcomp_surface_end_draw = 4;
-const slot_dcomp_target_set_root = 3;
+pub const slot_dcomp_target_set_root = 3;
 // IDCompositionVisual: each overloaded setter's object form comes first,
 // its value form second (SetTransform(transform) 7 / (matrix) 8, as
 // `renderer/comp_overlay.zig` uses).
@@ -242,7 +242,7 @@ const slot_dcomp_visual_set_clip = 13;
 const slot_dcomp_visual_set_clip_rect = 14;
 const slot_dcomp_visual_set_content = 15;
 const slot_dcomp_visual_add_visual = 16;
-const slot_dcomp_visual_remove_visual = 17;
+pub const slot_dcomp_visual_remove_visual = 17;
 // `AddVisual`'s insertAbove with NO reference visual reads backwards: TRUE
 // is behind every sibling, FALSE in front of them (dcomp.h remarks). Every
 // no-reference call here names the end it means (T2834; T2793 and T2822
@@ -994,7 +994,7 @@ fn copyRect(dst: []u32, src: []const u32, w: i32, r: Rect) void {
     }
 }
 
-fn slot(comptime F: type, obj: Obj, index: usize) F {
+pub fn slot(comptime F: type, obj: Obj, index: usize) F {
     const vtbl: *const [*]const *const anyopaque = @ptrCast(@alignCast(obj));
     return @ptrCast(vtbl.*[index]);
 }
@@ -1025,7 +1025,7 @@ fn query(obj: Obj, iid: *const GUID) Error!Obj {
     return out orelse error.ComFailed;
 }
 
-fn release(obj: Obj) void {
+pub fn release(obj: Obj) void {
     _ = releaseCount(obj);
 }
 
@@ -2353,7 +2353,7 @@ pub const Host = struct {
         self.logCensus("glow-gone");
     }
 
-    fn releaseGlow(g: *GlowVis) void {
+    pub fn releaseGlow(g: *GlowVis) void {
         if (g.surface) |s| release(s);
         if (g.effect) |e| release(e);
         if (g.visual) |v| release(v);
@@ -3624,7 +3624,7 @@ pub const Host = struct {
         self.logCensus("desk-gone");
     }
 
-    fn releaseDesk(self: *Host) void {
+    pub fn releaseDesk(self: *Host) void {
         if (self.shadow_root) |r| release(r);
         self.shadow_root = null;
         self.releaseCap();
@@ -3705,7 +3705,7 @@ pub const Host = struct {
 /// is behind it wherever no visual reaches.
 /// The next `Host.epoch` (T4368). Starts at 1, so the 0 a visual's epoch
 /// field defaults to never names a host.
-var next_epoch: std.atomic.Value(u32) = .init(1);
+pub var next_epoch: std.atomic.Value(u32) = .init(1);
 
 pub fn create(hwnd: HWND, rebuilds: u32, backstop: ?u32) ?Host {
     var host = Host.init(hwnd) catch {

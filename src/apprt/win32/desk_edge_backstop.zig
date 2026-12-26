@@ -156,6 +156,19 @@ fn make(host: *chrome_comp.Host) chrome_comp.Error!Column {
     return .{ .surface = surf, .visual = vis, .epoch = host.epoch };
 }
 
+/// Take `col` off `host`'s backstop, then release it (T4607). The backstop
+/// outlives a single-window workspace switch, so a column only released
+/// would stay in the adopter's tree. Nothing is committed: the caller
+/// commits, or the host is torn down next. A column from an older host has
+/// no tree here to leave.
+pub fn detach(col: *?Column, host: ?*chrome_comp.Host) void {
+    const c = col.* orelse return;
+    if (host) |h| if (c.epoch == h.epoch) if (h.backstop_visual) |parent| {
+        _ = slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, parent, chrome_comp.slot_dcomp_visual_remove_visual)(parent, c.visual);
+    };
+    drop(col);
+}
+
 /// Release `col`'s objects. Nothing is committed: its host is gone or
 /// rebuilt, or the caller commits.
 pub fn drop(col: *?Column) void {

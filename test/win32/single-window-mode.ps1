@@ -486,6 +486,29 @@ try {
         $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
         $glideBad = @($since | Where-Object { $_ -match 'pane visual glide failed' }).Count
         Assert ($glideBad -eq 0) "B4d: no pane glide failed on a visual from a torn-down host ($glideBad failures)"
+        # B4b2 (T4607): the window's chrome composition host travels with it
+        # too. Each adopter holds the very device the workspace before it held
+        # (seam chrome_host_id), and nothing rebuilds one across the switches.
+        # Before, the surrenderer tore the host down and the adopter built a new
+        # one, so between the two the window had no composition tree - the
+        # whole-window flash the user reported on 2026-12-25.
+        $hostMoved = 0
+        $hostSeen = @()
+        $hostMark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        foreach ($t in @('swm-b', $first, 'swm-b', $first)) {
+            # A device pointer is past Int53 as JSON: compared as text.
+            $held = [string](@($ws.data.workspaces | Where-Object { -not $_.parked } | ForEach-Object { $_.chrome_host_id }) | Select-Object -First 1)
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$t")
+            $now = [string](Ws-Row $ws $t).chrome_host_id
+            if ($held -and $held -ne '0' -and $now -eq $held) { $hostMoved++ }
+            $hostSeen += "$held->$now"
+        }
+        Assert ($hostMoved -eq 4) "B4b2: every adopter took the chrome host the one before it held ($hostMoved of 4: $($hostSeen -join ' '))"
+        $hostLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hostMark)
+        $built = @($hostLines | Where-Object { $_ -match 'chrome composition host ready' }).Count
+        $torn = @($hostLines | Where-Object { $_ -match 'chrome composition host torn down' }).Count
+        $handed = @($hostLines | Where-Object { $_ -match 'chrome composition host handed to the adopter' }).Count
+        Assert ($built -eq 0 -and $torn -eq 0 -and $handed -eq 4) "B4b2: no host was built or torn down across the switches, and each was handed on (built=$built torn=$torn handed=$handed)"
         # B4e (T4377): a composition-hosted viewer page goes into the new host
         # too. win-v1.58.9's website pane painted, the user switched windows
         # and back, and the page area stayed dark through Refresh: its page

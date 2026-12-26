@@ -1,14 +1,14 @@
 {
     "guard":  "tab-lead-slot",
     "script":  "test/win32/tab-lead-slot.ps1",
-    "generated":  "2026-12-24T11:52:27-08:00",
-    "commit":  "548477e5d4",
+    "generated":  "2026-12-25T19:15:47-08:00",
+    "commit":  "4e9f5ffe15",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
-                  "src/apprt/win32/chrome_comp.zig":  "bd2cf99705c34ac0da1a0a3a3096bd44fb34da86202bb71a757bb60ff115d0f5",
+                  "src/apprt/win32/chrome_comp.zig":  "f14e9e2b1ac9300591aca038a24e0f1e3d2ff49036d89e3ff3f6884aac0cb1d8",
                   "src/apprt/win32/tab_strip_layout.zig":  "e614facb1035bab6a38f6e8ef990f0546826535144aa7a507847d2d211e3b6c2",
                   "src/apprt/win32/window_tab_bar_paint.zig":  "61516378584806f2e871bc03b352aef201aff790214e7a82db1ac20dfa10232a",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820"

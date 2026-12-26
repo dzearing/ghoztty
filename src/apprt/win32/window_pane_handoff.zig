@@ -9,6 +9,8 @@ const PaneSidebar = @import("PaneSidebar.zig");
 const w32 = @import("win32.zig");
 const FrameClock = @import("FrameClock.zig");
 const chrome_comp = @import("chrome_comp.zig");
+const chrome_host_handoff = @import("chrome_host_handoff.zig");
+const window_lifecycle = @import("window_lifecycle.zig");
 const StripFace = @import("StripFace.zig").StripFace;
 const desk_palette = @import("desk_palette.zig");
 const rearrange_header = @import("rearrange_header.zig");
@@ -117,6 +119,10 @@ pub const WindowBound = struct {
     /// (`PaneSidebar.handOver`). Before T4606 it was destroyed and built
     /// again, so the column vanished and came back on every switch.
     sidebar: ?*PaneSidebar = null,
+    /// The window's chrome composition host (T4607): its device, targets and
+    /// backstop, reset of the leaving workspace's layers. Torn down and built
+    /// again before, the window had no composition tree between the two.
+    chrome_host: ?chrome_comp.Host = null,
 };
 
 /// What `WindowBound` carries of the window's paint buffers (T3304). Measured
@@ -244,6 +250,9 @@ pub fn paintBufferBuilds(self: *const Window) u32 {
 /// when this controller has no window.
 pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, bound: WindowBound } {
     const hwnd = self.hwnd orelse return null;
+    // Nothing the teardown below commits reaches the screen (T4607): the
+    // leaving frame stays up until the adopter's first one replaces it.
+    if (self.chrome_host) |*h| h.holdCommits();
     // Transient UI that lives on the window: it is the workspace's on show,
     // and answering it later there is not possible once the window moved.
     self.dismissDialogs();
@@ -292,7 +301,8 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     const keep = self.presenter;
     self.presenter = null;
     bound.buffers = self.giveBuffers();
-    self.releaseWindowBound();
+    bound.chrome_host = window_lifecycle.releaseWindowBoundKeepHost(self);
+    if (bound.chrome_host) |*h| chrome_host_handoff.resetForAdopter(h);
     self.presenter = keep;
     if (keep) |p| p.reparent(park);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
@@ -334,11 +344,18 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         sb.handOver(self);
     }
 
-    if (chrome_comp.enabled()) {
+    // The window's host comes with it (T4607), still holding the leaving
+    // frame: every commit until the end of this adoption is held, so the
+    // screen goes from that frame to this workspace's first in one commit.
+    // A window that came without one (the knob, a failed build) builds it.
+    std.debug.assert(self.chrome_host == null);
+    self.chrome_host = bound.chrome_host;
+    if (self.chrome_host == null and chrome_comp.enabled()) {
         const backstop: u32 = (@as(u32, self.app.config.background.r) << 16) |
             (@as(u32, self.app.config.background.g) << 8) | self.app.config.background.b;
         self.chrome_host = chrome_comp.create(hwnd, 0, if (self.noredir) backstop else null);
     }
+    if (self.chrome_host) |*h| h.holdCommits();
     const dpi = w32.GetDpiForWindow(hwnd);
     if (dpi != 0) self.scale = @as(f32, @floatFromInt(dpi)) / 96.0;
     self.createTabFont();
@@ -403,7 +420,11 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.syncPaneSidebar();
     if (self.sidebar) |sb| sb.catchUp();
     self.invalidateChrome();
-    _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_INVALIDATE | w32.RDW_FRAME | w32.RDW_ALLCHILDREN);
+    // Painted now, under the hold (T4607): the desk, the caption band and the
+    // panes' pictures go up together in the commit the release makes, over
+    // the leaving frame - never a frame of the tree half-built.
+    _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_INVALIDATE | w32.RDW_FRAME | w32.RDW_ALLCHILDREN | w32.RDW_UPDATENOW);
+    if (self.chrome_host) |*h| h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
     if (self.desk_fade_from != null) _ = FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS);
     log.info("workspace adopted the window name={s} shade_fade={}", .{ self.ipc_name orelse "?", self.desk_fade_from != null });
 }

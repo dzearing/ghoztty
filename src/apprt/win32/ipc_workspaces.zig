@@ -294,6 +294,11 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             jws.write(w.paintBufferBuilds()) catch break :write;
             jws.objectField("buffer_dc") catch break :write;
             jws.write(if (w.caption_mirror.dc) |dc| @intFromPtr(dc) else 0) catch break :write;
+            // The window's chrome host (T4607): which device it is, so a
+            // hand-off that rebuilt it instead of passing it on reads as a
+            // new id.
+            jws.objectField("chrome_host_id") catch break :write;
+            jws.write(if (w.chrome_host) |*h| @intFromPtr(h.dcomp) else 0) catch break :write;
             jws.objectField("desk_seed") catch break :write;
             jws.write(if (w.desk_variant) |v| v.seed else 0) catch break :write;
             jws.objectField("desk_fade") catch break :write;
