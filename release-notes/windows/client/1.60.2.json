@@ -1,0 +1,17 @@
+{
+  "version": "1.60.2",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "A side pane split off a minimized strip now goes in right beside that strip, as on the Mac." },
+        { "text": "A new pane opened into a full stacked row makes room: the least recently used pane on show gives way and is swept to the edge." },
+        { "text": "Blades in the middle of a row survive a relaunch: the saved row carries its tucked blades, and an older app shows those panes." },
+        { "text": "The machine chooser offers Restore for remote windows the launch could not bring back, the way the Mac app does." },
+        { "text": "A portable Ghoztty now updates its own folder when you click Install and Restart, the way the Mac app updates itself wherever it lives." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A split or a restore now arrives in two beats for everyone: the neighbours slide aside and the new pane fades in where it sits." }
+      ] }
+  ]
+}
