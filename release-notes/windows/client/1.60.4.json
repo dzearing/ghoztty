@@ -1,0 +1,9 @@
+{
+  "version": "1.60.4",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "fix(win32): the left nav's rows and header + stay inside its card when the card is drawn off the desk." }
+      ] }
+  ]
+}
