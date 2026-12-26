@@ -1,14 +1,11 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-26T12:02:01-08:00",
-    "commit":  "c53adf73c9",
+    "generated":  "2026-12-26T13:57:24-08:00",
+    "commit":  "537644d629",
     "uncommitted":  [
-                        "scripts/go-loop-health.ps1",
-                        "scripts/go-loop-watchdog.ps1",
-                        "scripts/guard-due.ps1",
-                        "scripts/lib/StaleWorktrees.ps1",
-                        "scripts/worktree-sweep.ps1"
+                        "scripts/floor-lane.ps1",
+                        "scripts/lib/WebViewLane.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -48,7 +45,7 @@
                   "scripts/divider-drag-onscreen.ps1":  "60135ec0c79dbd53ef61dce34b367b3ac0d0b6c081dd11ecadd91a906f059553",
                   "scripts/fetch-symbols.ps1":  "33ea1e1fcef7c475b9aa9757da23487b01ee54257ab03f1601e03bc242128a6e",
                   "scripts/file-size-ratchet.ps1":  "7290c156033c8b5fce43860bc04415f14d72a1e69804275bb88b83f2be89c6b6",
-                  "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
+                  "scripts/floor-lane.ps1":  "829f507e8a1b7a1ff3e5baa491e084e9af3704260ef39342f4016e039b8b00ae",
                   "scripts/focus-glow-onscreen.ps1":  "b9c74ce8243ac3c3880ed47f02b2104692fd0cb3afe6fa669f087b92ef83ab56",
                   "scripts/focus-pull-scan.ps1":  "ce1ebfa8aac19eed0eb7cc7578fb0a1df8b39974204777a9991ac2fea1eec8e8",
                   "scripts/fork-identity.ps1":  "229e1f428c4dcb47e51b54b4786c2850275e09b34126470db2f64c0efe546981",
@@ -121,7 +118,7 @@
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
                   "scripts/lib/TreeIdle.ps1":  "2c4d18f221cbed25de68a4ebb694b447bb35b3307f5ccc28b025aa31a1ed9149",
                   "scripts/lib/UserAlert.ps1":  "785ec9f42291ab67113193989a0a59f2f576c2cc2801fb26cbf7217edd346563",
-                  "scripts/lib/WebViewLane.ps1":  "b7dfacab366ddc509be771728f9d939d7b1d98a4ad542f698691e227619612e5",
+                  "scripts/lib/WebViewLane.ps1":  "c50ea7e139a10da859afbf1590ea09b135102e91068ffffebfeb65813370ea34",
                   "scripts/lib/WslLease.ps1":  "b47dbd4fe727e1e6810fa70b2cba977b88b0505f948ea344a8ba68a96d38a780",
                   "scripts/lib/WslState.ps1":  "87a37c6012e79751831edede2c30097bb4ba458ed720c8aebfe9cd12760d72e0",
                   "scripts/loop-blocked-time.ps1":  "5a01117352e273d0a320d46220506762f11f735ba9acf68632440f7a9b320b2a",

@@ -1,17 +1,15 @@
 {
     "guard":  "build-cache",
     "script":  "test/win32/build-cache.ps1",
-    "generated":  "2026-12-22T12:26:03-08:00",
-    "commit":  "4738e4c47c",
+    "generated":  "2026-12-26T14:27:52-08:00",
+    "commit":  "537644d629",
     "uncommitted":  [
-                        "scripts/build-cache.ps1",
-                        "scripts/lib/BuildCache.ps1",
-                        "test/win32/build-cache.ps1"
+                        "scripts/floor-lane.ps1"
                     ],
     "files":  {
                   "scripts/build-cache.ps1":  "093de6d9a43f9fcee7a4e747f394272cd1994d1f02068eb98d60344a9b6ea045",
                   "scripts/crash-databreak.ps1":  "03e868f010ac75c549778e05aa225c97033a1af23bc86eec268cf5708f0dc3b6",
-                  "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
+                  "scripts/floor-lane.ps1":  "829f507e8a1b7a1ff3e5baa491e084e9af3704260ef39342f4016e039b8b00ae",
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
                   "scripts/lib/BuildCache.ps1":  "968bb2b5bd7d629dddebd45ee12e1b72acd2929b0270aee37b5cd55ee4601d35",
                   "scripts/lib/HardDelete.ps1":  "78ca1c0b521f9ae991e6b8f5304eb2a4e30a7a8ef1e3ba93839de8b740ea88b2",
@@ -21,7 +19,7 @@
     "code":  {
                  "scripts/build-cache.ps1":  "code1:0e432acd7b75cf9b95a0fb2cbdce445710e7c9108644822eb6b298c4fd14323f",
                  "scripts/crash-databreak.ps1":  "code1:a096e107f45f8fcf3586dc2dda9c85f5e2457b13915a21ef8a1db8e1dfece383",
-                 "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
+                 "scripts/floor-lane.ps1":  "code1:3dbadcc1be17873a26f7f72d382065a859228911d026c2c21d7c9735862d824d",
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",
                  "scripts/lib/BuildCache.ps1":  "code1:6d1ba9ca555602d051269e9cb8150e103c1fd6720feee60ed3cc1b7cb706077a",
                  "scripts/lib/HardDelete.ps1":  "code1:f77048e94c5dd08f39759e800c0335b025498a07dc245a28775db20c79801a61",

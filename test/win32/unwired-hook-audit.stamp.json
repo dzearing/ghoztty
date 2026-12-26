@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-26T12:12:11-08:00",
-    "commit":  "c53adf73c9",
+    "generated":  "2026-12-26T13:54:51-08:00",
+    "commit":  "537644d629",
     "uncommitted":  [
 
                     ],
@@ -1634,7 +1634,7 @@
                   "test/win32/floor-lane-solo-confirm.ps1":  "a222a0c597b6f6e265690cbebb3e9d621db1ba6a53217ab62148231a5a9dab9c",
                   "test/win32/floor-lane-stall-sampling.ps1":  "868938dc6ffbb2f736af9b76991f796d9621145bdee32d05d2aa58958e9092ea",
                   "test/win32/floor-lane-verdict-detail.ps1":  "675dca27bd3676e70dfb9469142bacd778027f9de1729b04dd9cc672d8ccaa42",
-                  "test/win32/floor-lane-webview-settle.ps1":  "c45d516f0afb72aeaf60e6ff3389619b722763144eebdfa53e1e5fc523787aec",
+                  "test/win32/floor-lane-webview-settle.ps1":  "4278ea0f0218121a4a3c627b7c9f012865671e9b31ecf2262dee0b81243214a0",
                   "test/win32/focus-defer.ps1":  "e1c5d8c081a5d73f04bcff5e085af5c5d1c708f6441f26626a0b9d1618170a5b",
                   "test/win32/focus-follows-mouse.ps1":  "360b1c537eac58735ae93da798b80c70f6ac4e7f448c5f224da032ef3a0d3170",
                   "test/win32/focus-glow-comp.ps1":  "18a872db4e810e9c0cdc4ad7299d39a40e03f150ca8f556f61e318fb86dc40b2",

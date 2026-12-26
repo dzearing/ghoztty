@@ -1,14 +1,18 @@
 {
     "guard":  "webview-settle",
     "script":  "test/win32/floor-lane-webview-settle.ps1",
-    "generated":  "2026-11-11T21:03:25-08:00",
-    "commit":  "196961b6f",
+    "generated":  "2026-12-26T13:44:11-08:00",
+    "commit":  "537644d629",
     "uncommitted":  [
                         "scripts/lib/WebViewLane.ps1",
                         "test/win32/floor-lane-webview-settle.ps1"
                     ],
     "files":  {
-                  "scripts/lib/WebViewLane.ps1":  "b7dfacab366ddc509be771728f9d939d7b1d98a4ad542f698691e227619612e5",
-                  "test/win32/floor-lane-webview-settle.ps1":  "c45d516f0afb72aeaf60e6ff3389619b722763144eebdfa53e1e5fc523787aec"
-              }
+                  "scripts/lib/WebViewLane.ps1":  "c50ea7e139a10da859afbf1590ea09b135102e91068ffffebfeb65813370ea34",
+                  "test/win32/floor-lane-webview-settle.ps1":  "4278ea0f0218121a4a3c627b7c9f012865671e9b31ecf2262dee0b81243214a0"
+              },
+    "code":  {
+                 "scripts/lib/WebViewLane.ps1":  "code1:19ec402ed754332e06fa182aefed79de530485783aa5c3822eee41f5ed1ca9a4",
+                 "test/win32/floor-lane-webview-settle.ps1":  "code1:e66dd3914424aac777e1b4e32b1f3e1e407c57632f42513debb7901fe35d9249"
+             }
 }

@@ -241,7 +241,8 @@ function Wait-WebViewLaneSettle {
         browser tree neither holds this lane at the gate for the full deadline
         nor gets reported as an unsettled teardown that never was one.
     .OUTPUTS
-        [pscustomobject] Settled (bool), WaitedMs (int), Remaining (int),
+        [pscustomobject] Settled (bool), WaitedMs (int; 0 when nothing was
+        there on the first look), Polls (int), Remaining (int),
         RemainingApp (int).
     #>
     param(
@@ -262,14 +263,23 @@ function Wait-WebViewLaneSettle {
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $deadlineMs = [math]::Max(0, $TimeoutSeconds) * 1000
     $remaining = & $count
+    $polls = 0
     while ($remaining.Total -gt 0 -and $sw.ElapsedMilliseconds -lt $deadlineMs) {
         Start-Sleep -Milliseconds ([math]::Max(10, $PollMs))
         $remaining = & $count
+        $polls++
     }
     $sw.Stop()
+    # Nothing there on the first look is no wait at all, however long that one
+    # process query took. On a pegged box (T4614: another project's benchmark
+    # at 100% CPU) the CIM query alone ran 650-2300ms, and a lane with nothing
+    # to wait for printed "waited 746ms for the previous lane" -- a teardown
+    # that never happened, in the exact line T592 says to read a red lane by.
+    $waitedMs = if ($polls -eq 0 -and $remaining.Total -eq 0) { 0 } else { [int]$sw.ElapsedMilliseconds }
     return [pscustomobject]@{
         Settled      = ($remaining.Total -eq 0)
-        WaitedMs     = [int]$sw.ElapsedMilliseconds
+        WaitedMs     = $waitedMs
+        Polls        = $polls
         Remaining    = [int]$remaining.Total
         RemainingApp = [int]$remaining.App
     }
@@ -425,6 +435,48 @@ function Format-WebViewProfileSettle {
     return ''
 }
 
+function Test-WebViewProfileOwnerLive {
+    <#
+    .SYNOPSIS
+        Is the test binary that minted this profile still running?
+    .DESCRIPTION
+        A pid alone is not an owner (T4614). Windows hands pids out again, and
+        a profile whose owner died weeks ago is kept forever once some
+        unrelated process draws the same number: 13 profiles back to
+        2026-09-27 sat behind pids now held by CrossDeviceService and friends.
+        A process that started AFTER the profile directory was created cannot
+        be the one that created it, so it counts as gone -- the T1477 rule for
+        browser trees, applied to the directory. A process whose start time
+        cannot be read at all is treated as the owner: leaking one directory
+        is recoverable, deleting a live run's profile is not.
+    #>
+    param(
+        [Parameter(Mandatory)][int]$OwnerPid,
+        [Parameter(Mandatory)][datetime]$ProfileCreated,
+        # Test seam: a fake process lookup, pid -> start time ($null = no such
+        # process). Absent means ask the box.
+        [scriptblock]$StartTimeOf = $null
+    )
+    if ($StartTimeOf) {
+        $started = & $StartTimeOf $OwnerPid
+        if ($null -eq $started) { return $false }
+    }
+    else {
+        $proc = Get-Process -Id $OwnerPid -ErrorAction SilentlyContinue
+        if (-not $proc) { return $false }
+        $started = $null
+        try { $started = $proc.StartTime } catch {}
+        if ($null -eq $started) {
+            $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$OwnerPid" -ErrorAction SilentlyContinue
+            if ($cim) { $started = $cim.CreationDate }
+        }
+        if ($null -eq $started) { return $true }
+    }
+    # Slack for clock granularity: the binary starts a moment BEFORE it mints
+    # its profile, never after, so a minute of tolerance costs nothing.
+    return ([datetime]$started -le $ProfileCreated.AddMinutes(1))
+}
+
 function Remove-WebViewLaneProfile {
     <#
     .SYNOPSIS
@@ -443,7 +495,7 @@ function Remove-WebViewLaneProfile {
     foreach ($d in @($dirs)) {
         $ownerPid = 0
         if ($d.Name -match "^$script:WEBVIEW_LANE_PROFILE_PREFIX(\d+)$") { $ownerPid = [int]$matches[1] }
-        if ($ownerPid -and (Get-Process -Id $ownerPid -ErrorAction SilentlyContinue)) { continue }
+        if ($ownerPid -and (Test-WebViewProfileOwnerLive -OwnerPid $ownerPid -ProfileCreated $d.CreationTime)) { continue }
         try {
             Remove-Item $d.FullName -Recurse -Force -ErrorAction Stop
             $removed++
@@ -472,6 +524,13 @@ function Invoke-WebViewLaneSweep {
         This run's build roots (`Get-LaneBuildRoot`). Empty means no scoping,
         which is the pre-T1649 behavior for a caller that cannot say where it
         built.
+    .PARAMETER ProfileRoots
+        Every TEMP this run handed its test binaries (T4614). A test binary
+        mints its profile under ITS OWN %TEMP%, and floor-lane gives the zig
+        build a build TEMP on the repo's drive (Resolve-BuildTempDir), not this
+        process's $env:TEMP. A sweep that only looked in $env:TEMP never saw
+        them, and 802 dead profiles (29.9 GB) piled up on D: in two weeks.
+        Empty means $env:TEMP alone.
     .OUTPUTS
         [pscustomobject] Killed (int), Settled (bool), WaitedMs (int),
         Remaining (int), ProfilesRemoved (int), Foreign (the hosts left alone
@@ -481,7 +540,8 @@ function Invoke-WebViewLaneSweep {
         [string[]]$ExeNames,
         [int]$TimeoutSeconds = 20,
         [switch]$NoKill,
-        [string[]]$Roots = @()
+        [string[]]$Roots = @(),
+        [string[]]$ProfileRoots = @()
     )
 
     $split = Split-WebViewHostByOwner -Hosts (Get-WebViewLaneHost -ExeNames $ExeNames) -Roots $Roots
@@ -493,7 +553,16 @@ function Invoke-WebViewLaneSweep {
     }
 
     $settle = Wait-WebViewLaneSettle -ExeNames $ExeNames -TimeoutSeconds $TimeoutSeconds -Roots $Roots
-    $profiles = Remove-WebViewLaneProfile
+    $profiles = 0
+    $seen = @{}
+    $wanted = @($ProfileRoots | Where-Object { $_ })
+    if ($wanted.Count -eq 0) { $wanted = @($env:TEMP) }
+    foreach ($pr in $wanted) {
+        $key = $pr.TrimEnd('\').ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $seen[$key] = $true
+        $profiles += Remove-WebViewLaneProfile -Root $pr
+    }
 
     return [pscustomobject]@{
         Killed          = [int]$hosts.Count

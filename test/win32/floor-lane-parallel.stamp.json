@@ -1,15 +1,14 @@
 {
     "guard":  "lane-parallel",
     "script":  "test/win32/floor-lane-parallel.ps1",
-    "generated":  "2026-12-22T12:36:31-08:00",
-    "commit":  "4738e4c47c",
+    "generated":  "2026-12-26T14:26:19-08:00",
+    "commit":  "537644d629",
     "uncommitted":  [
-                        "scripts/build-cache.ps1",
-                        "scripts/lib/BuildCache.ps1"
+                        "scripts/floor-lane.ps1"
                     ],
     "files":  {
                   "scripts/build-cache.ps1":  "093de6d9a43f9fcee7a4e747f394272cd1994d1f02068eb98d60344a9b6ea045",
-                  "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
+                  "scripts/floor-lane.ps1":  "829f507e8a1b7a1ff3e5baa491e084e9af3704260ef39342f4016e039b8b00ae",
                   "scripts/lib/BuildCache.ps1":  "968bb2b5bd7d629dddebd45ee12e1b72acd2929b0270aee37b5cd55ee4601d35",
                   "scripts/lib/CrashDiag.ps1":  "2a4a5aa89744faabd1d178da50305b793249cd73d75d88c8f31b96e2a7a52e79",
                   "scripts/lib/FloorSource.ps1":  "eeb267775ca4dee7dc562cfb195c008937fee9ab0de4ee469083da3f45bba14e",
@@ -17,7 +16,7 @@
               },
     "code":  {
                  "scripts/build-cache.ps1":  "code1:0e432acd7b75cf9b95a0fb2cbdce445710e7c9108644822eb6b298c4fd14323f",
-                 "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
+                 "scripts/floor-lane.ps1":  "code1:3dbadcc1be17873a26f7f72d382065a859228911d026c2c21d7c9735862d824d",
                  "scripts/lib/BuildCache.ps1":  "code1:6d1ba9ca555602d051269e9cb8150e103c1fd6720feee60ed3cc1b7cb706077a",
                  "scripts/lib/CrashDiag.ps1":  "code1:9176752b43a04f2e89c72142b74096c4d93eeec606f81ed5d4c011b9edc4f4c2",
                  "scripts/lib/FloorSource.ps1":  "code1:f5c5874776ba1ccd725e5414ed22ab3290bd7e00ee21fbe0f942e8dd52a9323c",

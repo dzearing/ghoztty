@@ -636,7 +636,11 @@ function Invoke-WebViewSweep {
     # sweep at the end of a soak round kills the browser processes a turn's lane
     # is driving right now -- T1648's cross-kill on a second resource.
     param([switch]$Quiet, [string[]]$Roots = @())
-    $r = Invoke-WebViewLaneSweep -ExeNames $TEST_EXE_NAMES -TimeoutSeconds $WebViewSettleSeconds -Roots $Roots
+    # The profiles are under the TEMP the test binaries were GIVEN, which is
+    # the build temp (line `set TEMP=$buildTemp` below), not this process's
+    # own -- so the sweep looks in both (T4614: 30 GB leaked on D:).
+    $profileRoots = @($env:TEMP, $script:buildTemp) | Where-Object { $_ }
+    $r = Invoke-WebViewLaneSweep -ExeNames $TEST_EXE_NAMES -TimeoutSeconds $WebViewSettleSeconds -Roots $Roots -ProfileRoots $profileRoots
     if (-not $Quiet -and $r.Killed -gt 0) {
         Write-Host "swept $($r.Killed) leaked WebView2 process(es) owned by test binaries"
     }

@@ -29,7 +29,8 @@
   the proof that a process carrying neither test marker is left alone.
 
   Arms 1-3 are identity, 4-6 the wait (fast, slow, and the give-up), 7 the
-  wording, 8 the sweep, 9 the profile-directory prune, 10-11 the wiring in
+  wording, 8 the sweep, 9 the profile-directory prune (9b: under the build
+  TEMP the tests were given too, T4614), 10-11 the wiring in
   floor-lane.ps1, 12 end-to-end through a real lane run.
 
   Arms 13-18 are the acceptance-run half (T678): a lane can also start into a
@@ -161,6 +162,11 @@ try {
     $fast = Wait-WebViewLaneSettle -ExeNames @($FakeExe) -TimeoutSeconds 5
     Check 'a settle with nothing to wait for returns settled and immediate' `
         ($fast.Settled -and $fast.WaitedMs -lt 400) "settled=$($fast.Settled) waited=$($fast.WaitedMs)ms"
+    # T4614: "immediate" is measured in polls, not wall time -- the first
+    # process query alone ran 650-2300ms on a pegged box and was reported as a
+    # wait for a teardown that never happened.
+    Check 'and it never polled (nothing there on the first look is no wait)' `
+        ($fast.Polls -eq 0 -and $fast.WaitedMs -eq 0) "polls=$($fast.Polls) waited=$($fast.WaitedMs)ms"
 
     # -- 5: it actually WAITS. The fixture dies on its own a moment from now;
     # a settle that returned on the Stop-Process (the old shape) would come back
@@ -216,6 +222,43 @@ try {
     Check 'the profile of a dead test binary is removed' `
         ((-not (Test-Path $deadDir)) -and $removed -ge 1) "removed=$removed"
     Check 'the profile of a LIVE test binary is left alone' (Test-Path $liveDir)
+
+    # -- 9b: the sweep looks in EVERY temp the lane gave its tests (T4614). The
+    # test binaries run under floor-lane's build TEMP, not this process's
+    # $env:TEMP, and the sweep only ever looked in the latter: 802 dead
+    # profiles (29.9 GB) piled up in D:\zig-build-temp. Negative control
+    # first: the default sweep must NOT reach a build-temp profile, or the arm
+    # is not reproducing the bug.
+    $buildRoot = Join-Path $Sandbox 'zig-build-temp'
+    New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
+    $btDead = Join-Path $buildRoot 'ghoztty-wv2test-999997'
+    $btLive = Join-Path $buildRoot "ghoztty-wv2test-$PID"
+    New-Item -ItemType Directory -Path $btDead -Force | Out-Null
+    New-Item -ItemType Directory -Path $btLive -Force | Out-Null
+    $null = Invoke-WebViewLaneSweep -ExeNames @($FakeExe) -TimeoutSeconds 5
+    Check 'without -ProfileRoots a build-temp profile is never reached (the T4614 bug)' (Test-Path $btDead)
+    $btSweep = Invoke-WebViewLaneSweep -ExeNames @($FakeExe) -TimeoutSeconds 5 -ProfileRoots @($env:TEMP, $buildRoot, $buildRoot)
+    Check 'with the build temp named, its dead-owner profile is removed' `
+        ((-not (Test-Path $btDead)) -and $btSweep.ProfilesRemoved -ge 1) "removed=$($btSweep.ProfilesRemoved)"
+    Check 'and a LIVE owner''s profile under the build temp survives' (Test-Path $btLive)
+
+    # -- 9c: a REUSED pid is not an owner (T4614). 13 profiles back to
+    # 2026-09-27 survived every sweep because unrelated processes had drawn
+    # their pids. The pure rule first, then the real thing: a profile named
+    # for THIS process but created before it started.
+    $made = Get-Date '2026-12-01T10:00:00'
+    Check 'an owner that started before its profile is live' `
+        (Test-WebViewProfileOwnerLive -OwnerPid 5 -ProfileCreated $made -StartTimeOf { param($p) $made.AddSeconds(-3) }) ''
+    Check 'an owner pid that started AFTER the profile is a reused pid, so gone' `
+        (-not (Test-WebViewProfileOwnerLive -OwnerPid 5 -ProfileCreated $made -StartTimeOf { param($p) $made.AddDays(10) })) ''
+    Check 'and no such process at all is gone' `
+        (-not (Test-WebViewProfileOwnerLive -OwnerPid 5 -ProfileCreated $made -StartTimeOf { param($p) $null })) ''
+    $reused = Join-Path $buildRoot "ghoztty-wv2test-$PID"
+    (Get-Item $reused).CreationTime = (Get-Process -Id $PID).StartTime.AddDays(-30)
+    $reusedSweep = Remove-WebViewLaneProfile -Root $buildRoot
+    Check 'a profile whose pid now belongs to a younger process is removed' `
+        ((-not (Test-Path $reused)) -and $reusedSweep -ge 1) "removed=$reusedSweep"
+    Check 'while arm 9''s just-minted live-owner profile still survives' (Test-Path $liveDir)
 
     # -- 10-11: the wiring in floor-lane.ps1
     $floor = Join-Path $RepoRoot 'scripts\floor-lane.ps1'
@@ -406,6 +449,9 @@ try {
         ($src -match 'Invoke-WebViewLaneSweep -ExeNames \$TEST_EXE_NAMES[^\r\n]*-Roots \$Roots') $null
     Check 'and the lane names the host it left to its owner' `
         ($src -match 'WEBVIEW HOST IGNORED') $null
+    Check 'the end-of-lane sweep prunes profiles under the build temp too (T4614)' `
+        ($src -match '\$profileRoots = @\(\$env:TEMP, \$script:buildTemp\)' -and
+            $src -match 'Invoke-WebViewLaneSweep -ExeNames \$TEST_EXE_NAMES[^\r\n]*-ProfileRoots \$profileRoots') $null
 
     # -- 25-31: the ACCEPTANCE-SCRIPT half (T1477). A viewer script's app dies
     # at the end of the script and the next script's app asks for the same
