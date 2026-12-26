@@ -222,6 +222,59 @@ pub fn releaseWait(now: i64, clock: ?Clock, span: i64, lo: i64, hi: i64, aim: i6
     return @max(wait, 0);
 }
 
+/// T4511, night films of 2026-12-26 (t4511-n11-vh1..vh3, 120 Hz, both grow
+/// drags): DWM shows a held grow's new window frame at the SECOND compose
+/// after the frame change goes (`grow-latch-go`). When the go lands just
+/// before a compose, that is only ~9.5 ms later, the step's commit (6.4-13
+/// ms after the go on that box) lands under 3 ms ahead of it, and DWM shows
+/// the new frame with the old scene clipped at the old width: 11 px of BLACK
+/// at the window edge. All 23 black frames of six drags had their go 0.8-1.7
+/// ms before a compose; none of the 153 steps whose go came after a compose
+/// was black. So a go inside `go_guard_us` of the next compose waits until
+/// `go_past_us` after it, which gives the step a whole period more.
+pub const go_guard_us: u64 = 3000;
+pub const go_past_us: u64 = 300;
+
+/// How long to hold a held grow's frame change at `go`, in QPC ticks, so it
+/// does not go inside `guard` ticks before a compose (T4511): the wait ends
+/// `past` ticks after that compose. Zero when the go is clear of it, or when
+/// the clock is unknown or the guard does not fit in a period.
+pub fn goGuardWait(go: i64, clock: ?Clock, guard: i64, past: i64) i64 {
+    const c = clock orelse return 0;
+    if (c.period <= 0 or guard <= 0 or past < 0 or guard + past >= c.period) return 0;
+    // The first compose at or after the go.
+    const k = std.math.divCeil(i64, go - c.target, c.period) catch return 0;
+    const until = c.target + k * c.period - go;
+    if (until >= guard) return 0;
+    return until + past;
+}
+
+test "T4511: a frame change about to go just before a compose waits until just after it" {
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    const guard: i64 = @intCast(go_guard_us * 10); // 10 MHz QPC
+    const past: i64 = @intCast(go_past_us * 10);
+    // The films' black steps: the go 0.8-1.7 ms before a compose.
+    try testing.expectEqual(@as(i64, 12_000 + past), goGuardWait(1_000_000 - 12_000, c, guard, past));
+    try testing.expectEqual(@as(i64, 8_000 + past), goGuardWait(1_000_000 + t_period - 8_000, c, guard, past));
+    // The films' clean steps: the go just after a compose, or well before one.
+    try testing.expectEqual(@as(i64, 0), goGuardWait(1_000_000 + 500, c, guard, past));
+    try testing.expectEqual(@as(i64, 0), goGuardWait(1_000_000 - 35_000, c, guard, past));
+    // A go exactly on a compose is inside the guard.
+    try testing.expectEqual(past, goGuardWait(1_000_000, c, guard, past));
+    // Whatever the go, it then goes clear of the guard, never more than
+    // `guard + past` later, so the second compose after it is at least a
+    // period and `guard` away.
+    var go: i64 = 700_000;
+    while (go < 700_000 + 3 * t_period) : (go += 3_331) {
+        const w = goGuardWait(go, c, guard, past);
+        try testing.expect(w >= 0 and w <= guard + past);
+        try testing.expectEqual(@as(i64, 0), goGuardWait(go + w, c, guard, past));
+    }
+    // No clock, or a guard that does not fit in a period: no wait.
+    try testing.expectEqual(@as(i64, 0), goGuardWait(1_000_000 - 100, null, guard, past));
+    try testing.expectEqual(@as(i64, 0), goGuardWait(1_000_000 - 100, .{ .target = 1_000_000, .period = guard }, guard, past));
+}
+
 /// T4229: how many of a drag's first steps take the opening hold. The
 /// 2026-12-16 night films: on steps 0-2 the window frame reached the screen
 /// one compose after the content released with it, even with the release in

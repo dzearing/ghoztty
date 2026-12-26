@@ -568,6 +568,7 @@ pub fn commitAtFrame() bool {
 
 var grow_latch_state: ?bool = null;
 var shrink_latch_state: ?bool = null;
+var go_guard_state: ?bool = null;
 var moved_latch_state: ?bool = null;
 var opening_hold_state: ?bool = null;
 
@@ -621,6 +622,17 @@ pub fn growLatchOn() bool {
     return v;
 }
 
+/// The go guard (T4511, `resize_burst.goGuardWait`): a held grow's frame
+/// change never goes in the last 3 ms before a compose. On by default;
+/// `GHOZTTY_RESIZE_GO_GUARD=0` turns it off so a night film can score the
+/// window-edge black both ways on one build. Read once.
+pub fn goGuardOn() bool {
+    if (go_guard_state) |v| return v;
+    const v = envSwitchOn("GHOZTTY_RESIZE_GO_GUARD");
+    go_guard_state = v;
+    return v;
+}
+
 /// The end of a held grow's `WM_WINDOWPOSCHANGING` (T4154). Filmed
 /// 2026-12-06: a grow presented before the frame change showed a step AHEAD
 /// on 11 of 63 frames, and one held to `WM_WINDOWPOSCHANGED` a step BEHIND on
@@ -648,14 +660,25 @@ pub fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
     // the release lands inside a band ahead of it, so aim the release there
     // (`resize_burst.releaseWait`) rather than only keeping a latch out of
     // the span.
-    const wait = resize_burst.releaseWait(
+    const clock = composeClock();
+    const band_wait = resize_burst.releaseWait(
         now,
-        composeClock(),
+        clock,
         span,
         @intCast(resize_burst.ticks(resize_burst.release_ahead_min_us, f)),
         @intCast(resize_burst.ticks(resize_burst.release_ahead_max_us, f)),
         @intCast(resize_burst.ticks(resize_burst.release_ahead_aim_us, f)),
     );
+    // T4511: and never go in the last moments before a compose, where the
+    // new frame shows two composes on with too little time for the commit.
+    const go_wait = if (goGuardOn()) resize_burst.goGuardWait(
+        now + band_wait,
+        clock,
+        @intCast(resize_burst.ticks(resize_burst.go_guard_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.go_past_us, f)),
+    ) else 0;
+    if (go_wait > 0) resizeTrace("grow-latch-go-guard", hwnd);
+    const wait = band_wait + go_wait;
     if (wait > 0) {
         resizeTrace("grow-latch-wait", hwnd);
         if (resizeTraceOn()) resize_trace.line("resize trace grow-latch-wait-us wait_us={d} span_us={d}", .{

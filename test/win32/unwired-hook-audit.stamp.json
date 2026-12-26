@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-26T00:49:40-08:00",
-    "commit":  "47282e429f",
+    "generated":  "2026-12-26T03:18:09-08:00",
+    "commit":  "e259fa6abb",
     "uncommitted":  [
 
                     ],
@@ -552,7 +552,7 @@
                   "src/apprt/win32/remote_session.zig":  "34cf6df561dc39b93a12438c9b25130243332bb67e3ebeadf45814010449607c",
                   "src/apprt/win32/RemoteReconnect.zig":  "707e87e45cd2a9578c5a3bfe9747ac97a74d5ee6b1e97caf728d9a7d406860c5",
                   "src/apprt/win32/RenameDialog.zig":  "37da3656410677bccc37a273e54b2742a4e5d3034551599a7432ab5bffa0b665",
-                  "src/apprt/win32/resize_burst.zig":  "7feff90e0fa896b4dc117a8ae7cbbe66c7c3c4297ec4f750e4df3d9330ab2bc2",
+                  "src/apprt/win32/resize_burst.zig":  "9372b094deb8e005953db7499f30f9086937259692e3655591c701abb3170d3f",
                   "src/apprt/win32/resize_content.zig":  "90ff8c05d90384c8d62b79b4b029679be1a658d8439dcfe5cfb210f269cca29c",
                   "src/apprt/win32/resize_paint.zig":  "696af250ff0d55270f531b4e611707c907ddde9c8ede12ce8d087c292860f92f",
                   "src/apprt/win32/resize_prelayout.zig":  "b6b101cde5724b89454d644957da0177bb04105133d46ca1d618f64a6298cad5",
@@ -769,7 +769,7 @@
                   "src/apprt/win32/window_pane_sidebar.zig":  "797c5242b6f0d25adb94472ad2828128c39e83d090be8374ae1aebd448f8034d",
                   "src/apprt/win32/window_placement.zig":  "bacb6516f8f2367c869bd63f85d2722fc0145907560f5dab4deac07554a2cb6e",
                   "src/apprt/win32/window_rearrange_drag.zig":  "89798ad512fb458fe3e0381dfb1604c9a0d4c16180e55ba80ca8df13cb873e14",
-                  "src/apprt/win32/window_resize.zig":  "8b339c55f8141a15876bf18c6286237b911b9a13847167d195caa1702ffdd2c4",
+                  "src/apprt/win32/window_resize.zig":  "9cda8daf7ce06a1438a1091d696526a3392d62709c9b1576d114018b4d93f6c8",
                   "src/apprt/win32/window_sizing.zig":  "6168e4e03c4df33dd96f1a3a2460aaec9971bde91dabea011e80742d73801867",
                   "src/apprt/win32/window_split_actions.zig":  "2eb27de29ec546e4bbf3601fa508a79774e8a1e63db51b047176a2afa291bc25",
                   "src/apprt/win32/window_stack_slide.zig":  "481f841c86242b8ad022f8e8a6b298ce791d296e9b5294efea7d013e84897749",
