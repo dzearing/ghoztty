@@ -1,18 +1,18 @@
 {
     "guard":  "title-jitter",
     "script":  "test/win32/title-jitter.ps1",
-    "generated":  "2026-12-26T06:53:00-08:00",
-    "commit":  "5d0133ec3e",
+    "generated":  "2026-12-26T07:18:58-08:00",
+    "commit":  "446358732f",
     "uncommitted":  [
-                        "src/apprt/win32/title_spinner.zig"
+
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "f14e9e2b1ac9300591aca038a24e0f1e3d2ff49036d89e3ff3f6884aac0cb1d8",
                   "src/apprt/win32/title_spinner.zig":  "58fc6fb40239526212628bf0b1c3a1347ccfe79059ccadfe85b2174e54907465",
                   "src/apprt/win32/window_tab_bar_paint.zig":  "61516378584806f2e871bc03b352aef201aff790214e7a82db1ac20dfa10232a",
-                  "test/win32/title-jitter.ps1":  "fff86d6618915e9baccffc1fc3f8de5083fba7fe6f5cad9540ba70029ee82fe5"
+                  "test/win32/title-jitter.ps1":  "1ec697834b39fd4431330b14aedaf55633225def7decce2db8767facc297b569"
               },
     "code":  {
-                 "test/win32/title-jitter.ps1":  "code1:fceec4fd336fd491e11675cd96bb89ce6cf2a8cee333eacabda693b4d5ad8097"
+                 "test/win32/title-jitter.ps1":  "code1:8765be1a82c047c810d988d32a4a1d2b010da56607b73be0d104ff3d65b48289"
              }
 }
