@@ -320,6 +320,50 @@ pub fn takeScroll(self: *PaneSidebar) void {
     log.info("pane sidebar scroll synced window={d} offset={d}", .{ if (self.window.hwnd) |h| @intFromPtr(h) else 0, self.scroll });
 }
 
+/// The shared window moves to another workspace (T4606, single-window mode):
+/// this sidebar stays on show and belongs to `to` from now on, as Mac's sidebar
+/// belongs to the window and not to a workspace. Before T4606 the surrendering
+/// workspace destroyed it and the adopter built a new one, so the left nav
+/// vanished and came back on every switch. What it held of the workspace that
+/// left (a drag, a rename, the hover tint, a clicked row, a press, its roster)
+/// is let go here. The roster is re-read at the adopter's first sync, and the
+/// desk slice is repainted at its first desk paint. Its HWND, composition tree,
+/// fonts and card stay.
+pub fn handOver(self: *PaneSidebar, to: *Window) void {
+    // These still answer to the workspace that left: its panes and titles.
+    self.finishItemDrag();
+    self.drag = null;
+    self.paint_lifted = null;
+    self.reorders.dropAll();
+    self.settle_comp = false;
+    self.reorder_comp_all = false;
+    if (self.rename != null) self.endRename(false, "workspace switch");
+    // The adopter's layout puts the caret on its own focused pane; handing
+    // it to the leaving workspace's pane here would be wrong.
+    self.search_focus = false;
+    self.hover = .none;
+    self.syncHoverTint();
+    self.pressed = .none;
+    self.edge = null;
+    self.thumb_drag = null;
+    self.clicked = null;
+    self.clicked_window = null;
+    self.revealed = null;
+    const from = self.window;
+    self.window = to;
+    // The next sync reads `to`'s roster and repaints, whatever it hashes to.
+    self.signature = 0;
+    self.roster_stale = true;
+    // `to` counts its desk generations from its own start: any value it
+    // paints next is new to this column.
+    self.last_desk_gen = std.math.maxInt(u32);
+    log.info("pane sidebar handed over window={d} from={s} to={s}", .{
+        if (to.hwnd) |h| @intFromPtr(h) else 0,
+        from.ipc_name orelse "?",
+        to.ipc_name orelse "?",
+    });
+}
+
 pub fn destroy(self: *PaneSidebar) void {
     // A drag cut short by the window closing still gives the folds back.
     self.finishItemDrag();

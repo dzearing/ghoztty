@@ -112,6 +112,11 @@ pub const WindowBound = struct {
     /// HWND's size and nothing the workspace owns, so they move to the
     /// adopter instead of being freed and built again at its first paint.
     buffers: HandedBuffers = .{},
+    /// The left nav (T4606): one surface owned by the window, as on the Mac.
+    /// It stays on show across the switch and the adopter takes it
+    /// (`PaneSidebar.handOver`). Before T4606 it was destroyed and built
+    /// again, so the column vanished and came back on every switch.
+    sidebar: ?*PaneSidebar = null,
 };
 
 /// What `WindowBound` carries of the window's paint buffers (T3304). Measured
@@ -261,11 +266,10 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
         .occluded = self.occluded,
     };
 
-    // The owned chrome children: the adopter makes its own.
-    if (self.sidebar) |sb| {
-        sb.destroy();
-        self.sidebar = null;
-    }
+    // The owned chrome children: the adopter makes its own, except the
+    // sidebar, which stays on show and goes to the adopter (T4606).
+    bound.sidebar = self.sidebar;
+    self.sidebar = null;
     if (self.grab_handle) |gh| {
         gh.destroy();
         self.grab_handle = null;
@@ -322,6 +326,13 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.occluded = bound.occluded;
     self.takeBuffers(bound.buffers);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
+    // The left nav comes with the window, still on show (T4606): from here
+    // every layout below places the column it already has.
+    if (bound.sidebar) |sb| {
+        std.debug.assert(self.sidebar == null);
+        self.sidebar = sb;
+        sb.handOver(self);
+    }
 
     if (chrome_comp.enabled()) {
         const backstop: u32 = (@as(u32, self.app.config.background.r) << 16) |
@@ -342,9 +353,10 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     // A parked pane kept the DPI of the window it was last in.
     self.eachPane({}, refreshPaneDpi);
 
-    // The caption's height and the strip depend on this workspace's tabs.
-    _ = w32.SetWindowPos(hwnd, null, 0, 0, 0, 0, w32.SWP_NOMOVE | w32.SWP_NOSIZE |
-        w32.SWP_NOZORDER | w32.SWP_NOACTIVATE | w32.SWP_FRAMECHANGED);
+    // The strip depends on this workspace's tabs. The frame does not: the
+    // non-client answer (`handleNcCalcSize`) reads only the HWND's own style,
+    // which the switch does not change, so no SWP_FRAMECHANGED here (T4606).
+    // It re-ran the frame calculation and repainted the frame on every switch.
     self.updateTabBarVisibility();
     // The caret goes to this workspace's focused pane in the SAME turn,
     // before its first layout in the window, and never into a strip of a

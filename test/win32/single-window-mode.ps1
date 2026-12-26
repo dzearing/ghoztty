@@ -1690,7 +1690,12 @@ try {
         Assert ($adoptLine -match 'expanded=true hidden=false') "K3: the adopter took the shared sidebar's flags ($adoptLine)"
         Start-Sleep -Milliseconds 500
         $sb2 = K-Sidebar
-        Assert ($sb2 -and $sb1 -and $sb2.Hwnd -ne $sb1.Hwnd) "K3: the sidebar is the adopter's own (hwnd $(if ($sb1) { $sb1.Hwnd }) -> $(if ($sb2) { $sb2.Hwnd }))"
+        # T4606: the left nav is the window's, as on the Mac - the SAME
+        # column stays on show and is handed to the adopter. Before T4606 it
+        # was destroyed and rebuilt, and vanished on every switch.
+        Assert ($sb2 -and $sb1 -and $sb2.Hwnd -eq $sb1.Hwnd) "K3: the sidebar stayed on show - the same column, handed over, not rebuilt (hwnd $(if ($sb1) { $sb1.Hwnd }) -> $(if ($sb2) { $sb2.Hwnd }))"
+        $handed = K-Last $mark 'pane sidebar handed over window=' 500
+        Assert ($handed -match 'to=swm-jb') "K3: the log names the hand-over to the adopter ($handed)"
         Assert ($sb2 -and $sb1 -and [math]::Abs($sb2.Width - $sb1.Width) -le 1) "K3: expanded, the width the shared one has ($(if ($sb2) { $sb2.Width }) vs $(if ($sb1) { $sb1.Width }))"
         $from = if ($adoptAt -ge 0) { $adoptAt } else { $mark }
         $line2 = K-Last $from ($outlineRx + 'expanded')
@@ -1784,7 +1789,11 @@ try {
         $synced = if ($adoptAt -ge 0) { K-Last $mark 'pane sidebar scroll synced' 500 } else { '' }
         $firstPaint = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark | Where-Object { $_ -match 'pane sidebar scroll paint .* offset=' }) | Select-Object -First 1
         $after = if ($firstPaint -match ' offset=(\d+)/') { [int]$Matches[1] } else { -1 }
-        Assert ($adoptAt -ge 0 -and $synced -match "offset=$before\b") "K7: the adopter's list took up the offset before it was shown ($synced; was $before)"
+        # Since T4606 the adopter's list IS the list that was scrolled, handed
+        # over with its offset: no sync is owed, so none is logged. A sync, if
+        # one runs, must land on the same offset.
+        $handedK7 = K-Last $mark 'pane sidebar handed over window=.* to=swm-jc' 500
+        Assert ($adoptAt -ge 0 -and ($synced -match "offset=$before\b" -or ($handedK7 -and -not $synced))) "K7: the adopter's list has the offset before it was shown (synced='$synced' handed='$handedK7'; was $before)"
         $moved = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark | Where-Object { $_ -match 'pane sidebar scroll surface=rail offset=(\d+)' -and [int]$Matches[1] -ne $before })
         Assert ($moved.Count -eq 0 -and ($after -lt 0 -or $after -eq $before)) "K7: and nothing moved it after (first paint offset=$after, other offsets: $($moved.Count))"
         Assert (-not ($app.Process -and $app.Process.HasExited)) 'K: no crash'

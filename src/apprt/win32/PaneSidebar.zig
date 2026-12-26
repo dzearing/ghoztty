@@ -529,6 +529,7 @@ pub const catchUp = sidebar_lifecycle.catchUp;
 pub const published = sidebar_lifecycle.published;
 pub const takeScroll = sidebar_lifecycle.takeScroll;
 pub const destroy = sidebar_lifecycle.destroy;
+pub const handOver = sidebar_lifecycle.handOver;
 pub const fromHwnd = sidebar_lifecycle.fromHwnd;
 
 // (end of split modules)

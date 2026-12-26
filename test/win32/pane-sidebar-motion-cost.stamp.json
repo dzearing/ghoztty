@@ -1,22 +1,21 @@
 {
     "guard":  "pane-sidebar-motion-cost",
     "script":  "test/win32/pane-sidebar-motion-cost.ps1",
-    "generated":  "2026-12-22T19:24:58-08:00",
-    "commit":  "545e688c24",
+    "generated":  "2026-12-25T17:12:22-08:00",
+    "commit":  "dfabc3c6dd",
     "uncommitted":  [
-                        "src/apprt/win32/sidebar_entries.zig",
-                        "src/apprt/win32/sidebar_hover_tips.zig",
+                        "src/apprt/win32/PaneSidebar.zig",
                         "src/apprt/win32/sidebar_lifecycle.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_motion.zig":  "74d64ead9ab641d95a514224ab015ac9aa6d32b4635b284149ed3fe55e81fe76",
-                  "src/apprt/win32/PaneSidebar.zig":  "1ae52709b04bc4d4c2f6c0096c0a5aab0ae22157f9b402178e95a81f81014cd9",
+                  "src/apprt/win32/PaneSidebar.zig":  "740adf19d29c1fc8c31ba9077957dfc7cf0dc5ddbde0220bca9fc5d248c8e88e",
                   "src/apprt/win32/sidebar_column.zig":  "1bf8b41d6d29f89a84bdde59dfa37be32de41de858205ee696440923d8b2eeb3",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
                   "src/apprt/win32/sidebar_entries.zig":  "b0d70255ad3c37310141f5ea17170e32b5bebf0f6a5c6ffd09b093f96adaf06f",
                   "src/apprt/win32/sidebar_hover_tips.zig":  "85fdb8a766217360542900b0206247591da25bea6f095a8ca390cc1bfbea7e68",
                   "src/apprt/win32/sidebar_item_drag.zig":  "ee4e39c3baae8836a49791d0ca79c0275be148d8adda06f62eb8d75ec824bde7",
-                  "src/apprt/win32/sidebar_lifecycle.zig":  "f1346f4bfa95410b2ec35783aab146c31454672480d77b458a98070734095f8d",
+                  "src/apprt/win32/sidebar_lifecycle.zig":  "7d46c69e6f5499a5ce0a85235ab128c5b1fce61ff6d356f6cec446f705ab239f",
                   "src/apprt/win32/sidebar_list_motion.zig":  "1100d21358e52095a0dd09d795d2c0a739f28158c0c93964ef54a2555823a598",
                   "src/apprt/win32/sidebar_menus.zig":  "a6c272999abe39dc5085fb8867192962c339ba531a5c24a64d8b4f4ed84ab84a",
                   "src/apprt/win32/sidebar_paint_heads.zig":  "8fcc27fc6b3e16a46754d7dfd0ef59b2ca544a1d56b5fc92cedc11cd68205b3f",
