@@ -98,3 +98,26 @@ test "a width change still makes a new section" {
     const sizes = [_][2]i32{ .{ 72, 800 }, .{ 72, 790 }, .{ 280, 790 }, .{ 280, 780 }, .{ 72, 780 } };
     try testing.expectEqual(@as(u32, 3), countAllocs(&sizes));
 }
+
+/// What a card paint fell back to (T4609). The user saw the expanded card as
+/// a flat dark slab beside a glass grid, which is what both fallbacks draw:
+/// `no_desk` is the elevated style's card painted with no desk under it (the
+/// side panel's flat material), `no_bitmap` is the card's section that could
+/// not be made (a flat fill and a rounded surface).
+pub const CardFallback = enum { none, no_desk, no_bitmap };
+
+/// Which fallback a card paint took: whether the style is `elevated`, whether
+/// it had a desk, and whether the cache holds a bitmap once it was built.
+pub fn cardFallback(elevated: bool, has_desk: bool, has_bitmap: bool) CardFallback {
+    if (!has_bitmap) return .no_bitmap;
+    if (elevated and !has_desk) return .no_desk;
+    return .none;
+}
+
+test "cardFallback: only an elevated card off the desk, or one with no bitmap, is a fallback" {
+    try testing.expectEqual(CardFallback.none, cardFallback(true, true, true));
+    try testing.expectEqual(CardFallback.none, cardFallback(false, false, true));
+    try testing.expectEqual(CardFallback.no_desk, cardFallback(true, false, true));
+    try testing.expectEqual(CardFallback.no_bitmap, cardFallback(true, true, false));
+    try testing.expectEqual(CardFallback.no_bitmap, cardFallback(false, false, false));
+}

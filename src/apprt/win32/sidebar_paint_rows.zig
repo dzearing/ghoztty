@@ -464,12 +464,40 @@ pub fn paintCard(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout
     const desk = self.window.deskBackdrop();
     const material: Material = if (desk != null) .{ .pane = self.window.paneGlass() } else .card;
     ensureMaterial(&self.card, hdc, l.width, l.height, t.bg, self.scale, material, desk, l.card);
+    self.noteCardFallback(desk != null);
     if (self.card.dc) |mem| {
         _ = w32.BitBlt(hdc, 0, 0, l.width, l.height, mem, 0, 0, w32.SRCCOPY);
     } else {
         fillRect(hdc, .{ .right = l.width, .bottom = l.height }, rgb(t.bg));
         fillRound(hdc, l.card, pane_sidebar.px(8, self.scale), rgb(t.surface));
     }
+}
+
+/// Log the card's fallback when it changes (T4609): a card painted flat
+/// beside a glass grid names why, once, with the window and the desk state,
+/// and says so again when it is back on the desk.
+pub fn noteCardFallback(self: *PaneSidebar, has_desk: bool) void {
+    const now = PaneSidebar.cardFallback(self.elevated(), has_desk, self.card.dc != null);
+    if (now == self.card_fallback) return;
+    const was = self.card_fallback;
+    self.card_fallback = now;
+    const win = self.window;
+    const area = win.deskRect();
+    if (now == .none) {
+        log.info("pane sidebar card back on its material window={s} was={s}", .{ win.ipc_name orelse "?", @tagName(was) });
+        return;
+    }
+    log.warn("pane sidebar card fallback={s} window={s} desk_area={d}x{d} sidebar_top={d} desk_top={d} desk_gen={d} card={d}x{d}", .{
+        @tagName(now),
+        win.ipc_name orelse "?",
+        area.right - area.left,
+        area.bottom - area.top,
+        win.paneSidebarTop(),
+        win.deskTop(),
+        win.pane_desk.desk_gen,
+        self.card.w,
+        self.card.h,
+    });
 }
 
 /// The card `paintCard` draws, in the window's client pixels, for the

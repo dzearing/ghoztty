@@ -328,6 +328,9 @@ pub const Material = union(enum) {
     pane: bool,
 };
 
+pub const CardFallback = card_surface.CardFallback;
+pub const cardFallback = card_surface.cardFallback;
+
 /// Build `cache` when anything it was built from changed. With a `desk`
 /// (the elevated style, T1850) the card is composited over the window's
 /// gradient - this window sits at the desk's left edge, so its pixels are the

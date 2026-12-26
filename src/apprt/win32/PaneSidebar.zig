@@ -337,6 +337,7 @@ pub const toggleEnabled = sidebar_paint_rows.toggleEnabled;
 pub const paintToggle = sidebar_paint_rows.paintToggle;
 pub const paintExpanded = sidebar_paint_rows.paintExpanded;
 pub const paintCard = sidebar_paint_rows.paintCard;
+pub const noteCardFallback = sidebar_paint_rows.noteCardFallback;
 pub const deskCard = sidebar_paint_rows.deskCard;
 pub const paintRows = sidebar_paint_rows.paintRows;
 pub const paintRow = sidebar_paint_rows.paintRow;
@@ -380,6 +381,7 @@ pub const tileGroup = sidebar_paint_tiles.tileGroup;
 pub const windowTileSelected = sidebar_paint_tiles.windowTileSelected;
 pub const Material = sidebar_paint_tiles.Material;
 pub const ensureMaterial = sidebar_paint_tiles.ensureMaterial;
+pub const cardFallback = sidebar_paint_tiles.cardFallback;
 pub const paintMaterial = sidebar_paint_tiles.paintMaterial;
 pub const copyDesk = sidebar_paint_tiles.copyDesk;
 pub const paintBuffered = sidebar_paint_tiles.paintBuffered;
@@ -1120,6 +1122,9 @@ logged_text: u64 = 0,
 /// The card material behind the rail and the expanded list (one card in
 /// both modes, T2290), cached like the TOC card's.
 card: CardCache = .{},
+/// What the last card paint fell back to, if anything (T4609): logged once
+/// per change, so a card painted off the desk names itself in the log.
+card_fallback: sidebar_paint_tiles.CardFallback = .none,
 /// The desk generation the window last told this sidebar about.
 last_desk_gen: u32 = 0,
 
