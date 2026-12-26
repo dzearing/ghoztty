@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-26T03:18:09-08:00",
-    "commit":  "e259fa6abb",
+    "generated":  "2026-12-26T04:54:00-08:00",
+    "commit":  "62987d2c3c",
     "uncommitted":  [
 
                     ],
@@ -231,7 +231,7 @@
                   "src/apprt/win32/app_restore_deferred.zig":  "6f29ddc9f1dbf021ce2b0a2e95aa453f181a7a045a874ec9bb443d89fc1b48f8",
                   "src/apprt/win32/app_run.zig":  "a9a812ae77d2b453a1d435e40fdfc248eb02e6dac58f12c976d89a07964919de",
                   "src/apprt/win32/app_surface_wndproc.zig":  "f9583d1a630d0594b83b5a43af535aac8db8797b3e199dae8740aae24341151e",
-                  "src/apprt/win32/app_update_apply.zig":  "ac167b6e517ffea4c0c517eee712e63a71c4515c04a1273f625ee97985adb155",
+                  "src/apprt/win32/app_update_apply.zig":  "debdaf267b51d6d3c28c3decb569cb3675ee20c4ac89472a4759864fd605c915",
                   "src/apprt/win32/app_update_check.zig":  "35fbf7075cfd408c0ad53eac39e532a59ddf95b2c0e492548c5f092f785c8fb7",
                   "src/apprt/win32/app_workspace.zig":  "76e8d827075db7cf2096c0deffa01466cab0bc6da3dbe25a2791cf86351b71fa",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
@@ -529,7 +529,7 @@
                   "src/apprt/win32/png_encode.zig":  "ecbeaf3b60b8489b937306893aec36d61588e97a065cc8aa6670e34cdc218a3b",
                   "src/apprt/win32/portable_migrate.zig":  "956182bca6d68d08b158f90bde834381c47361f7618efca9e20c7fb2b99f99c1",
                   "src/apprt/win32/ProcessTree.zig":  "169c31ca67ade421dfa08bbf50e80733e64a54e2a5daafd07c8884cc308ddb80",
-                  "src/apprt/win32/provenance.zig":  "e63434728e2bb10e97235f09d09229b33f6126616090cd54a40e160e079dcd55",
+                  "src/apprt/win32/provenance.zig":  "88c9d29fb168c5d96ad1c4b33b801662d55dd88e1ddb8b40cfdeaa893e81fc9c",
                   "src/apprt/win32/quick_terminal_slide.zig":  "3a760da32f8b7c4705c10f8ee33a4d08cd7ad251e176289ebaf50187e8f97aa9",
                   "src/apprt/win32/QuickTerminal.zig":  "a3ccde78efb633abc7b6b3841babadadab1baf6fc0ef9d9684f691774b4cc847",
                   "src/apprt/win32/QuickTerminalSlider.zig":  "0c9ff3688d3b7f0a27859623842df9d029bc69caef1458e0f86d276c47a34081",

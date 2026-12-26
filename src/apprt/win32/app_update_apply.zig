@@ -733,10 +733,7 @@ pub fn checkStaleBuild(self: *App) void {
 /// number to dedupe on, and provenance hands back the formatted string a
 /// human reads.
 pub fn staleBuildOnDiskNs(exe: []const u8) i128 {
-    const f = std.fs.openFileAbsolute(exe, .{}) catch return 0;
-    defer f.close();
-    const st = f.stat() catch return 0;
-    return st.mtime;
+    return provenance.onDiskMtimeNs(exe);
 }
 
 /// Start the newer build and quit this one (T1205).

@@ -70,12 +70,7 @@ pub fn collect(alloc: Allocator) Allocator.Error!Provenance {
         error.OutOfMemory => return error.OutOfMemory,
         else => try alloc.dupe(u8, "unknown"),
     };
-    const on_disk_ns: i128 = on_disk: {
-        const f = std.fs.openFileAbsolute(exe, .{}) catch break :on_disk 0;
-        defer f.close();
-        const st = f.stat() catch break :on_disk 0;
-        break :on_disk st.mtime;
-    };
+    const on_disk_ns = onDiskMtimeNs(exe);
     const started_ns = processStartNs();
     // The mtime is only the trigger (T1365): when it says the file is newer,
     // confirm against the link stamps before calling it a newer build.
@@ -121,10 +116,34 @@ pub fn processStartNs() i128 {
     return image_freshness.filetimeToUnixNs(ticks);
 }
 
+/// Open the exe file at `path` for reading, or null.
+///
+/// `path` is `collect().exe`, which reads "unknown" when Windows cannot
+/// resolve this process's own image - and that happens in normal operation
+/// (T4601): an MSI migration renames the running `ghoztty.exe` aside before
+/// msiexec runs, so the path the process was started from no longer exists.
+/// `std.fs.openFileAbsolute` ASSERTS that its path is absolute, so passing it
+/// "unknown" panicked the GUI thread's stale-build check in Debug and
+/// ReleaseSafe (undefined behaviour in ReleaseFast), mid-migration, after the
+/// product was already retired. Every read of the exe file goes through here.
+pub fn openImage(path: []const u8) ?std.fs.File {
+    if (!std.fs.path.isAbsolute(path)) return null;
+    return std.fs.openFileAbsolute(path, .{}) catch null;
+}
+
+/// The exe file's last-write time in ns since the Unix epoch, or 0 when it
+/// cannot be read (including the "unknown" path, see `openImage`).
+pub fn onDiskMtimeNs(path: []const u8) i128 {
+    const f = openImage(path) orelse return 0;
+    defer f.close();
+    const st = f.stat() catch return 0;
+    return st.mtime;
+}
+
 /// The link stamp of the exe file at `path` (T1365), or null when it cannot
 /// be read or carries none.
 pub fn fileLinkStamp(path: []const u8) ?u32 {
-    const f = std.fs.openFileAbsolute(path, .{}) catch return null;
+    const f = openImage(path) orelse return null;
     defer f.close();
     var buf: [image_freshness.header_probe_len]u8 = undefined;
     const n = f.readAll(&buf) catch return null;
@@ -185,4 +204,27 @@ test "formatUtc: negative time is unknown" {
     const s = try formatUtc(testing.allocator, -1);
     defer testing.allocator.free(s);
     try testing.expectEqualStrings("unknown", s);
+}
+
+test "openImage: the 'unknown' exe path is refused, not asserted on (T4601)" {
+    const testing = std.testing;
+    // collect() falls back to "unknown" when the running image was renamed
+    // aside; std.fs.openFileAbsolute would assert on it.
+    try testing.expect(openImage("unknown") == null);
+    try testing.expect(openImage("") == null);
+    try testing.expect(openImage("ghoztty.exe") == null);
+    try testing.expectEqual(@as(i128, 0), onDiskMtimeNs("unknown"));
+    try testing.expect(fileLinkStamp("unknown") == null);
+}
+
+test "openImage: a real absolute path still opens" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(.{ .sub_path = "image.exe", .data = "MZ" });
+    const path = try tmp.dir.realpathAlloc(testing.allocator, "image.exe");
+    defer testing.allocator.free(path);
+    const f = openImage(path) orelse return error.TestUnexpectedResult;
+    f.close();
+    try testing.expect(onDiskMtimeNs(path) > 0);
 }
