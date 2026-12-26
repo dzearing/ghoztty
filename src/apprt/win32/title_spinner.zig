@@ -142,6 +142,23 @@ fn decode(title: []const u16) ?struct { u21, usize } {
 /// monospaced-advance ASCII character does not jitter, and a rule that
 /// reserved a cell for one would move real titles that merely start with
 /// punctuation.
+/// A UTF-8 title with a leading spinner glyph and its spaces taken off - the
+/// same rule as `split` - or the title itself when it has none (T4605). What
+/// a list ORDERS a title by: the glyph is the agent's live status, not part
+/// of the name, so sorting on it moved a window every time its agent started
+/// or stopped working.
+pub fn withoutSpinner(title: []const u8) []const u8 {
+    if (title.len < 3) return title;
+    const glyph_len = std.unicode.utf8ByteSequenceLength(title[0]) catch return title;
+    if (glyph_len > title.len) return title;
+    const cp = std.unicode.utf8Decode(title[0..glyph_len]) catch return title;
+    if (!isSpinnerGlyph(cp)) return title;
+    var rest = glyph_len;
+    while (rest < title.len and title[rest] == ' ') rest += 1;
+    if (rest == glyph_len or rest >= title.len) return title;
+    return title[rest..];
+}
+
 fn isSpinnerGlyph(cp: u21) bool {
     return switch (cp) {
         0x00B7 => true, // MIDDLE DOT — the narrowest Claude Code frame
@@ -162,6 +179,23 @@ fn isSpinnerGlyph(cp: u21) bool {
 /// UTF-16 literal helper: the tests speak in codepoints, the code in units.
 fn u16s(comptime s: []const u8) []const u16 {
     return comptime std.unicode.utf8ToUtf16LeStringLiteral(s);
+}
+
+test "withoutSpinner: a leading status glyph and its spaces come off, nothing else does (T4605)" {
+    try testing.expectEqualStrings("Unreal-playtest design", withoutSpinner("◑ Unreal-playtest design"));
+    try testing.expectEqualStrings("Stoneskin", withoutSpinner("✳ Stoneskin"));
+    try testing.expectEqualStrings("a", withoutSpinner("⠂  a"));
+    try testing.expectEqualStrings("x", withoutSpinner("· x"));
+    // Not a spinner: kept whole.
+    try testing.expectEqualStrings("~", withoutSpinner("~"));
+    try testing.expectEqualStrings("~ dev", withoutSpinner("~ dev"));
+    try testing.expectEqualStrings("✳", withoutSpinner("✳"));
+    try testing.expectEqualStrings("✳ ", withoutSpinner("✳ "));
+    try testing.expectEqualStrings("✳x", withoutSpinner("✳x"));
+    try testing.expectEqualStrings("👻", withoutSpinner("👻"));
+    try testing.expectEqualStrings("é b", withoutSpinner("é b"));
+    try testing.expectEqualStrings("\xff b", withoutSpinner("\xff b"));
+    try testing.expectEqualStrings("", withoutSpinner(""));
 }
 
 test "split: Claude Code's tab spinner frames all split the same way" {

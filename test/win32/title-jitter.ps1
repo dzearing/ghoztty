@@ -1,6 +1,10 @@
 # T60 acceptance: an animated leading glyph must not move the title, the tab,
 # or anything laid out from either.
 #
+# @parallel-unsafe - it compares title pixels frame against frame, and beside
+# another worker 3 of its assertions went red that pass alone (T4605's run,
+# 2026-12-26).
+#
 # THE BUG. An agent that animates its title - Claude Code, which is what runs
 # in every pane on this box - cycles one leading glyph on a timer and leaves
 # the rest of the string alone ("* Reviewing the parity backlog", where the *

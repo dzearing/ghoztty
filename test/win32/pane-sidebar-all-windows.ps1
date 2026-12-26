@@ -931,6 +931,36 @@ try {
         Assert "...and keeps the projects header" ($null -ne $o2 -and $null -ne (Head $o2 'P' $at[0]))
     }
 
+    "== 11: an agent's busy/idle glyph never moves its window (T4605)"
+    # Claude Code puts its live status in front of the title: U+2733 idle, a
+    # spinner frame (U+25D0..U+25D3) while it works. Sorted on the raw title
+    # every spinner frame comes before U+2733, so two windows traded places
+    # each time either agent started or stopped. Flip the glyphs so the RAW
+    # order alternates every round: the list must keep able above bravo in
+    # every refresh it logs, the half-renamed ones included. (ASCII source:
+    # the glyphs are built from code points.)
+    $idle = [string][char]0x2733
+    $spin = @([string][char]0x25D0, [string][char]0x25D1, [string][char]0x25D2, [string][char]0x25D3)
+    $mark11 = Get-LogCount
+    Assert "+new-window wG ($(Get-CliErr))" ((Invoke-Cli "+new-window --target=wG --name=g1 --title=`"$idle able`"") -eq 0)
+    [void](Wait-Log 'pane sidebar all-windows groups=.* order=.*able' $mark11 6000)
+    $mark11 = Get-LogCount
+    for ($i = 0; $i -lt 10; $i++) {
+        $s = $spin[$i % 4]
+        if ($i % 2 -eq 0) { $bt = "$s bravo"; $at2 = "$idle able" } else { $bt = "$idle bravo"; $at2 = "$s able" }
+        [void](Invoke-Cli "+rename --target=wB --title=`"$bt`"")
+        [void](Invoke-Cli "+rename --target=wG --title=`"$at2`"")
+        Start-Sleep -Milliseconds 200
+    }
+    [void](Wait-Log 'pane sidebar all-windows groups=.* order=.*bravo' $mark11 3000)
+    $seen = @(Get-Content $script:errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark11 |
+        Where-Object { $_ -match 'pane sidebar all-windows groups=.* order=' -and $_ -match 'able' -and $_ -match 'bravo' })
+    $flipped = @($seen | Where-Object { $_ -notmatch ' order=(?:[^|]*\|)*?[^|]*\bable\|[^|]*\bbravo(\||$)' })
+    "  $($seen.Count) refresh(es) logged while the glyphs flipped; $($flipped.Count) with bravo above able"
+    if ($flipped.Count -gt 0) { "  first: $($flipped[0])" }
+    Assert "the list re-read the titles as they flipped (>= 5 refreshes, saw $($seen.Count))" ($seen.Count -ge 5)
+    Assert "able stays above bravo in every refresh, whatever glyph either carries" ($seen.Count -gt 0 -and $flipped.Count -eq 0)
+
     Assert "no crash" (-not ($app.Process -and $app.Process.HasExited))
     $launched += $script:GhozttyTestDesktopPids
     $script:reachedEnd = $true

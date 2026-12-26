@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const pane_sidebar = @import("pane_sidebar.zig");
+const title_spinner = @import("title_spinner.zig");
 
 pub const Line = pane_sidebar.Line;
 
@@ -37,8 +38,10 @@ pub const Split = struct {
 /// one (Mac `PaneSidebarWindowGrouping.split`): both halves non-empty, and the
 /// project short and a single line - a sentence that happens to contain a
 /// colon is not a project, and neither is a URL (`http://x` has no space after
-/// its colon).
-pub fn splitWindowTitle(title: []const u8) ?Split {
+/// its colon). An agent's leading status glyph is not part of the project
+/// (T4605): `✳ ghoztty: wt` and `◑ ghoztty: wt` are both in `ghoztty`.
+pub fn splitWindowTitle(raw: []const u8) ?Split {
+    const title = sortName(raw);
     const at = std.mem.indexOf(u8, title, ": ") orelse return null;
     const project = std.mem.trim(u8, title[0..at], " \t");
     const worktree = std.mem.trim(u8, title[at + 2 ..], " \t");
@@ -50,6 +53,15 @@ pub fn splitWindowTitle(title: []const u8) ?Split {
 }
 
 pub const max_project_chars: usize = 40;
+
+/// What a window is ORDERED by: its title without the live status glyph an
+/// agent puts in front of it (T4605). Claude Code shows `✳ ` idle and a
+/// spinner frame while it works, so sorting on the raw title traded two
+/// windows' places every time either agent started or stopped - under the
+/// pointer, as the user went to click. The row still shows the whole title.
+pub fn sortName(title: []const u8) []const u8 {
+    return title_spinner.withoutSpinner(title);
+}
 
 /// Finder's order (Mac `localizedStandardCompare`): case-insensitive, and a
 /// run of digits compares by its value, so `wt-2` sorts before `wt-10`. ASCII
@@ -109,6 +121,9 @@ pub const Placed = struct {
     /// What its own header shows: the worktree inside a group, else the
     /// whole title.
     label: []const u8,
+    /// What it sorts by among its neighbours: `label` without a leading
+    /// status glyph (`sortName`, T4605).
+    name: []const u8 = "",
 };
 
 /// The windows in outline order (Mac `PaneSidebarWindowGrouping.sections`):
@@ -122,9 +137,9 @@ pub fn outlineOrder(titles: []const []const u8, out: []Placed) usize {
     const n = @min(titles.len, out.len);
     for (titles[0..n], 0..) |t, i| {
         out[i] = if (splitWindowTitle(t)) |s|
-            .{ .index = i, .project = s.project, .label = s.worktree }
+            .{ .index = i, .project = s.project, .label = s.worktree, .name = s.worktree }
         else
-            .{ .index = i, .project = null, .label = t };
+            .{ .index = i, .project = null, .label = t, .name = sortName(t) };
     }
     std.sort.insertion(Placed, out[0..n], {}, placedLess);
     return n;
@@ -133,8 +148,8 @@ pub fn outlineOrder(titles: []const []const u8, out: []Placed) usize {
 fn placedLess(_: void, a: Placed, b: Placed) bool {
     // Every lone window ahead of every group.
     if ((a.project == null) != (b.project == null)) return a.project == null;
-    const ka = a.project orelse a.label;
-    const kb = b.project orelse b.label;
+    const ka = a.project orelse a.name;
+    const kb = b.project orelse b.name;
     switch (naturalOrder(ka, kb)) {
         .lt => return true,
         .gt => return false,
@@ -147,7 +162,7 @@ fn placedLess(_: void, a: Placed, b: Placed) bool {
         .gt => return false,
         .eq => {},
     }
-    switch (naturalOrder(a.label, b.label)) {
+    switch (naturalOrder(a.name, b.name)) {
         .lt => return true,
         .gt => return false,
         .eq => {},
@@ -428,6 +443,30 @@ test "windows that share a name list in the order they opened, not their strip p
     var zp: [3]usize = undefined;
     _ = openedOrder(&zeros, &zp);
     try testing.expectEqualSlices(usize, &.{ 0, 1, 2 }, &zp);
+}
+
+test "an agent's status glyph never moves its window: the order is by the name behind it (T4605)" {
+    var buf: [4]Placed = undefined;
+    // The user's two windows: the idle one sorted first only because U+2733
+    // follows the spinner frames - so every turn traded their places.
+    const idle_b = [_][]const u8{ "✳ b", "◑ a" };
+    const busy_b = [_][]const u8{ "◐ b", "✳ a" };
+    const both_busy = [_][]const u8{ "◒ b", "◓ a" };
+    for ([_][]const []const u8{ &idle_b, &busy_b, &both_busy }) |titles| {
+        const p = orderOf(titles, &buf);
+        try testing.expectEqual(@as(usize, 1), p[0].index); // a
+        try testing.expectEqual(@as(usize, 0), p[1].index); // b
+        // The row still shows the whole title, glyph included.
+        try testing.expectEqualStrings(titles[1], p[0].label);
+    }
+    // A glyph in front of a project title does not make a second group.
+    const grouped = [_][]const u8{ "✳ ghoztty: wt-2", "◑ ghoztty: wt-10", "zsh" };
+    const g = orderOf(&grouped, &buf);
+    try testing.expectEqualStrings("zsh", g[0].label);
+    try testing.expectEqualStrings("ghoztty", g[1].project.?);
+    try testing.expectEqualStrings("ghoztty", g[2].project.?);
+    try testing.expectEqualStrings("wt-2", g[1].label);
+    try testing.expectEqualStrings("wt-10", g[2].label);
 }
 
 fn orderOf(titles: []const []const u8, buf: []Placed) []const Placed {

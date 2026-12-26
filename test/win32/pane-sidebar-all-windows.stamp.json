@@ -1,14 +1,15 @@
 {
     "guard":  "pane-sidebar-all-windows",
     "script":  "test/win32/pane-sidebar-all-windows.ps1",
-    "generated":  "2026-12-25T23:24:18-08:00",
-    "commit":  "2368865212",
+    "generated":  "2026-12-26T05:55:58-08:00",
+    "commit":  "a10f60272f",
     "uncommitted":  [
-                        "src/apprt/win32/sidebar_paint_tiles.zig"
+                        "src/apprt/win32/pane_sidebar_outline.zig",
+                        "test/win32/pane-sidebar-all-windows.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar.zig":  "acfd26b4e5a471bc7139e9980beb7465426f0e6763553b28aed599c11e8565d3",
-                  "src/apprt/win32/pane_sidebar_outline.zig":  "152599d90d6e3043f489feb406d36848f4b671a692bcdfd6dbb52e09254d345d",
+                  "src/apprt/win32/pane_sidebar_outline.zig":  "e6aa65cd3a6d5600b2c39f64e40e8d45caaa970af5e1ccab5432619db49dc514",
                   "src/apprt/win32/pane_sidebar_transition.zig":  "44fdbc9eeac74506d235ddaa37a275b6abe3e99bd160f2ba6a511f10c21fdad9",
                   "src/apprt/win32/pane_sidebar_xfade.zig":  "560ea4fdf6c264e3bc1a99810880008917a4b87eb789fb3f1a1dd231f4f83310",
                   "src/apprt/win32/PaneSidebar.zig":  "ced34fd0a247d7a6299c732cfd69bceb08a7b826e66f8e946c7b20480125dabd",
@@ -27,9 +28,9 @@
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
-                  "test/win32/pane-sidebar-all-windows.ps1":  "5a77762004ea84298bce82659b5f47bf222e0be17a2a701b294440461921ef57"
+                  "test/win32/pane-sidebar-all-windows.ps1":  "6307d549eb13ab47517edcf2d5951599dc43bee540de14cc46e03734781b8421"
               },
     "code":  {
-                 "test/win32/pane-sidebar-all-windows.ps1":  "code1:16e16c48b268e5c7d34f1328c77f00f7dd03c6f3574d6a394dc899596a796246"
+                 "test/win32/pane-sidebar-all-windows.ps1":  "code1:75ffa45c1d021a52f579714b5f034bbdcdd70e09b33edbda5a25acf8c771475b"
              }
 }
