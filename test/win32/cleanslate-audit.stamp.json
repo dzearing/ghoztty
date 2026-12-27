@@ -1,14 +1,13 @@
 {
     "guard":  "cleanslate",
     "script":  "test/win32/cleanslate-audit.ps1",
-    "generated":  "2026-12-27T02:26:43-08:00",
-    "commit":  "9d9cc85c12",
+    "generated":  "2026-12-27T05:30:30-08:00",
+    "commit":  "33757f1b04",
     "uncommitted":  [
-                        "test/win32/cleanslate-audit.ps1",
-                        "test/win32/lib/CleanSlate.ps1"
+
                     ],
     "files":  {
-                  "test/win32/cleanslate-audit.ps1":  "98fd34d8fab3ed926def6ff9f80cf4dc2d36317d6195d8916aa6185d93a92857",
+                  "test/win32/cleanslate-audit.ps1":  "3eec94992756e445f749f339a7d93efc4e4dae55db7b0a31c8896b883a5382c5",
                   "test/win32/lib/CleanSlate.ps1":  "2ee4db3402cedab9960d0b24cacd7668f77d65ebb2b7a4e587e6734b57e2dfab",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445"
               },

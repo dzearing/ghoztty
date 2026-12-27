@@ -491,8 +491,15 @@ try {
         # leaving layer is dropped once the fade is over (or a quicker switch
         # supersedes it). Before, a switch was a hard cut. With the OS's
         # "Animation effects" off nothing fades, as every in-window motion.
-        Start-Sleep -Milliseconds 600   # the last fade's drop timer
-        $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
+        # Wait for the last fade's drop timer: every started fade has ended.
+        $fadeDeadline = (Get-Date).AddSeconds(5)
+        do {
+            $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
+            $nStart = @($since | Where-Object { $_ -match 'workspace pane cross-fade started' }).Count
+            $nEnd = @($since | Where-Object { $_ -match 'workspace pane cross-fade ended' }).Count
+            if ($nEnd -ge $nStart) { break }
+            Start-Sleep -Milliseconds 100
+        } while ((Get-Date) -lt $fadeDeadline)
         $hoN = @($since | Where-Object { $_ -match 'workspace hand-off surrender_us=' }).Count
         $fadeStart = @($since | Where-Object { $_ -match 'workspace pane cross-fade started duration_ms=350' }).Count
         $fadeEnd = @($since | Where-Object { $_ -match 'workspace pane cross-fade ended why=(done|superseded)' }).Count
@@ -572,6 +579,25 @@ try {
             Assert ($vBad -eq 0 -and $vRows.Count -eq 2) "B4e: after each return to swm-b its viewer page is in the new host, none in a dead one ($($vRows -join '; '))"
             $lost = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'page lost its container' }).Count
             Assert ($lost -eq 0) "B4e: no viewer page failed to re-attach ($lost)"
+            # B4h (T4624): through each switch away from swm-b, its viewer page
+            # stays whole in the cross-fade's leaving layer - held at the
+            # surrender, let go only once the fade it rode is over. Before, the
+            # park clipped, hid and detached the page at once, so its region of
+            # the fading layer was empty and the next workspace showed through.
+            [void][SwmSpi]::SystemParametersInfoW(0x1042, 0, [ref]$anim, 0)   # SPI_GETCLIENTAREAANIMATION
+            if ($anim -ne 0) {
+                $vSince = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark)
+                $spans = @()
+                $open = $null
+                $rode = $false
+                foreach ($ln in $vSince) {
+                    if ($ln -match 'page held in the leaving layer \(T4624\)') { $open = 'held'; $rode = $false; continue }
+                    if ($open -and $ln -match 'workspace pane cross-fade started') { $rode = $true; continue }
+                    if ($open -and $ln -match 'held page let go \((.+)\)') { $spans += "$($Matches[1])/rode=$rode"; $open = $null }
+                }
+                $good = @($spans | Where-Object { $_ -eq 'fade ended/rode=True' }).Count
+                Assert ($spans.Count -ge 2 -and $good -eq $spans.Count -and -not $open) "B4h: every switch away from swm-b held its viewer page through the fade and let go when it ended ($($spans.Count) holds: $($spans -join ', '); open=$([bool]$open))"
+            }
             # B4f (T4379): the same report's second symptom - after the
             # switch, the pane's header repainted about once every 3 s while
             # the window was resized. The header's address band is a visual

@@ -44,6 +44,9 @@ pub const Fade = struct {
     effect: ?Obj = null,
     /// Cross-fades declared on this host, for the log and the harness.
     fades: u32 = 0,
+    /// Runs as the leaving layer drops: the viewer pages held in it park
+    /// (T4624, `viewer_fade_park.drain`). Set by the first page held.
+    after_end: ?*const fn (w32.HWND) void = null,
 };
 
 /// Whether a switch cross-fades its panes: always, but for the OS's
@@ -144,6 +147,8 @@ pub fn end(h: *Host, why: []const u8) void {
     chrome_comp.release(leaving);
     f.leaving = null;
     f.effect = null;
+    // The viewer pages held in it let go in the same commit (T4624).
+    if (f.after_end) |cb| cb(h.hwnd);
     h.commit() catch {};
     log.info("workspace pane cross-fade ended why={s}", .{why});
 }
@@ -165,6 +170,7 @@ pub fn detachTarget(h: *Host) void {
 pub fn deinit(h: *Host) void {
     _ = w32.KillTimer(h.hwnd, timer_id);
     const f = &h.pane_fade;
+    if (f.leaving != null) if (f.after_end) |cb| cb(h.hwnd);
     if (f.effect) |e| chrome_comp.release(e);
     if (f.leaving) |l| chrome_comp.release(l);
     if (h.pane_root) |r| chrome_comp.release(r);

@@ -114,6 +114,7 @@ const comp_tree = @import("../../renderer/comp_tree.zig");
 const viewer_comp = @import("viewer_comp.zig");
 const viewer_band_comp = @import("viewer_band_comp.zig");
 const commit_coherence = @import("commit_coherence.zig");
+const viewer_fade_park = @import("viewer_fade_park.zig");
 const viewer_cards_comp = @import("viewer_cards_comp.zig");
 const comp_drag = @import("comp_drag.zig");
 const Window = @import("Window.zig");
@@ -487,6 +488,9 @@ comp_epoch: u32 = 0,
 /// The page gave its container back while its workspace parked (T4425,
 /// `parkCompPage`); adopting the window hangs it in the new host.
 comp_parked: bool = false,
+/// The page stays whole in a cross-fade's leaving layer until it drops
+/// (T4624, `viewer_fade_park`): no hide, clip or detach meanwhile.
+comp_fading: bool = false,
 /// The page's own visual inside `comp_visual` (T4151,
 /// `Host.viewerPageVisual`), which the web view hangs from, and where it
 /// was last put: at the page's Bounds origin, below the address band.
@@ -1198,6 +1202,8 @@ fn releaseWebView(self: *ViewerPane, alloc: Allocator) void {
         p.release();
         self.pending = null;
     }
+    // A page held in a leaving layer lets go first (T4624).
+    viewer_fade_park.release(self);
     if (self.controller) |c| {
         // `Close` is what tears down the browser-side view; releasing without
         // it leaks a renderer process for the life of the app.
@@ -1560,7 +1566,11 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     // A hidden pane paints no sheet, so its pane-sized pixels go (T3310);
     // the first paint after the show grows them back.
     if (!visible) self.releaseGlassBuf();
-    if (self.controller) |c| _ = c.setVisible(visible);
+    // A page held in a leaving layer pauses when it lets go (T4624).
+    const held = self.comp_fading and !visible;
+    if (self.controller) |c| if (!held) {
+        _ = c.setVisible(visible);
+    };
     if (self.hwnd) |h| {
         _ = w32.ShowWindow(h, if (visible) w32.SW_SHOW else w32.SW_HIDE);
     }
@@ -1570,7 +1580,7 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     // WebView2 produces no frames, so an animated image holds its frame and
     // goes on from there when shown - Mac's `ViewerImageView.advanceFrame`.
     log.debug("viewer pane {s}: page {s}", .{ self.paneId(), if (visible) "shown" else "paused (hidden)" });
-    self.applySleep(visible);
+    if (!held) self.applySleep(visible);
     // A pane born into a background tab starts its web view the first time it
     // is shown (T3036); the controller then adopts this visibility.
     const started = visible and self.payDeferredStart();
@@ -1628,7 +1638,7 @@ fn fileSaved(self: *ViewerPane) void {
 /// heap and the page's timers running. Each half is optional on the runtime:
 /// one that predates `ICoreWebView2_19` or `_3` skips that half and keeps the
 /// T2913 pause, which is all it had before.
-fn applySleep(self: *ViewerPane, visible: bool) void {
+pub fn applySleep(self: *ViewerPane, visible: bool) void {
     const c = self.controller orelse return;
     const web = c.coreWebView() orelse return;
     defer web.release();
@@ -6342,6 +6352,8 @@ pub fn parkCompPage(self: *ViewerPane) void {
     const vis = self.comp_visual orelse return;
     const h = if (self.parent_window.chrome_host) |*h| h else return;
     if (h.epoch != self.comp_epoch) return;
+    // Held in the leaving layer, it lets go when the fade ends (T4624).
+    if (self.comp_fading) return;
     if (self.comp_controller) |c| _ = c.setRootVisualTarget(null);
     self.comp_visual = null;
     commit_coherence.forget(@intFromPtr(vis));
@@ -6356,6 +6368,7 @@ pub fn parkCompPage(self: *ViewerPane) void {
 
 /// The other half of `parkCompPage`: the page hangs in the adopting host.
 pub fn unparkCompPage(self: *ViewerPane) void {
+    viewer_fade_park.release(self);
     if (!self.comp_parked) return;
     self.comp_parked = false;
     if (self.attachCompPage()) self.placeCompPage();
@@ -6381,6 +6394,7 @@ fn pageGdiFlushOn() bool {
 /// goes up with the terminal panes and the divider bar. A no-op on the HWND
 /// path. A host rebuilt since (device loss) gets a new container first.
 pub fn placeCompPage(self: *ViewerPane) void {
+    if (self.comp_fading) return;
     const old = self.comp_visual orelse return;
     const hwnd = self.hwnd orelse return;
     const win = self.parent_window;
@@ -6553,7 +6567,7 @@ fn placeCompBackdrop(self: *ViewerPane, h: *chrome_comp.Host, container: chrome_
 
 /// The page's own visual goes with the container it hangs in (T4151), and
 /// the backdrop behind it with it (T4152).
-fn dropCompPageVis(self: *ViewerPane) void {
+pub fn dropCompPageVis(self: *ViewerPane) void {
     if (self.comp_page_vis) |v| chrome_comp.Host.releaseRef(v);
     self.comp_page_vis = null;
     self.comp_page_at = null;
@@ -6561,7 +6575,7 @@ fn dropCompPageVis(self: *ViewerPane) void {
 }
 
 /// The rounded clip object goes with the container it clipped.
-fn dropCompRound(self: *ViewerPane) void {
+pub fn dropCompRound(self: *ViewerPane) void {
     if (self.comp_round) |c| chrome_comp.Host.releaseRef(c);
     self.comp_round = null;
 }

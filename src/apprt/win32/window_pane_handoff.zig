@@ -11,6 +11,7 @@ const FrameClock = @import("FrameClock.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const chrome_host_handoff = @import("chrome_host_handoff.zig");
 const pane_layer_fade = @import("pane_layer_fade.zig");
+const viewer_fade_park = @import("viewer_fade_park.zig");
 const window_lifecycle = @import("window_lifecycle.zig");
 const StripFace = @import("StripFace.zig").StripFace;
 const desk_palette = @import("desk_palette.zig");
@@ -164,6 +165,10 @@ pub fn reparentPane(parent: w32.HWND, view: *PaneView) void {
     view.reownPopups();
 }
 
+fn holdFadingPage(h: *chrome_comp.Host, view: *PaneView) void {
+    if (view.viewer()) |vp| viewer_fade_park.hold(vp, h);
+}
+
 pub fn parkPaneHidden(_: void, view: *PaneView) void {
     view.setWindowHidden(true);
     view.setVisible(false);
@@ -295,6 +300,9 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
         self.resize_overlay_hwnd = null;
     }
 
+    // A viewer page stays whole in the leaving layer too (T4624): held, its
+    // park below hides and detaches nothing until the fade ends.
+    if (self.chrome_host) |*h| self.eachPane(h, holdFadingPage);
     // The panes leave the window, hidden (the background-tab path: they give
     // back their render targets and draw nothing while parked).
     self.eachPane({}, parkPaneHidden);
