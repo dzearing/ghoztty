@@ -10,6 +10,7 @@ const w32 = @import("win32.zig");
 const FrameClock = @import("FrameClock.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const chrome_host_handoff = @import("chrome_host_handoff.zig");
+const pane_layer_fade = @import("pane_layer_fade.zig");
 const window_lifecycle = @import("window_lifecycle.zig");
 const StripFace = @import("StripFace.zig").StripFace;
 const desk_palette = @import("desk_palette.zig");
@@ -252,7 +253,13 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     const hwnd = self.hwnd orelse return null;
     // Nothing the teardown below commits reaches the screen (T4607): the
     // leaving frame stays up until the adopter's first one replaces it.
-    if (self.chrome_host) |*h| h.holdCommits();
+    if (self.chrome_host) |*h| {
+        h.holdCommits();
+        // Its pane pictures stay up over the adopter's and fade out (T4622):
+        // detached before the panes park, so parking takes their references
+        // and leaves the visuals hanging in the leaving layer.
+        pane_layer_fade.detachLeaving(h, App.clientAreaAnimationsEnabled());
+    }
     // Transient UI that lives on the window: it is the workspace's on show,
     // and answering it later there is not possible once the window moved.
     self.dismissDialogs();
@@ -424,7 +431,12 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     // panes' pictures go up together in the commit the release makes, over
     // the leaving frame - never a frame of the tree half-built.
     _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_INVALIDATE | w32.RDW_FRAME | w32.RDW_ALLCHILDREN | w32.RDW_UPDATENOW);
-    if (self.chrome_host) |*h| h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
+    if (self.chrome_host) |*h| {
+        h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
+        // The leaving workspace's panes, still whole over this one's, fade out
+        // (T4622): the switch is a cross-fade, never a cut.
+        pane_layer_fade.fadeOut(h);
+    }
     if (self.desk_fade_from != null) _ = FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS);
     log.info("workspace adopted the window name={s} shade_fade={}", .{ self.ipc_name orelse "?", self.desk_fade_from != null });
 }

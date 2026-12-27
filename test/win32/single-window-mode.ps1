@@ -486,6 +486,31 @@ try {
         $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
         $glideBad = @($since | Where-Object { $_ -match 'pane visual glide failed' }).Count
         Assert ($glideBad -eq 0) "B4d: no pane glide failed on a visual from a torn-down host ($glideBad failures)"
+        # B4g (T4622): every switch cross-fades its panes - the leaving
+        # workspace's pictures stay up over the adopter's and fade out, and the
+        # leaving layer is dropped once the fade is over (or a quicker switch
+        # supersedes it). Before, a switch was a hard cut. With the OS's
+        # "Animation effects" off nothing fades, as every in-window motion.
+        Start-Sleep -Milliseconds 600   # the last fade's drop timer
+        $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
+        $hoN = @($since | Where-Object { $_ -match 'workspace hand-off surrender_us=' }).Count
+        $fadeStart = @($since | Where-Object { $_ -match 'workspace pane cross-fade started duration_ms=350' }).Count
+        $fadeEnd = @($since | Where-Object { $_ -match 'workspace pane cross-fade ended why=(done|superseded)' }).Count
+        $fadeFail = @($since | Where-Object { $_ -match 'pane layer fade: ' }).Count
+        # A leaving workspace with nothing in the window's tree (panes born
+        # parked present on their own child windows) has nothing to fade and
+        # says so; T4627 brings those panes into the tree.
+        $fadeSkip = @($since | Where-Object { $_ -match 'workspace pane cross-fade skipped why=no-tree' }).Count
+        if (-not ('SwmSpi' -as [type])) {
+            Add-Type -Namespace '' -Name 'SwmSpi' -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint a, uint b, ref int c, uint d);'
+        }
+        $anim = 1
+        [void][SwmSpi]::SystemParametersInfoW(0x1042, 0, [ref]$anim, 0)   # SPI_GETCLIENTAREAANIMATION
+        if ($anim -eq 0) {
+            Assert ($fadeStart -eq 0) "B4g: with Animation effects off no switch fades ($fadeStart fades over $hoN hand-offs)"
+        } else {
+            Assert ($hoN -ge 8 -and $fadeStart -ge 1 -and ($fadeStart + $fadeSkip) -eq $hoN -and $fadeEnd -eq $fadeStart -and $fadeFail -eq 0) "B4g: every hand-off with panes in the window's tree cross-faded them and dropped the leaving layer after ($hoN hand-offs, $fadeStart fades, $fadeSkip with no tree, $fadeEnd ended, $fadeFail failures)"
+        }
         # B4b2 (T4607): the window's chrome composition host travels with it
         # too. Each adopter holds the very device the workspace before it held
         # (seam chrome_host_id), and nothing rebuilds one across the switches.

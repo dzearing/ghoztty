@@ -58,6 +58,7 @@ const w32 = @import("win32.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
 const pane_layer_z = @import("pane_layer_z.zig");
+const pane_layer_fade = @import("pane_layer_fade.zig");
 const commit_coherence = @import("commit_coherence.zig");
 const gl_comp_present = @import("../../renderer/gl_comp_present.zig");
 const viewer_comp = @import("viewer_comp.zig");
@@ -218,7 +219,7 @@ const slot_d2d_rt_begin_draw = 48;
 const slot_d2d_rt_end_draw = 49;
 const slot_d2d_dc_bitmap_from_dxgi = 62;
 const slot_d2d_dc_set_target = 74;
-const slot_dcomp_device_commit = 3;
+pub const slot_dcomp_device_commit = 3;
 const slot_dcomp_device_wait_commit = 4;
 const slot_dcomp_device_create_target = 6;
 const slot_dcomp_device_create_visual = 7;
@@ -241,14 +242,14 @@ const slot_dcomp_visual_set_border_mode = 12;
 const slot_dcomp_visual_set_clip = 13;
 const slot_dcomp_visual_set_clip_rect = 14;
 const slot_dcomp_visual_set_content = 15;
-const slot_dcomp_visual_add_visual = 16;
+pub const slot_dcomp_visual_add_visual = 16;
 pub const slot_dcomp_visual_remove_visual = 17;
 // `AddVisual`'s insertAbove with NO reference visual reads backwards: TRUE
 // is behind every sibling, FALSE in front of them (dcomp.h remarks). Every
 // no-reference call here names the end it means (T2834; T2793 and T2822
 // each shipped a visual at the bottom under a comment that said "on top").
-const at_front: i32 = comp_overlay.addVisualInsertAbove(.front);
-const at_back: i32 = comp_overlay.addVisualInsertAbove(.back);
+pub const at_front: i32 = comp_overlay.addVisualInsertAbove(.front);
+pub const at_back: i32 = comp_overlay.addVisualInsertAbove(.back);
 // IDCompositionRectangleClip, same overload rule: SetLeft(float) 4, SetTop 6,
 // SetRight 8, SetBottom 10, then the eight corner radii from 12, X before Y,
 // top-left, top-right, bottom-left, bottom-right.
@@ -261,13 +262,13 @@ const slot_dcomp_rect_clip_first_radius = 12;
 // fades its layers with: IDCompositionDevice CreateEffectGroup 23,
 // CreateAnimation 25; IDCompositionVisual SetEffect 10; IDCompositionEffectGroup
 // SetOpacity(animation) 3 / (float) 4; IDCompositionAnimation AddCubic 5, End 8.
-const slot_dcomp_device_create_effect_group = 23;
-const slot_dcomp_device_create_animation = 25;
-const slot_dcomp_visual_set_effect = 10;
-const slot_dcomp_effect_set_opacity_anim = 3;
-const slot_dcomp_effect_set_opacity_float = 4;
-const slot_dcomp_anim_add_cubic = 5;
-const slot_dcomp_anim_end = 8;
+pub const slot_dcomp_device_create_effect_group = 23;
+pub const slot_dcomp_device_create_animation = 25;
+pub const slot_dcomp_visual_set_effect = 10;
+pub const slot_dcomp_effect_set_opacity_anim = 3;
+pub const slot_dcomp_effect_set_opacity_float = 4;
+pub const slot_dcomp_anim_add_cubic = 5;
+pub const slot_dcomp_anim_end = 8;
 // ID3D11DeviceContext (ID3D11DeviceChild 3-6, CopyResource 47).
 const slot_d3d11_context_update_subresource = 48;
 
@@ -1011,7 +1012,7 @@ pub var stamp_next_commit: bool = false;
 /// the end-draw - so a slow desk upload says which of them stalled.
 pub var draw_stamps: struct { on: bool = false, begin: i64 = 0, update: i64 = 0, end: i64 = 0, n: u32 = 0 } = .{};
 
-fn check(hr: HRESULT) Error!void {
+pub fn check(hr: HRESULT) Error!void {
     if (hr < 0) {
         last_hr = hr;
         return error.ComFailed;
@@ -1583,6 +1584,8 @@ pub const Host = struct {
     /// presenting into a composition surface handle. Made on first adopt.
     pane_target: ?Obj = null,
     pane_root: ?Obj = null,
+    /// The target's own root over `pane_root`, and a switch's leaving layer fading over it (T4622).
+    pane_fade: pane_layer_fade.Fade = .{},
     /// Pane visuals adopted since the host was built, for the log.
     pane_adopts: u32 = 0,
     /// The folding cards' faces (T2777): a container in the pane layer, over
@@ -2088,7 +2091,7 @@ pub const Host = struct {
         try self.commit();
     }
 
-    fn newVisual(self: *Host) Error!Obj {
+    pub fn newVisual(self: *Host) Error!Obj {
         var visual: ?Obj = null;
         try check(slot(*const fn (Obj, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_visual)(self.dcomp, &visual));
         return visual orelse error.ComFailed;
@@ -3598,7 +3601,7 @@ pub const Host = struct {
         stage = "pane-root";
         const root = try self.newVisual();
         errdefer release(root);
-        try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, self.pane_target.?, slot_dcomp_target_set_root)(self.pane_target.?, root));
+        try pane_layer_fade.attachRoot(self, root);
         self.pane_root = root;
         return root;
     }
@@ -3662,13 +3665,10 @@ pub const Host = struct {
         // pixels in the same commit.
         _ = slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, self.target, slot_dcomp_target_set_root)(self.target, null);
         _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
-        if (self.pane_target) |pt| {
-            _ = slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, pt, slot_dcomp_target_set_root)(pt, null);
-            _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
-        }
+        pane_layer_fade.detachTarget(self);
         if (self.face_root) |r| release(r);
         releaseGlow(&self.gutter_vis);
-        if (self.pane_root) |r| release(r);
+        pane_layer_fade.deinit(self);
         if (self.pane_target) |t| release(t);
         if (self.fill_visual) |v| release(v);
         if (self.fill_surface) |s| release(s);

@@ -17,6 +17,7 @@
 //! `adoptWindow` opens and releases after a synchronous paint).
 const std = @import("std");
 const chrome_comp = @import("chrome_comp.zig");
+const pane_layer_fade = @import("pane_layer_fade.zig");
 
 const Host = chrome_comp.Host;
 const Obj = chrome_comp.Obj;
@@ -48,16 +49,14 @@ pub fn resetForAdopter(h: *Host) void {
         }
     }
     h.releaseDesk();
-    // The pane layer: its target stays (a window keeps one for its life),
-    // its root goes, and the adopter's first pane picture makes the next.
-    if (h.pane_target) |pt| {
-        _ = chrome_comp.slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, pt, chrome_comp.slot_dcomp_target_set_root)(pt, null);
-    }
+    // The pane layer: its target and the target's own root stay (a window
+    // keeps them for its life); the leaving `pane_root` has normally gone to
+    // the cross-fade's leaving layer already (T4622, `surrenderWindow`), and
+    // one still here goes at once. The adopter's first pane makes the next.
+    pane_layer_fade.detachLeaving(h, false);
     if (h.face_root) |r| chrome_comp.release(r);
     h.face_root = null;
     Host.releaseGlow(&h.gutter_vis);
-    if (h.pane_root) |r| chrome_comp.release(r);
-    h.pane_root = null;
     // Whatever the leaving workspace uploaded is in the tree just released:
     // the commit it was waiting for is the adopter's now.
     h.commit_pending = true;

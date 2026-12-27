@@ -79,6 +79,7 @@ const chrome_alpha = @import("chrome_alpha.zig");
 const opacity_mode = @import("opacity_mode.zig");
 const blur_backdrop = @import("blur_backdrop.zig");
 const chrome_comp = @import("chrome_comp.zig");
+const pane_layer_fade = @import("pane_layer_fade.zig");
 const paint_clip = @import("paint_clip.zig");
 const blade_rides_mod = @import("blade_rides.zig");
 const split_geometry = @import("split_geometry.zig");
@@ -617,6 +618,11 @@ pub fn windowWndProc(
             }
             if (wparam == chrome_comp.IdleTrim.timer_id) {
                 window.chromeIdleTrimTick(hwnd);
+                return 0;
+            }
+            if (wparam == pane_layer_fade.timer_id) {
+                // The switch's cross-fade is over (T4622): drop the leaving layer.
+                if (window.chrome_host) |*h| pane_layer_fade.end(h, "done") else _ = w32.KillTimer(hwnd, wparam);
                 return 0;
             }
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
