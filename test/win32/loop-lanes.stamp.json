@@ -1,8 +1,8 @@
 {
     "guard":  "loop-lanes",
     "script":  "test/win32/loop-lanes.ps1",
-    "generated":  "2026-12-26T12:00:45-08:00",
-    "commit":  "c53adf73c9",
+    "generated":  "2026-12-26T15:42:21-08:00",
+    "commit":  "8bddab6664",
     "uncommitted":  [
                         "scripts/go-loop-health.ps1",
                         "scripts/go-loop-watchdog.ps1"
@@ -12,8 +12,8 @@
                   "scripts/deliver-windows-build.ps1":  "8871956f8ac46b4e5c163adab71ee284bb218cdcf0b4a43e0801b9db28baaa07",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "f60fdb9fc56184e8dcac91ac65b1832d94ba00effc14cc48caeeaab8e93190ca",
-                  "scripts/go-loop-health.ps1":  "0861a3c6f8568598a47c676239978604615b00769fec4b694c8cd1d76c41932d",
-                  "scripts/go-loop-watchdog.ps1":  "5a4d776495ffdc6f5dfaad30a8390fcef345947db4b1c52cf18697f5b3f7c24f",
+                  "scripts/go-loop-health.ps1":  "92b5ec7abad6406d05217076ebb72c6f577cce0db2e681c1b72f5656561a1e06",
+                  "scripts/go-loop-watchdog.ps1":  "61d53584c183402fbccdf8e9ee2ef2d7b69e6c5cf42254003027c2f872c7e8c0",
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
                   "scripts/lib/LoopLane.ps1":  "5354efc2dee6bfcdce4701e2451b0861f203c024a53e793bfcba5ab7bf2f6bb6",
                   "scripts/morning-owner.ps1":  "a50bd193e397f660dae13fa7e73006a615fd8fc931c464d49d1a061869c22d70",
@@ -27,8 +27,8 @@
                  "scripts/deliver-windows-build.ps1":  "code1:bc76ee0f44f0689302d4dbde5c99ad983ad8e94a6627aa8ba50e7b1c2228693f",
                  "scripts/go-loop-boot.ps1":  "code1:3a6f52330144f61ecaa7cdcde3b7a9eb84aa47ba0be12584cf71696f6fc55ba0",
                  "scripts/go-loop-exec.ps1":  "code1:4d84de088d8ae98abc0a326b8acc19828f0b6c87cc601f1de2e90d86be597027",
-                 "scripts/go-loop-health.ps1":  "code1:c7b09cbc5255085dfed3e77048175726c4a9136ad7fbdd0e03b6d49cc4a3d93f",
-                 "scripts/go-loop-watchdog.ps1":  "code1:dec3a1a1d6861907fc6d1eb4275d52df2def39af3cee1092ddbb39bba6099a60",
+                 "scripts/go-loop-health.ps1":  "code1:940e522dd298cf81ba973e396d749fa3f5fd162ce78a68d25e967dea00142e87",
+                 "scripts/go-loop-watchdog.ps1":  "code1:91552db9e8832559263fe963dd4a127b1efc7748d92f34ae6741fbef46bcd801",
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",
                  "scripts/lib/LoopLane.ps1":  "code1:8f52f9f1aba575ffa94782c79912d45dd8246f961f716b0dbed9af7b65b3fafe",
                  "scripts/morning-owner.ps1":  "code1:43737babd6bece33b6a1f3b5843a33748f264bf1f16cd5c1a0450751c3c90392",

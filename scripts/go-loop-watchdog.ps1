@@ -260,6 +260,7 @@ $probeScript = Join-Path $PSScriptRoot 'go-loop-pane-probe.ps1'
 # Get-GhozttyAppState (T4145): gone vs wedged, when +list does not answer.
 . (Join-Path $PSScriptRoot 'lib\AppState.ps1')
 . (Join-Path $PSScriptRoot 'lib\StaleWorktrees.ps1')   # Start-StaleWorktreeSweepIfDue (T4602)
+. (Join-Path $PSScriptRoot 'lib\TempRetention.ps1')    # Start-TempSweepIfDue (T4615)
 if (-not $AppExePath) { $AppExePath = Resolve-GhozttyAppExePath $GhozttyExe }
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = Get-LoopLaneTaskName $Lane
@@ -950,6 +951,13 @@ function Invoke-Tick {
                     Log '  started the comparison-worktree sweep (T4602; temp\worktree-sweep.json records it)'
                 }
             } catch { Log "  note: the worktree sweep did not start: $($_.Exception.Message)" }
+            # T4615: the repo's own temp\ (night films, repro captures) reached
+            # 98 GB with no retention. Same cadence, same windowless start.
+            try {
+                if (Start-TempSweepIfDue -Repo $Repo) {
+                    Log '  started the temp\ retention sweep (T4615; temp\temp-sweep.json records it)'
+                }
+            } catch { Log "  note: the temp sweep did not start: $($_.Exception.Message)" }
         }
         $bgPending = @()
         $bgDead = @()

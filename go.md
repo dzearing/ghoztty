@@ -1028,6 +1028,12 @@ Concretely, in order, with no stops in between:
    under this, not a substitute, and `disk=` on `go-loop-health.ps1` degrades
    below 20 GB free.
 
+   **Put captures in `temp\scratch\<task-id>-...`** (T4615): the same watchdog
+   tick runs `scripts\temp-sweep.ps1 sweep`, which removes a closed task's
+   folder after 3 idle days and an id-less one after 14, and never one an open
+   task's file names. A folder with no task id in its name is kept the longest
+   and is the hardest to attribute. `temp=` on the health line is its size.
+
    **Commit through the guard, not with a bare `git commit -a`** (T948) — you
    share this working tree, and therefore this INDEX, with the other Claude
    window:

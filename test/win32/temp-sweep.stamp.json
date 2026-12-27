@@ -1,0 +1,21 @@
+{
+    "guard":  "temp-sweep",
+    "script":  "test/win32/temp-sweep.ps1",
+    "generated":  "2026-12-26T16:54:10-08:00",
+    "commit":  "8bddab6664",
+    "uncommitted":  [
+                        "scripts/lib/TempRetention.ps1",
+                        "scripts/temp-sweep.ps1",
+                        "test/win32/temp-sweep.ps1"
+                    ],
+    "files":  {
+                  "scripts/lib/TempRetention.ps1":  "946e227f202511b333af3d77e0601166861e7710c56e6bfe75c113b7cb151ead",
+                  "scripts/temp-sweep.ps1":  "8d0dbb7229821d64fcebc5db94cd23797350d3607bc7694ac0d61d8f7ee6af7a",
+                  "test/win32/temp-sweep.ps1":  "a979f1d285de277c2f2d030e9e7ad84b120499f2bab688661033b82f2dc230e3"
+              },
+    "code":  {
+                 "scripts/lib/TempRetention.ps1":  "code1:78335bd47bfe424fee226eb7af54498f23f5f90c0efaec68ff22d04282622730",
+                 "scripts/temp-sweep.ps1":  "code1:1dc10c8524ce646254b341d94a188fd3f9ff72c9b76b444b72258855e9a9f34e",
+                 "test/win32/temp-sweep.ps1":  "code1:c73a856a93847f4aa132b8eff8954b1cab1f00206c63e9d5fbacaf1452274535"
+             }
+}

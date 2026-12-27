@@ -277,6 +277,19 @@ $GuardTable = @(
             'test\win32\worktree-sweep.ps1'
         )
     },
+    # The repo temp\ retention sweep (T4615). It deletes folders too: the line
+    # between "a closed task's old film" and "a container, a link, or a folder
+    # an open task still names" must not move quietly.
+    [pscustomobject]@{
+        Name   = 'temp-sweep'
+        Script = 'test\win32\temp-sweep.ps1'
+        Stamp  = 'test\win32\temp-sweep.stamp.json'
+        Covers = @(
+            'scripts\temp-sweep.ps1',
+            'scripts\lib\TempRetention.ps1',
+            'test\win32\temp-sweep.ps1'
+        )
+    },
     # Stage 0 of the upstream pull (T957): the upstream remote and the union merge
     # drivers. Neither is exercised by any lane - the remote is git config and
     # the drivers only fire inside a merge - so nothing else would notice a

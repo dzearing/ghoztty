@@ -131,6 +131,7 @@ if (-not $DeliverWatermark) { $DeliverWatermark = Join-Path $env:LOCALAPPDATA 'g
 . (Join-Path $PSScriptRoot 'lib\LoopLedger.ps1')
 . (Join-Path $PSScriptRoot 'lib\DigestState.ps1')
 . (Join-Path $PSScriptRoot 'lib\StaleWorktrees.ps1')
+. (Join-Path $PSScriptRoot 'lib\TempRetention.ps1')   # Get-TempSweepRecord (T4615)
 $IsoFmt = 'yyyy-MM-ddTHH:mm:ssK'
 function Now-Iso { (Get-Date).ToString($IsoFmt) }
 
@@ -747,6 +748,9 @@ if ($requestReason -and ($null -eq $requestAgeHours -or $requestAgeHours -ge $Re
 # T4602: a drive the comparison worktrees filled stops every build. Only a low
 # reading pays for the worktree walk and the sizes, so a healthy run stays fast.
 $disk = Get-RepoDiskState -Repo $Repo -FloorGB $DiskFloorGB -FreeGBOverride $DiskFreeGB
+# T4615: the repo's own temp\ is the third writer on D:. Its size comes from the
+# last temp-sweep record - one small file - never from walking 100 GB here.
+$tempRec = Get-TempSweepRecord -StatePath (Join-Path $Repo 'temp\temp-sweep.json')
 $diskLargest = @()
 if ($disk.Low) {
     try {
@@ -756,8 +760,9 @@ if ($disk.Low) {
             } | Sort-Object GB -Descending | Select-Object -First 3)
     } catch {}
     $named = if ($diskLargest.Count) { ' - largest sweepable: ' + (($diskLargest | ForEach-Object { "$($_.Path) ($($_.GB) GB)" }) -join ', ') } else { ' - no comparison worktree is sweepable' }
-    $notes += ("$($disk.Drive) has $($disk.FreeGB) GB free (floor $($disk.FloorGB) GB)$named; " +
-        'free it with: powershell -NoProfile -File scripts\worktree-sweep.ps1 sweep')
+    $tempNamed = if ($tempRec.TempGB -ge 0) { "; repo temp\ held $($tempRec.TempGB) GB at its last sweep ($($tempRec.AgeHours)h ago)" } else { '; repo temp\ has never been swept' }
+    $notes += ("$($disk.Drive) has $($disk.FreeGB) GB free (floor $($disk.FloorGB) GB)$named$tempNamed; " +
+        'free it with: powershell -NoProfile -File scripts\worktree-sweep.ps1 sweep, then scripts\temp-sweep.ps1 sweep')
 }
 
 $verdict = 'healthy'
@@ -827,6 +832,8 @@ if ($Json) {
         disk             = $disk.Text
         disk_free_gb     = $disk.FreeGB
         disk_largest     = @($diskLargest)
+        temp             = $tempRec.Text
+        temp_swept_at    = $(if ($tempRec.At) { $tempRec.At.ToString('o') } else { $null })
         stopped        = [bool]$stopReq
         lane           = $laneId
         lanes          = @($lanes)
@@ -835,7 +842,7 @@ if ($Json) {
 } else {
     $task = if ($inProgress.Count) { $inProgress -join ',' } else { 'none' }
     "$(Now-Iso) $($verdict.ToUpper()) uptime=$uptime turn=$turn turn_age=$(Format-Age $turnAgeMin) pane_state=$paneWorking state=$state pane=$pane pid=$loopPid " +
-    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard $($disk.Text) lane=$laneId lanes=$lanesText"
+    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard $($disk.Text) $($tempRec.Text) lane=$laneId lanes=$lanesText"
     foreach ($n in $notes) { "  - $n" }
 }
 
