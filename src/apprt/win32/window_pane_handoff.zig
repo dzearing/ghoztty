@@ -23,6 +23,7 @@ const DropHighlight = @import("DropHighlight.zig");
 const PaneDragGhost = @import("PaneDragGhost.zig");
 const pane_drag_ghost = @import("pane_drag_ghost.zig");
 const window_broadcast = @import("window_broadcast.zig");
+const prof = @import("handoff_profile.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
@@ -265,6 +266,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
         // and leaves the visuals hanging in the leaving layer.
         pane_layer_fade.detachLeaving(h, App.clientAreaAnimationsEnabled());
     }
+    prof.lap(.s_hold);
     // Transient UI that lives on the window: it is the workspace's on show,
     // and answering it later there is not possible once the window moved.
     self.dismissDialogs();
@@ -277,6 +279,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     // nothing to fade, and its frame-clock subscription goes with it.
     FrameClock.disarm(hwnd, DESK_FADE_TIMER_ID);
     self.endDeskFade();
+    prof.lap(.s_transients);
 
     var bound: WindowBound = .{
         .is_fullscreen = self.is_fullscreen,
@@ -299,14 +302,18 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
         _ = w32.DestroyWindow(ro);
         self.resize_overlay_hwnd = null;
     }
+    prof.lap(.s_chrome_children);
 
     // A viewer page stays whole in the leaving layer too (T4624): held, its
     // park below hides and detaches nothing until the fade ends.
     if (self.chrome_host) |*h| self.eachPane(h, holdFadingPage);
+    prof.lap(.s_hold_pages);
     // The panes leave the window, hidden (the background-tab path: they give
     // back their render targets and draw nothing while parked).
     self.eachPane({}, parkPaneHidden);
+    prof.lap(.s_park_hidden);
     self.eachPane(park, reparentPane);
+    prof.lap(.s_reparent);
 
     // The window presenter is the workspace's, not the window's (T3195): its
     // panes' contexts are in its share group and their links name it, and
@@ -318,8 +325,10 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     bound.buffers = self.giveBuffers();
     bound.chrome_host = window_lifecycle.releaseWindowBoundKeepHost(self);
     if (bound.chrome_host) |*h| chrome_host_handoff.resetForAdopter(h);
+    prof.lap(.s_release_bound);
     self.presenter = keep;
     if (keep) |p| p.reparent(park);
+    prof.lap(.s_presenter);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
     self.hwnd = null;
     self.is_fullscreen = false;
@@ -358,6 +367,7 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         self.sidebar = sb;
         sb.handOver(self);
     }
+    prof.lap(.a_fields);
 
     // The window's host comes with it (T4607), still holding the leaving
     // frame: every commit until the end of this adoption is held, so the
@@ -373,17 +383,23 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     if (self.chrome_host) |*h| h.holdCommits();
     const dpi = w32.GetDpiForWindow(hwnd);
     if (dpi != 0) self.scale = @as(f32, @floatFromInt(dpi)) / 96.0;
+    prof.lap(.a_host);
     self.createTabFont();
+    prof.lap(.a_tab_font);
     // The window's opacity is this workspace's own toggle (Mac's
     // `isBackgroundOpaque` is per controller).
     self.syncTranslucency();
+    prof.lap(.a_translucency);
 
     self.eachPane(hwnd, reparentPane);
+    prof.lap(.a_reparent);
     // Its presenter comes in with its panes (T3195); the layout pass below
     // re-places it over them.
     if (self.presenter) |p| p.reparent(hwnd);
+    prof.lap(.a_presenter);
     // A parked pane kept the DPI of the window it was last in.
     self.eachPane({}, refreshPaneDpi);
+    prof.lap(.a_dpi);
 
     // The strip depends on this workspace's tabs. The frame does not: the
     // non-client answer (`handleNcCalcSize`) reads only the HWND's own style,
@@ -403,12 +419,14 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         self.tab_active_pane[self.active_tab] = caret;
         log.info("workspace adopt caret pane={s} moved_off_strip={}", .{ caret.paneId(), caret != was });
     }
+    prof.lap(.a_tab_bar);
     // Shown again (T3192): ask Windows now whether anybody can see the
     // window, so the panes come back on show - or stay held behind a window
     // that is covered or minimized - without waiting for the poll. Before the
     // tab is laid out, which then re-derives which panes really show (a zoom,
     // the stash) and catches each one up with a frame at the window's size.
     self.refreshOcclusion();
+    prof.lap(.a_occlusion);
     // Its sidebar catches up (Mac `adoptWindow`, T3205): while parked it
     // missed what the shared sidebar did - expanded, hidden, resized - and no
     // WM_ACTIVATE comes to say so, the window never having stopped being
@@ -420,11 +438,13 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.pane_sidebar_width_dip = want.width_dip;
     log.info("workspace adopt sidebar expanded={} hidden={} width={d:.0}", .{ want.expanded, want.hidden, want.width_dip });
     self.showTabIndex(self.active_tab, w32.windowIsActive(hwnd));
+    prof.lap(.a_show_tab);
     // Every pane picture goes into the host built above (T4368). Each one
     // still hangs in the surrendered host's tree, which is gone; only a pane
     // the layout happened to move re-synced, and the rest drew into nothing
     // (win-v1.58.9's blank pane). The same sweep a device-loss rebuild runs.
     self.resyncPaneTree();
+    prof.lap(.a_resync);
     // Read before anything below lays the window out again (T4363).
     self.adopt_frame = .{
         .resized = self.frame_wait_resizes,
@@ -435,16 +455,19 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.syncPaneSidebar();
     if (self.sidebar) |sb| sb.catchUp();
     self.invalidateChrome();
+    prof.lap(.a_sidebar);
     // Painted now, under the hold (T4607): the desk, the caption band and the
     // panes' pictures go up together in the commit the release makes, over
     // the leaving frame - never a frame of the tree half-built.
     _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_INVALIDATE | w32.RDW_FRAME | w32.RDW_ALLCHILDREN | w32.RDW_UPDATENOW);
+    prof.lap(.a_redraw);
     if (self.chrome_host) |*h| {
         h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
         // The leaving workspace's panes, still whole over this one's, fade out
         // (T4622): the switch is a cross-fade, never a cut.
         pane_layer_fade.fadeOut(h);
     }
+    prof.lap(.a_release);
     if (self.desk_fade_from != null) _ = FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS);
     log.info("workspace adopted the window name={s} shade_fade={}", .{ self.ipc_name orelse "?", self.desk_fade_from != null });
 }
