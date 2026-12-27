@@ -890,6 +890,8 @@ function Get-RewriteLines($before, $after) {
 # Run git with raw bytes in and out (T3349). A commit object is rebuilt from the
 # bytes git printed, and a round trip through PowerShell's text pipeline
 # re-encodes a non-ASCII subject (this repo's messages are full of em dashes).
+# Do not pass bytes on $stdin that must arrive exactly: under a UTF-8 console the
+# runtime prepends a BOM to a redirected stdin (T4623). Give git a file path.
 function Invoke-GitBytes([string[]]$argList, [byte[]]$stdin) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'git'
@@ -979,7 +981,16 @@ function Invoke-TreeKeepingRebase {
         $obj = New-Object byte[] ($hb.Length + $body.Length)
         [Array]::Copy($hb, 0, $obj, 0, $hb.Length)
         [Array]::Copy($body, 0, $obj, $hb.Length, $body.Length)
-        $w = Invoke-GitBytes @('hash-object', '-t', 'commit', '-w', '--stdin') $obj
+        # Handed over as a FILE, never on stdin (T4623): .NET Framework's
+        # Process writes the console input encoding's preamble down a
+        # redirected stdin before any byte of ours, so under a UTF-8 console
+        # (code page 65001) git read a BOM ahead of the `tree` line and refused
+        # the object ("missingTree") - every commit beside a dirty tree failed
+        # to push from such a console.
+        $objFile = Join-Path ([System.IO.Path]::GetTempPath()) ("ghoztty-guard-commit-$PID-" + [guid]::NewGuid().ToString('N') + '.obj')
+        [System.IO.File]::WriteAllBytes($objFile, $obj)
+        try { $w = Invoke-GitBytes @('hash-object', '-t', 'commit', '-w', '--', $objFile) $null }
+        finally { Remove-Item -LiteralPath $objFile -Force -ErrorAction SilentlyContinue }
         if ($w.Code -ne 0) { return @{ Ok = $false; Out = "hash-object failed: $($w.Err)"; Lines = $lines } }
         $tip = $enc.GetString($w.Bytes).Trim()
     }

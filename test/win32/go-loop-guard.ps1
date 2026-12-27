@@ -2303,6 +2303,15 @@ $t3349Raw = Join-Path $root 't3349-commit.txt'
 $t3349Text = [System.IO.File]::ReadAllText($t3349Raw, [System.Text.Encoding]::UTF8)
 Assert 'W28rw8 the replayed commit keeps its message byte for byte (em dash intact) and its author' `
     ($t3349Text.Contains($t3349Subject) -and $t3349Text -match '(?m)^author t <t@t> ')
+# T4623: under a UTF-8 console (code page 65001) .NET writes a BOM down any
+# redirected stdin before the caller's bytes, so a commit object handed to
+# `hash-object --stdin` arrived as BOM + "tree ..." and git refused it: W28rw2b,
+# rw5, rw7 and q all went red on 2026-12-26 with the guard unchanged. Whether a
+# run sees it depends on the console it inherits, so the arms above cannot be
+# relied on to catch a return; this one reads the source.
+$cgText = [System.IO.File]::ReadAllText($cgScript)
+Assert 'W28rw9 the replayed commit object is never fed to git on stdin, where a UTF-8 console prepends a BOM (T4623)' `
+    ($cgText -notmatch "'hash-object'[^\r\n]*'--stdin'" -and $cgText -match "'hash-object', '-t', 'commit', '-w', '--', \`$objFile")
 git -C $lRepo checkout -q -- bare-push.txt 2>$null
 git -C $lRepo reset -q -- lane-b-2.txt 2>$null
 git -C $lRepo checkout -q -- lane-b-2.txt 2>$null
