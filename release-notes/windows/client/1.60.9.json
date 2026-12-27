@@ -1,0 +1,9 @@
+{
+  "version": "1.60.9",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A single-window switch puts each pane's scrollbar up together with the pane, not a frame after it." }
+      ] }
+  ]
+}
