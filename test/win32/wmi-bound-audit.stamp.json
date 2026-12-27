@@ -1,30 +1,31 @@
 {
     "guard":  "wmi-bound",
     "script":  "test/win32/wmi-bound-audit.ps1",
-    "generated":  "2026-12-15T21:38:13-08:00",
-    "commit":  "4f8ead9e85",
+    "generated":  "2026-12-27T02:37:01-08:00",
+    "commit":  "9d9cc85c12",
     "uncommitted":  [
-                        "test/win32/lib/CleanSlate.ps1"
+                        "test/win32/lib/CleanSlate.ps1",
+                        "test/win32/lib/ProcessTable.ps1"
                     ],
     "files":  {
-                  "test/win32/lib/CleanSlate.ps1":  "2f90c3c0b60a993d558b69e3e0540bb7a79d784c2a255b493066660a1a889660",
+                  "test/win32/lib/CleanSlate.ps1":  "2ee4db3402cedab9960d0b24cacd7668f77d65ebb2b7a4e587e6734b57e2dfab",
                   "test/win32/lib/FloorFixture.ps1":  "611e147e4952afa5dd6e8ce56bea31b86f2ae932ec656e7cd489a886b59783cc",
                   "test/win32/lib/HarnessLeak.ps1":  "68a65ded02a866891bb0e9c0745a6996bca0b99c5805f4a3206ada6f4e9d1ccd",
                   "test/win32/lib/ModalSweep.ps1":  "184e9a43cb648802d31d9915603162177988b9a525ce16c2b06166e600e3955b",
                   "test/win32/lib/PaneIdle.ps1":  "a75357efe7aa0fb9b1068d218264770bcfad08813e597a7b438b7dcc5c724ecb",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
-                  "test/win32/lib/ProcessTable.ps1":  "a30b9b74f376d0ef65ae9939f15b71895336b252979d462adb2884f0f59f2476",
+                  "test/win32/lib/ProcessTable.ps1":  "aeb795323a3b9b5e3d14b39f7ac87c932da454a6f53e9a0ae559e216f8499662",
                   "test/win32/lib/WmiBoundAudit.ps1":  "8eecc65a7cb350af3fb181694fd49ffc0f6b0b0cfcac99b56b090e45405cab2c",
                   "test/win32/wmi-bound-audit.ps1":  "054555b6b278d56f99f41989e1b8aa7bac1b95b3eb460d0d59c6c03b8ab6220d"
               },
     "code":  {
-                 "test/win32/lib/CleanSlate.ps1":  "code1:6ba0b65ad55edc825833f015dbecd8e2cc90d155ea3c1f7d9fd560c0fa8ce482",
+                 "test/win32/lib/CleanSlate.ps1":  "code1:1d8d9c82ec28ad38dda8b7984d50d33d661a5ba0529483512034527af1687f29",
                  "test/win32/lib/FloorFixture.ps1":  "code1:d496d888501fbdf608b45789aeecf7ff3d4a557672584a02c406e5186b00c34b",
                  "test/win32/lib/HarnessLeak.ps1":  "code1:457db592be13414906b3d54c04b42e730347fd2a1f169196c9c09154b064a0d4",
                  "test/win32/lib/ModalSweep.ps1":  "code1:71df8ff1afe46fc40580757464ad29c474fdf4cf7a4d9428cb32a096e2b29d6d",
                  "test/win32/lib/PaneIdle.ps1":  "code1:9c238eac4d1bd51842417fe513f9b3c84f1b201c68950d8582eb72f6b232b492",
                  "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f",
-                 "test/win32/lib/ProcessTable.ps1":  "code1:168ac66c7909520a68587149696b1102ff7842b3e3235f12538cb95650ce9b4e",
+                 "test/win32/lib/ProcessTable.ps1":  "code1:512e0674f42f5d4fc963409f583f491d11f2d24ed07f3edae9ba48fd7306fe14",
                  "test/win32/lib/WmiBoundAudit.ps1":  "code1:6c62e26cc25faaeecb40355496d1b7d37b29e872a423064c1e4336ac92a57fdb",
                  "test/win32/wmi-bound-audit.ps1":  "code1:ab631a7eb3c2b255b8e10c95ddd56afdb50e739e53ccf4b8ff10ace69020c8a3"
              }

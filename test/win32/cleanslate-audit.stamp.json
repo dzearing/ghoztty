@@ -1,20 +1,20 @@
 {
     "guard":  "cleanslate",
     "script":  "test/win32/cleanslate-audit.ps1",
-    "generated":  "2026-12-15T21:34:14-08:00",
-    "commit":  "4f8ead9e85",
+    "generated":  "2026-12-27T02:26:43-08:00",
+    "commit":  "9d9cc85c12",
     "uncommitted":  [
                         "test/win32/cleanslate-audit.ps1",
                         "test/win32/lib/CleanSlate.ps1"
                     ],
     "files":  {
-                  "test/win32/cleanslate-audit.ps1":  "f9d2126075107fb347e1ffbdf1082e3cace2f9f86a9dea6907507b5cbd939f06",
-                  "test/win32/lib/CleanSlate.ps1":  "2f90c3c0b60a993d558b69e3e0540bb7a79d784c2a255b493066660a1a889660",
+                  "test/win32/cleanslate-audit.ps1":  "98fd34d8fab3ed926def6ff9f80cf4dc2d36317d6195d8916aa6185d93a92857",
+                  "test/win32/lib/CleanSlate.ps1":  "2ee4db3402cedab9960d0b24cacd7668f77d65ebb2b7a4e587e6734b57e2dfab",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445"
               },
     "code":  {
-                 "test/win32/cleanslate-audit.ps1":  "code1:ac5b6d207f81930c23c0adccf8678ddd1ebc9ad7e49041f8c87510b7593890d5",
-                 "test/win32/lib/CleanSlate.ps1":  "code1:6ba0b65ad55edc825833f015dbecd8e2cc90d155ea3c1f7d9fd560c0fa8ce482",
+                 "test/win32/cleanslate-audit.ps1":  "code1:758e43a56d39a1f7a83b1c6506e571aaf17199cbbf60f48a5b62976b6a54a3d7",
+                 "test/win32/lib/CleanSlate.ps1":  "code1:1d8d9c82ec28ad38dda8b7984d50d33d661a5ba0529483512034527af1687f29",
                  "test/win32/lib/CleanSlateAudit.ps1":  "code1:ce6b95184e7d287e449324510444061ff9d8e4044e7e4294b697276d56552967"
              }
 }

@@ -20,7 +20,8 @@
 # A: the analyzer catches the shapes it exists for, and only those shapes.
 # B: the sweep - no acceptance script carries an unexplained ghoztty kill.
 # C: the shared helper does what the copies were doing, on real processes.
-# D: the kill WAITS for the processes to go, and says so when they do not.
+# D: the kill WAITS for the processes to go, and says so when they do not -
+#    and raises a victim's idle-priority threads so the wait is short (T4619).
 # E: no script arms the real update applier at the repo build (T1272).
 # F: loading the clean slate drops the inherited cmd PROMPT and IPC socket, in a
 #    child process that starts with both set (T3357).
@@ -338,6 +339,22 @@ $fake = Start-Process -FilePath $fakeExe -ArgumentList '/c', 'ping -n 30 127.0.0
 Start-Sleep -Milliseconds 400
 Assert 'D1a a repo-path process wearing our name is seen' `
     ((Get-RepoGhozttyProcess -Paths @($fakeExe)).Count -ge 1)
+# T4619: the GPU driver's idle-priority workers starved a killed app's exit for
+# up to 10 s on a busy box, so the kill raises a victim's low threads back to
+# NORMAL. D4a/D4b run the raise on a REAL thread: lower the fake's thread to
+# IDLE, raise it, read the base priority back. (Negative control: before the
+# raise the same read says 1, so D4b cannot pass on a thread that was never low.)
+$fakeProc = [System.Diagnostics.Process]::GetProcessById($fake.Id)
+$lowTid = $null
+try { $th = $fakeProc.Threads[0]; $th.PriorityLevel = 'Idle'; $lowTid = $th.Id } catch { }
+$fakeProc.Refresh()
+$lowBefore = @($fakeProc.Threads | Where-Object { $_.Id -eq $lowTid } | ForEach-Object { $_.BasePriority })
+$raised = Set-DyingProcessThreadPriority -ProcessId $fake.Id
+$fakeProc.Refresh()
+$lowAfter = @($fakeProc.Threads | Where-Object { $_.Id -eq $lowTid } | ForEach-Object { $_.BasePriority })
+Assert "D4a a thread set to IDLE reads low before the raise ($lowBefore)" ($lowBefore.Count -eq 1 -and $lowBefore[0] -lt 8)
+Assert "D4b and NORMAL after it, counted in the return ($raised raised, now $lowAfter)" `
+    ($raised -ge 1 -and $lowAfter.Count -eq 1 -and $lowAfter[0] -eq 8)
 $d1 = Stop-RepoGhoztty -Exe $fakeExe -AppOnly -SettleMs 0
 Assert 'D1b the kill reports it stopped it' ($d1 -ge 1)
 Assert 'D1c and it is gone by the time the kill returns' `
@@ -346,7 +363,23 @@ if (-not $fake.HasExited) { Stop-Process -Id $fake.Id -Force -ErrorAction Silent
 Remove-Item $fakeDir -Recurse -Force -ErrorAction SilentlyContinue
 
 $saved = $script:CleanSlateProcQuery
+$savedRaise = $script:CleanSlateRaiseDying
 try {
+    # D4c (T4619): the kill raises EVERY victim it stops, through the seam.
+    $script:raisedPids = @()
+    $script:CleanSlateRaiseDying = { param([int]$ProcessId) $script:raisedPids += $ProcessId; return 0 }
+    $script:linger = [System.Diagnostics.Stopwatch]::StartNew()
+    $script:CleanSlateProcQuery = {
+        param([string[]]$Paths)
+        if ($script:linger.ElapsedMilliseconds -lt 300) {
+            return @([pscustomobject]@{ ProcessId = 999990; ExecutablePath = $Paths[0] })
+        }
+        return @()
+    }
+    [void](Stop-RepoGhoztty -Exe (Join-Path $Repo 'zig-out\bin\ghoztty.exe') -AppOnly -SettleMs 0 -TimeoutMs 3000)
+    Assert "D4c the kill raised the victim it stopped ($($script:raisedPids -join ','))" ($script:raisedPids -contains 999990)
+    $script:CleanSlateRaiseDying = $savedRaise
+
     # A survivor that outlasts the old 500ms sleep and then goes. The kill must
     # still be waiting when it does, and must not have returned at 500ms.
     $script:linger = [System.Diagnostics.Stopwatch]::StartNew()
@@ -384,6 +417,7 @@ try {
     $_.ScriptStackTrace
 } finally {
     $script:CleanSlateProcQuery = $saved
+    $script:CleanSlateRaiseDying = $savedRaise
 }
 
 # ============================================================================

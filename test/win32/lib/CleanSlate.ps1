@@ -149,6 +149,16 @@ $script:CleanSlateProcQuery = {
     return $found
 }
 
+# T4619: what the kill does to each victim right after stopping it - raise its
+# idle-priority threads so the exit is not starved for a core (ProcessTable.ps1
+# says why). A seam for the same reason as the query above: cleanslate-audit.ps1
+# section D proves the kill calls it, and a measurement turns it off with
+# `{ 0 }` to get the unboosted control. Override, call, restore.
+$script:CleanSlateRaiseDying = {
+    param([int]$ProcessId)
+    return (Set-DyingProcessThreadPriority -ProcessId $ProcessId)
+}
+
 function Get-RepoGhozttyProcess {
     <#
     .SYNOPSIS
@@ -282,6 +292,11 @@ function Stop-RepoGhoztty {
 
         foreach ($p in $live) {
             Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+            # T4619: the kill is accepted at once, but the process only leaves
+            # when each thread has run its exit - and the GPU driver's idle-
+            # priority workers waited up to 10 s for a core on a busy box,
+            # which is what this loop's timeout used to report as a survivor.
+            [void](& $script:CleanSlateRaiseDying ([int]$p.ProcessId))
             $stopped[[string]$p.ProcessId] = $true
             # T2058: a kill is not a crash. Mark the launch record so the
             # teardown postmortem does not read exit -1 as CRASHED 0xFFFFFFFF.

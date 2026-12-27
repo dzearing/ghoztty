@@ -1,18 +1,18 @@
 {
     "guard":  "target-staleness",
     "script":  "test/win32/target-staleness.ps1",
-    "generated":  "2026-12-15T21:38:41-08:00",
-    "commit":  "4f8ead9e85",
+    "generated":  "2026-12-27T02:37:49-08:00",
+    "commit":  "9d9cc85c12",
     "uncommitted":  [
                         "test/win32/lib/CleanSlate.ps1"
                     ],
     "files":  {
-                  "test/win32/lib/CleanSlate.ps1":  "2f90c3c0b60a993d558b69e3e0540bb7a79d784c2a255b493066660a1a889660",
+                  "test/win32/lib/CleanSlate.ps1":  "2ee4db3402cedab9960d0b24cacd7668f77d65ebb2b7a4e587e6734b57e2dfab",
                   "test/win32/lib/Isolation.ps1":  "eee67ba3782e551404b498bbc97457777d93a5cf48728cd2ab056f30cdbdb8f7",
                   "test/win32/target-staleness.ps1":  "40ccb7c6dd7adc7f580b7dc8b3c505e75f7d50a6da468ea47a062e7da3f759ec"
               },
     "code":  {
-                 "test/win32/lib/CleanSlate.ps1":  "code1:6ba0b65ad55edc825833f015dbecd8e2cc90d155ea3c1f7d9fd560c0fa8ce482",
+                 "test/win32/lib/CleanSlate.ps1":  "code1:1d8d9c82ec28ad38dda8b7984d50d33d661a5ba0529483512034527af1687f29",
                  "test/win32/lib/Isolation.ps1":  "code1:b43e1f7cdd7c5c5045fe4097f372a64abdb4814ae9d7c01175cab9de3f32e4e6",
                  "test/win32/target-staleness.ps1":  "code1:4ef59485ff07cd52ccb9f72a9a510877b38c6e1fbb9a50e8d9f51284cbdcd42b"
              }

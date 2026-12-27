@@ -131,6 +131,73 @@ public static class GzProcTable {
 '@
 }
 
+# T4619: a killed process is not gone until every one of its threads has been
+# scheduled once more to run its own exit. The NVIDIA D3D user-mode driver
+# (nvwgf2umx.dll) starts ~48 worker threads at base priority 1 (IDLE) inside the
+# app, and with any other work on the box an idle-priority thread waits seconds
+# for a core: measured 2026-12-27, 6 of 10 kills took over a second to finish and
+# one took 10 s, so Stop-RepoGhoztty's 5000 ms window threw on a process that had
+# accepted the kill. Raising the dying threads back to NORMAL lets them run their
+# exit at once (max 1.2 s over 10 boosted kills on the same loaded box).
+if (-not ('GzThreadBoost' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class GzThreadBoost {
+    [StructLayout(LayoutKind.Sequential)]
+    struct THREADENTRY32 {
+        public uint dwSize; public uint cntUsage; public uint th32ThreadID; public uint th32OwnerProcessID;
+        public int tpBasePri; public int tpDeltaPri; public uint dwFlags;
+    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool Thread32First(IntPtr snap, ref THREADENTRY32 e);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool Thread32Next(IntPtr snap, ref THREADENTRY32 e);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetThreadPriority(IntPtr h, int priority);
+    [DllImport("kernel32.dll")]
+    static extern bool CloseHandle(IntPtr h);
+
+    // Every thread of `pid` whose base priority is below NORMAL (8) is set to
+    // THREAD_PRIORITY_NORMAL. Returns how many were raised. A thread that has
+    // already gone, or cannot be opened, is skipped: this only ever speeds an
+    // exit up, so a miss costs time and never correctness.
+    public static int RaiseLowThreads(int pid) {
+        int raised = 0;
+        IntPtr snap = CreateToolhelp32Snapshot(0x4, 0);  // TH32CS_SNAPTHREAD
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return 0;
+        try {
+            THREADENTRY32 e = new THREADENTRY32();
+            e.dwSize = (uint)Marshal.SizeOf(typeof(THREADENTRY32));
+            if (!Thread32First(snap, ref e)) return 0;
+            do {
+                if ((int)e.th32OwnerProcessID != pid || e.tpBasePri >= 8) continue;
+                IntPtr h = OpenThread(0x0400, false, e.th32ThreadID);  // THREAD_SET_LIMITED_INFORMATION
+                if (h == IntPtr.Zero) continue;
+                try { if (SetThreadPriority(h, 0)) raised++; } finally { CloseHandle(h); }
+            } while (Thread32Next(snap, ref e));
+        } finally { CloseHandle(snap); }
+        return raised;
+    }
+}
+'@
+}
+
+function Set-DyingProcessThreadPriority {
+    <#
+    .SYNOPSIS
+    After a kill, raise the victim's idle-priority threads to NORMAL so the exit
+    is not starved (T4619). Returns the number of threads raised; 0 when the
+    process is already gone. Never throws.
+    #>
+    param([Parameter(Mandatory = $true)][int]$ProcessId)
+    try { return [GzThreadBoost]::RaiseLowThreads($ProcessId) } catch { return 0 }
+}
+
 function Get-OsProcess {
     <#
     .SYNOPSIS
