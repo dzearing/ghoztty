@@ -1,0 +1,9 @@
+{
+  "version": "1.60.8",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A viewer pane no longer goes blank while a single-window workspace switch fades out." }
+      ] }
+  ]
+}
