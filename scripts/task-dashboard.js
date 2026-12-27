@@ -180,22 +180,93 @@ function byId(a, b) {
 // Tasks
 // ---------------------------------------------------------------------------
 
+/*
+ * Parsed task files, keyed by name and checked against mtime + size. Reading
+ * all 4,600 files cost 5-6s on this box (about 1ms a file, whatever the page
+ * cache holds - on-access scanning), and the whole set was re-read on every
+ * rebuild, i.e. after every loop commit: the user met that as "Loading task
+ * data" for ~30s (2026-12-27). A stat of every file is ~70ms; only the files
+ * that moved are read again. Persisted beside the history cache so a server
+ * restart (a code reload, an app restart) is not a cold read either.
+ */
+// A fixture run (GHOZTTY_TASK_DIR) keeps its cache in memory only, so a test
+// never replaces the real tracker's cache with its handful of tasks.
+const TASK_CACHE = process.env.GHOZTTY_TASK_DIR ? null : path.join(REPO, 'temp', 'task-dashboard-tasks.json');
+const TASK_CACHE_VERSION = 1;
+let taskCache = null; // { version, dir, files: { name: { m, s, task } } }
+let taskCacheDirty = false;
+
+function readTaskCache() {
+  if (TASK_CACHE) try {
+    const c = JSON.parse(fs.readFileSync(TASK_CACHE, 'utf8'));
+    if (c && c.version === TASK_CACHE_VERSION && c.dir === TASK_DIR && c.files && typeof c.files === 'object') return c;
+  } catch {}
+  return { version: TASK_CACHE_VERSION, dir: TASK_DIR, files: {} };
+}
+
+function writeTaskCache() {
+  if (!TASK_CACHE || !taskCacheDirty || !taskCache) return;
+  try {
+    fs.mkdirSync(path.dirname(TASK_CACHE), { recursive: true });
+    const tmp = TASK_CACHE + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(taskCache), 'utf8');
+    fs.renameSync(tmp, TASK_CACHE);
+    taskCacheDirty = false;
+  } catch (e) {
+    warn('could not write task cache: ' + e.message);
+  }
+}
+
 function loadTasks() {
+  if (!taskCache) taskCache = readTaskCache();
+  const seen = new Set();
   const tasks = [];
   for (const f of fs.readdirSync(TASK_DIR)) {
     if (!f.endsWith('.md') || f === 'README.md') continue;
+    seen.add(f);
     const full = path.join(TASK_DIR, f);
-    let text;
+    let st;
     try {
-      text = fs.readFileSync(full, 'utf8');
+      st = fs.statSync(full);
     } catch {
       continue;
     }
+    const hit = taskCache.files[f];
+    let task;
+    if (hit && hit.m === st.mtimeMs && hit.s === st.size) {
+      task = hit.task;
+    } else {
+      let text;
+      try {
+        text = fs.readFileSync(full, 'utf8');
+      } catch {
+        continue;
+      }
+      task = parseTaskFile(f, text);
+      taskCache.files[f] = { m: st.mtimeMs, s: st.size, task };
+      taskCacheDirty = true;
+    }
+    // A copy: the build annotates every task (readiness, dates, staleness),
+    // and those must not leak into the cached parse.
+    if (task) tasks.push({ ...task });
+  }
+  for (const f of Object.keys(taskCache.files)) {
+    if (!seen.has(f)) {
+      delete taskCache.files[f];
+      taskCacheDirty = true;
+    }
+  }
+  writeTaskCache();
+  return tasks.sort(byId);
+}
+
+/** One task file's frontmatter and sections, or null when it has none. */
+function parseTaskFile(f, text) {
     const fm = parseFrontmatter(text);
-    if (!fm) continue;
+    if (!fm) return null;
     const F = fm.fields;
     const status = F.status == null ? 'todo' : String(F.status);
-    tasks.push({
+    return {
       id: String(F.id || path.basename(f, '.md')),
       title: String(F.title || ''),
       // `seat:` is optional and defaults to win — parity-tasks.ps1 says so.
@@ -257,9 +328,7 @@ function loadTasks() {
       // Validation criteria checklist — same shape as goals.
       validation: parseGoals(extractSection(text.slice(fm.bodyStart), 'Validation criteria')),
       file: REL_TASK_DIR + '/' + f,
-    });
-  }
-  return tasks.sort(byId);
+    };
 }
 
 /**
@@ -450,6 +519,42 @@ function annotateReadiness(tasks) {
 // History (git)
 // ---------------------------------------------------------------------------
 
+/*
+ * HEAD's sha read straight from .git: every payload-key check asked
+ * `git rev-parse HEAD`, and a git spawn is 200-500ms on this box, paid on
+ * every poll and every warm tick. A loose ref or packed-refs line is all
+ * rev-parse reads here; anything else (a worktree's .git file, a symref
+ * chain) falls back to it.
+ */
+function headSha() {
+  const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+  try {
+    const gitDir = path.join(REPO, '.git');
+    if (fs.statSync(gitDir).isDirectory()) {
+      const h = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf8').trim();
+      if (SHA.test(h)) return h;
+      const m = /^ref: (refs\/\S+)$/.exec(h);
+      if (m) {
+        try {
+          const v = fs.readFileSync(path.join(gitDir, ...m[1].split('/')), 'utf8').trim();
+          if (SHA.test(v)) return v;
+        } catch {}
+        try {
+          for (const line of fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf8').split('\n')) {
+            const [sha, name] = line.trim().split(' ');
+            if (name === m[1] && SHA.test(sha)) return sha;
+          }
+        } catch {}
+      }
+    }
+  } catch {}
+  try {
+    return git(['rev-parse', 'HEAD']).trim();
+  } catch {
+    return '';
+  }
+}
+
 function git(args) {
   return execFileSync('git', ['-C', REPO, ...args], {
     // windowsHide on EVERY child: after a self-restart (below) this server
@@ -476,10 +581,7 @@ function commitList() {
   // tracker history cost ~850ms here, and they can only produce a different
   // answer when HEAD moves - so on the long-lived server this runs once per
   // commit rather than once per five-second poll (T1660).
-  let head = '';
-  try {
-    head = git(['rev-parse', 'HEAD']).trim();
-  } catch {}
+  let head = headSha();
   if (commitCache.head === head && commitCache.list) return commitCache.list;
 
   const seen = new Map();
@@ -975,7 +1077,7 @@ function bootFixture() {
 function bootState() {
   const fx = bootFixture();
   if (fx !== undefined) return fx;
-  if (!bootCache.pending && Date.now() - bootCache.at > BOOT_TTL) {
+  if (!quietProbes && !bootCache.pending && Date.now() - bootCache.at > BOOT_TTL) {
     bootCache.pending = true;
     // check exits 1 (needs a human) and 2 (broken) by design, and still prints
     // its JSON - so the answer is read off stdout whatever the exit code says.
@@ -1264,17 +1366,30 @@ function lanesState() {
  */
 let dateCache = { head: null, map: null };
 function fileDates() {
-  let head = '';
-  try {
-    head = git(['rev-parse', 'HEAD']).trim();
-  } catch {}
+  let head = headSha();
   if (dateCache.head === head && dateCache.map) return dateCache.map;
+  if (!dateCache.map) dateCache = readDateCache();
 
-  const map = new Map();
+  // Incremental when the new HEAD descends from the one the map was built at:
+  // the full walk is ~7.5s on this box and HEAD moves at every loop commit, so
+  // re-walking all history each time was the other half of the 30s first load
+  // (2026-12-27). Only the commits since are read and folded in. A rewrite
+  // (rebase, reset) falls back to the full walk.
+  let range = null;
+  if (dateCache.head && dateCache.map && head) {
+    try {
+      execFileSync('git', ['-C', REPO, 'merge-base', '--is-ancestor', dateCache.head, head],
+        { windowsHide: true, stdio: 'ignore' });
+      range = dateCache.head + '..' + head;
+    } catch {
+      range = null;
+    }
+  }
+  const map = range ? dateCache.map : new Map();
   let out = '';
   try {
     // %x1e record separator, then "<ts> <subject>" and the file list.
-    out = git(['log', '--name-only', '--format=%x1e%at\x1f%s', '--', REL_TASK_DIR]);
+    out = git(['log', '--name-only', '--format=%x1e%at\x1f%s', ...(range ? [range] : []), '--', REL_TASK_DIR]);
   } catch {
     out = '';
   }
@@ -1292,19 +1407,49 @@ function fileDates() {
       const id = path.basename(p, '.md');
       let e = map.get(id);
       if (!e) {
-        e = { created: ts, modified: null, modifiedAny: ts };
+        e = { created: ts, modified: null, modifiedAny: ts, real: null };
         map.set(id, e);
       }
       // git log walks newest-first, so every later record is older.
       e.created = Math.min(e.created, ts);
       e.modifiedAny = Math.max(e.modifiedAny, ts);
-      if (!isTriage) e.modified = Math.max(e.modified || 0, ts);
+      // `real` is the newest NON-bulk commit, kept apart from `modified` (which
+      // falls back to modifiedAny) so an incremental fold stays exact.
+      if (!isTriage) e.real = Math.max(e.real || 0, ts);
     }
   }
-  for (const e of map.values()) if (!e.modified) e.modified = e.modifiedAny;
+  for (const e of map.values()) e.modified = e.real || e.modifiedAny;
 
   dateCache = { head, map };
+  writeDateCache(dateCache);
   return map;
+}
+
+// The file-date map on disk, so a restarted server folds in only the commits
+// since rather than walking the whole history again. Fixture runs skip it.
+const DATE_CACHE = process.env.GHOZTTY_TASK_DIR ? null : path.join(REPO, 'temp', 'task-dashboard-dates.json');
+const DATE_CACHE_VERSION = 1;
+
+function readDateCache() {
+  if (DATE_CACHE) try {
+    const c = JSON.parse(fs.readFileSync(DATE_CACHE, 'utf8'));
+    if (c && c.version === DATE_CACHE_VERSION && typeof c.head === 'string' && c.entries && typeof c.entries === 'object') {
+      return { head: c.head, map: new Map(Object.entries(c.entries)) };
+    }
+  } catch {}
+  return { head: null, map: null };
+}
+
+function writeDateCache(c) {
+  if (!DATE_CACHE || !c.head) return;
+  try {
+    fs.mkdirSync(path.dirname(DATE_CACHE), { recursive: true });
+    const tmp = DATE_CACHE + '.' + process.pid + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ version: DATE_CACHE_VERSION, head: c.head, entries: Object.fromEntries(c.map) }), 'utf8');
+    fs.renameSync(tmp, DATE_CACHE);
+  } catch (e) {
+    warn('could not write date cache: ' + e.message);
+  }
 }
 
 /**
@@ -1389,10 +1534,7 @@ function contentFingerprint(dir) {
  * out.
  */
 function payloadKey() {
-  let head = '';
-  try {
-    head = git(['rev-parse', 'HEAD']).trim();
-  } catch {}
+  let head = headSha();
   return [
     head,
     contentFingerprint(TASK_DIR),
@@ -1491,6 +1633,22 @@ function sendJson(req, res, obj) {
 let payloadCache = { key: null, payload: null };
 
 /** The served payload: rebuilt only when the fingerprint moves. */
+// Set while the timer warms the payload: a build with nobody watching must
+// not start the boot probe (the poll's freshen starts it when someone is).
+let quietProbes = false;
+
+/** Rebuild the payload if anything it derives from moved; serve nothing. */
+function warmPayload() {
+  const key = payloadKey();
+  if (payloadCache.key === key && payloadCache.payload) return;
+  quietProbes = true;
+  try {
+    payloadCache = { key, payload: buildPayload() };
+  } finally {
+    quietProbes = false;
+  }
+}
+
 function payload() {
   const key = payloadKey();
   if (payloadCache.key === key && payloadCache.payload) {
@@ -1840,7 +1998,10 @@ function nodeCheck(file, cb) {
 /** The history warm timer's period (T4515): 60s when the env is unset or empty;
  *  0, a negative or an unparseable value turns it off. */
 function warmInterval(raw) {
-  if (raw == null || raw === '') return 60000;
+  // 10s: a tick whose key has not moved is a HEAD read and three directory
+  // stats (~100ms), and a loop commit is folded in before the page's next
+  // poll asks, rather than paid by it.
+  if (raw == null || raw === '') return 10000;
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -2013,17 +2174,24 @@ function serve(port) {
   // every request hung and the user read the page as "doesn't load". A
   // minute's worth of tracker commits is a few walks, so the timer costs
   // almost nothing and the first request after a quiet spell is a cache read.
-  // Only the history: the rest of the payload (and the gh/boot probes behind
-  // it) stays request-driven. GHOZTTY_DASHBOARD_WARM_MS=0 turns it off.
+  // The whole payload now, not only the history (2026-12-27): the task read
+  // and the file-date walk were just as request-driven, so the first poll
+  // after a loop commit still paid seconds for them. A rebuild happens only
+  // when the payload key moved, and never starts the gh or boot probes
+  // (quietProbes); those stay request-driven. Also once right after start, so
+  // a restarted server is warm before the page's first poll lands.
+  // GHOZTTY_DASHBOARD_WARM_MS=0 turns it off.
   const warmMs = warmInterval(process.env.GHOZTTY_DASHBOARD_WARM_MS);
   if (warmMs > 0) {
-    setInterval(() => {
+    const warm = () => {
       try {
-        buildHistory();
+        warmPayload();
       } catch (e) {
-        warn('history warm failed: ' + (e && e.message ? e.message : String(e)));
+        warn('payload warm failed: ' + (e && e.message ? e.message : String(e)));
       }
-    }, warmMs).unref();
+    };
+    setTimeout(warm, 0).unref();
+    setInterval(warm, warmMs).unref();
   }
 
   const pollMs = Number(process.env.GHOZTTY_DASHBOARD_CODE_POLL_MS) || 3000;

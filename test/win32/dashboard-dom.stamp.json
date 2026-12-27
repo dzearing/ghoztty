@@ -1,16 +1,13 @@
 {
     "guard":  "dashboard-dom",
     "script":  "test/win32/dashboard-dom.ps1",
-    "generated":  "2026-12-21T05:43:39-08:00",
-    "commit":  "1d2dcbbd2e",
+    "generated":  "2026-12-27T08:12:57-08:00",
+    "commit":  "11f28ca6bb",
     "uncommitted":  [
-                        "scripts/task-dashboard.js",
-                        "scripts/task-dashboard.page.html",
-                        "test/win32/dashboard-dom.ps1",
-                        "test/win32/lib/dashboard-dom-selftest.js"
+                        "scripts/task-dashboard.js"
                     ],
     "files":  {
-                  "scripts/task-dashboard.js":  "c1c5409ecb6c386bd548ff91761ee9b3fd6ee43843d0615547acdd3a12127a25",
+                  "scripts/task-dashboard.js":  "8b5c49b393bbbcb2bedfb2e09dbafe46f84b152d317b75ee1829481a1bfe8b6e",
                   "scripts/task-dashboard.page.html":  "595aa75438bb292dda15f03cdcc5e97ef63b29ac5c24cb86b7c4ef8ad2f938a5",
                   "test/win32/dashboard-dom.ps1":  "893128662e2a50d3ae6f37228a3a381b79d754e16110c72dc9645ff5759bad46",
                   "test/win32/lib/dashboard-dom-selftest.js":  "cb22809ee5df9d1c1d816f16a6f2305b261b5acdfcbab5b4d2f78cc885b240bf",
