@@ -518,6 +518,27 @@ try {
         } else {
             Assert ($hoN -ge 8 -and $fadeStart -ge 1 -and ($fadeStart + $fadeSkip) -eq $hoN -and $fadeEnd -eq $fadeStart -and $fadeFail -eq 0) "B4g: every hand-off with panes in the window's tree cross-faded them and dropped the leaving layer after ($hoN hand-offs, $fadeStart fades, $fadeSkip with no tree, $fadeEnd ended, $fadeFail failures)"
         }
+        # B4i (T4625): nothing of the incoming workspace attaches after the
+        # switch's held commit. `workspace adopted the window` is logged once
+        # that commit is released; a scrollbar, an overlay or a viewer band
+        # attached between it and the end of the cross-fade reached the
+        # screen a frame or more after the panes it belongs to (the user's
+        # 1.60.6 log: the scrollbar 65 ms late).
+        $lateScan = {
+            param([string[]]$lines)
+            $spans = 0; $late = @(); $open = $false
+            foreach ($ln in $lines) {
+                if ($ln -match 'workspace adopted the window') { $open = $true; $spans++; continue }
+                if (-not $open) { continue }
+                if ($ln -match 'workspace pane cross-fade (ended|skipped)|workspace surrendered the window') { $open = $false; continue }
+                if ($ln -match 'overlay attached rank=(\w+)|(scrollbar shown as visual)|(viewer page container adopted)|(address band visual up)|(page hosted in the window)') {
+                    $late += (@($Matches[1], $Matches[2], $Matches[3], $Matches[4], $Matches[5]) | Where-Object { $_ } | Select-Object -First 1)
+                }
+            }
+            [pscustomobject]@{ Spans = $spans; Late = $late }
+        }
+        $lt = & $lateScan $since
+        Assert ($lt.Spans -ge 8 -and $lt.Late.Count -eq 0) "B4i: no scrollbar, overlay or viewer band attached after a switch's held commit ($($lt.Spans) switches, $($lt.Late.Count) late: $(($lt.Late | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ', '))"
         # B4b2 (T4607): the window's chrome composition host travels with it
         # too. Each adopter holds the very device the workspace before it held
         # (seam chrome_host_id), and nothing rebuilds one across the switches.
@@ -577,6 +598,10 @@ try {
                 if ($r) { $vRows += "cur=$($r.viewer_tree_current) stale=$($r.viewer_tree_stale)" }
             }
             Assert ($vBad -eq 0 -and $vRows.Count -eq 2) "B4e: after each return to swm-b its viewer page is in the new host, none in a dead one ($($vRows -join '; '))"
+            # B4i (T4625) with a viewer in the incoming workspace: its page
+            # container and address band go up in the switch's commit too.
+            $lv = & $lateScan @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark)
+            Assert ($lv.Spans -ge 4 -and $lv.Late.Count -eq 0) "B4i: with a viewer pane, nothing attached after a switch's held commit ($($lv.Spans) switches, $($lv.Late.Count) late: $(($lv.Late | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ', '))"
             $lost = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'page lost its container' }).Count
             Assert ($lost -eq 0) "B4e: no viewer page failed to re-attach ($lost)"
             # B4h (T4624): through each switch away from swm-b, its viewer page

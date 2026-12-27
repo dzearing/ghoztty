@@ -52,6 +52,7 @@ const PaneView = @import("PaneView.zig");
 const CloseUndo = @import("CloseUndo.zig");
 const Surface = @import("Surface.zig");
 const Scrollbar = @import("Scrollbar.zig");
+const pane_overlay_sync = @import("pane_overlay_sync.zig");
 const BannerOverlay = @import("BannerOverlay.zig").BannerOverlay;
 const ViewerPane = @import("ViewerPane.zig");
 const ViewerNavBar = @import("ViewerNavBar.zig");
@@ -955,11 +956,8 @@ pub fn surfaceWndProcImpl(
         comp_overlay.WM_APP_COMP_OVERLAY => {
             // The same message carries the pane's swap chain into (or out
             // of) the window's tree (T2553).
-            surface.syncTreeVisual();
-            surface.updateBellBorder();
+            pane_overlay_sync.treeChanged(surface);
             surface.parent_window.updateDimOverlays();
-            if (surface.scrollbar) |sb| sb.onTreeChanged();
-            if (surface.banner_overlay) |b| b.onTreeChanged();
             return 0;
         },
 

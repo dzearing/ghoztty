@@ -4,6 +4,7 @@ const std = @import("std");
 const resize_paint = @import("resize_paint.zig");
 const grip_frame_hold = @import("grip_frame_hold.zig");
 const Surface = @import("Surface.zig");
+const pane_overlay_sync = @import("pane_overlay_sync.zig");
 const WindowPresenter = @import("WindowPresenter.zig");
 const gl_window_presenter = @import("../../renderer/gl_window_presenter.zig");
 const gl_comp_present = @import("../../renderer/gl_comp_present.zig");
@@ -1072,7 +1073,9 @@ pub fn resyncPaneTree(self: *Window) void {
     for (0..self.tab_count) |tab| {
         var it = self.tab_trees[tab].iterator();
         while (it.next()) |entry| {
-            if (entry.view.surface()) |sf| sf.syncTreeVisual();
+            // Its overlays with it, in place (T4625): posted, the scrollbar
+            // and the banner card attached after a switch's held commit.
+            if (entry.view.surface()) |sf| pane_overlay_sync.treeChanged(sf);
             // A composition-hosted viewer page too (T4377): its container
             // hangs in the host this window had before. `placeCompPage`
             // re-attaches it to the current one; nothing else on a
@@ -1086,6 +1089,7 @@ pub fn resyncPaneTree(self: *Window) void {
             }
         }
     }
+    self.updateDimOverlays();
 }
 
 const testing = std.testing;
