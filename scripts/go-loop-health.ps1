@@ -68,6 +68,9 @@ param(
     # Skip the pane read. The harness sets it so a health run needs no live
     # Ghoztty, and it is the only way to get the pre-2026-09-06 behavior back.
     [switch]$NoPaneProbe,
+    # Where Claude Code keeps background-task output files (default
+    # %TEMP%\claude). The harness points it at a fixture (T4620).
+    [string]$BackgroundTasksRoot = '',
     # The ghoztty the pane probe reads through. Same default as the watchdog's,
     # so both supervisors question the same binary.
     [string]$GhozttyExe = "$env:LOCALAPPDATA\Programs\Ghoztty\ghoztty.exe",
@@ -495,10 +498,33 @@ try {
 
 $alive = ($state -eq 'held')
 $notes = @()
+# WAITING IS NOT DEAD (T4620). A turn that starts a long command in the
+# background goes quiet until its notification arrives, and past -StaleMinutes
+# the lock calls that `stale-heartbeat`. On 2026-12-26 14:39 that read DOWN here
+# for a loop whose claude was alive and whose 50-minute sweep was still running
+# - and start-go's rule for DOWN re-enters the loop, opening a second window
+# beside a working one. The watchdog already told the two apart (`bg=1
+# bgdead=0`); this asks the same question through the same helpers. Only a
+# task that is still running holds the waiver: a dead or hung one (finished,
+# notification lost) is the stall the watchdog exists to break, so it stays
+# DOWN, and so does a stale-dead owner.
+$bgWaiting = @()
+if ($state -eq 'stale-heartbeat' -and $lock -and $lock.owner_alive) {
+    try {
+        $bgWaiting = @(Select-LoopPendingBackgroundTaskIds -States @(
+            Get-LoopBackgroundTaskStates -TranscriptPath $transcript -TasksRoot $BackgroundTasksRoot))
+    } catch { $bgWaiting = @() }
+}
+if ($bgWaiting.Count -gt 0) {
+    $alive = $true
+    $notes += ("the session has been quiet for $(Format-Age $ageMin) waiting on its own background " +
+        "task$(if ($bgWaiting.Count -gt 1) { 's' }) $($bgWaiting -join ', '), still running - a long wait, not a dead loop " +
+        '(the lock reads stale-heartbeat; T4620)')
+}
 if (-not $alive) { $notes += "loop owner is $state" }
 if ($alive -and $marked -eq 0) { $notes += 'no [go-loop]-marked window' }
 if ($alive -and $marked -gt 1) { $notes += "$marked marked windows (duplicate loops)" }
-if ($alive -and $ageMin -gt $StaleMinutes) { $notes += "no activity for $([math]::Round($ageMin))m" }
+if ($alive -and $bgWaiting.Count -eq 0 -and $ageMin -gt $StaleMinutes) { $notes +="no activity for $([math]::Round($ageMin))m" }
 # The progress gate (T1290). `age_minutes` above answers "did anything happen in
 # that pane", which the watchdog's own nudge is enough to satisfy - so on
 # 2026-09-03 the loop sat inert from 14:29 to 05:07 the next morning while this
@@ -800,6 +826,7 @@ if ($Json) {
         turn_started     = $turnStarted
         turn_age_minutes = if ([double]::IsInfinity($turnAgeMin)) { $null } else { $turnAgeMin }
         turn_stalled     = $turnStalled
+        bg_waiting       = @($bgWaiting)
         pane_state       = $paneWorking
         pane_composer    = $paneComposer
         pane_last_output = $paneLast
@@ -841,7 +868,7 @@ if ($Json) {
     } | ConvertTo-Json -Depth 4
 } else {
     $task = if ($inProgress.Count) { $inProgress -join ',' } else { 'none' }
-    "$(Now-Iso) $($verdict.ToUpper()) uptime=$uptime turn=$turn turn_age=$(Format-Age $turnAgeMin) pane_state=$paneWorking state=$state pane=$pane pid=$loopPid " +
+    "$(Now-Iso) $($verdict.ToUpper()) uptime=$uptime turn=$turn turn_age=$(Format-Age $turnAgeMin) pane_state=$paneWorking state=$state bg_wait=$($bgWaiting.Count) pane=$pane pid=$loopPid " +
     "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard $($disk.Text) $($tempRec.Text) lane=$laneId lanes=$lanesText"
     foreach ($n in $notes) { "  - $n" }
 }

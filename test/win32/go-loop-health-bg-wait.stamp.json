@@ -1,0 +1,20 @@
+{
+    "guard":  "go-loop-health-bg-wait",
+    "script":  "test/win32/go-loop-health-bg-wait.ps1",
+    "generated":  "2026-12-26T17:13:11-08:00",
+    "commit":  "aaf6c888b4",
+    "uncommitted":  [
+                        "scripts/go-loop-health.ps1",
+                        "test/win32/go-loop-health-bg-wait.ps1"
+                    ],
+    "files":  {
+                  "scripts/go-loop-health.ps1":  "c2950bc59bb33c4b262eaa63d846d523fe71d2ca5fcd95e54eff4e3f311f639c",
+                  "scripts/loop-session.ps1":  "fb89a1d7ce57a81967785fe184bcc55cce10991ee55a307a46d6c5f29dac1290",
+                  "test/win32/go-loop-health-bg-wait.ps1":  "266f6dd84e1374ab5e72bab5b4985b1484a55be90157d589e72e85191edbf48f"
+              },
+    "code":  {
+                 "scripts/go-loop-health.ps1":  "code1:0801491e96f567bc3b89b8de8da0a40e895fff7ba068e6a1f0dab80f4b9bf219",
+                 "scripts/loop-session.ps1":  "code1:7b1d2fb04824091c1d16e7bf9cd2b145d6ea4b10ba209d180b0ae889faf13825",
+                 "test/win32/go-loop-health-bg-wait.ps1":  "code1:3cef1c3ae8e4f187fc2235de0524fb01fe19f00b427b6645fc39c7a24f687711"
+             }
+}

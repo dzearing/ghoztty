@@ -35,7 +35,10 @@ powershell -NoProfile -File scripts\go-loop-health.ps1
 
 - exit **0** (`HEALTHY`) - a loop is already running. Do not start another.
 - exit **1** (`DEGRADED`) - running, but read the `-` notes and fix what they
-  name before moving on.
+  name before moving on. A note saying the session is `waiting on its own
+  background task ... still running` (T4620) needs nothing: the turn is
+  waiting for a long command, and its watchdog wakes it if that task dies.
+  Never re-enter the loop over it - that opens a second loop window.
 - exit **2** (`DOWN`) - no live owner. Start one:
 
   ```powershell

@@ -290,6 +290,18 @@ $GuardTable = @(
             'test\win32\temp-sweep.ps1'
         )
     },
+    # A live loop waiting on its own background command is DEGRADED, never
+    # DOWN (T4620): a DOWN there makes start-go open a second loop window.
+    [pscustomobject]@{
+        Name   = 'go-loop-health-bg-wait'
+        Script = 'test\win32\go-loop-health-bg-wait.ps1'
+        Stamp  = 'test\win32\go-loop-health-bg-wait.stamp.json'
+        Covers = @(
+            'scripts\go-loop-health.ps1',
+            'scripts\loop-session.ps1',
+            'test\win32\go-loop-health-bg-wait.ps1'
+        )
+    },
     # Stage 0 of the upstream pull (T957): the upstream remote and the union merge
     # drivers. Neither is exercised by any lane - the remote is git config and
     # the drivers only fire inside a merge - so nothing else would notice a
