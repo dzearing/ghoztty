@@ -1080,3 +1080,11 @@ as the digest that showed them.
 - See a workspace before you switch to it (hovering a left-nav workspace shows a small live picture of its panes)
 - Middle-click a left-nav row to close it (new angle on middle-click to close: browser-tab gesture on sidebar rows, with the busy-pane warning)
 - Switching back is instant (the workspace just left keeps its last picture, shown at once on return while panes catch up)
+
+## 2026-12-27
+
+- A workspace says when something inside it needs you (new angle on the taskbar badge: a left-nav workspace row marks a pane that finished, rang the bell, or has Claude waiting)
+- Start a workspace from a folder (new angle on dropping a folder: drop on the left nav or "New workspace here" opens a workspace named after it with a shell there)
+- Drop a file on a workspace to open it there (new angle on dragging to a hidden window: hovering a file over a left-nav workspace switches to it; drop opens a viewer pane)
+- A command that ran out of disk says so (new angle on "ran out of memory": a full-drive build failure gets one line naming the drive and its free space)
+- A frozen web page cannot freeze the window (a hung viewer page greys with "Page not responding - Reload" while typing, switching and the fade carry on)
