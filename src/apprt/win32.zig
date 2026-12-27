@@ -240,6 +240,7 @@ test {
     // The window's chrome host handed to a single-window adopter (T4607).
     _ = @import("win32/chrome_host_handoff.zig");
     _ = @import("win32/pane_layer_fade.zig");
+    _ = @import("win32/switch_timing.zig");
     _ = @import("win32/provenance.zig");
     _ = @import("win32/restore_retry.zig");
     _ = @import("win32/resolve_defer.zig");

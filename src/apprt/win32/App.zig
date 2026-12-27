@@ -1116,6 +1116,9 @@ force_close_count: usize = 0,
 /// The workspace a pane-sidebar click asked to put on show, waiting for
 /// `WM_APP_SHOW_WORKSPACE` (T3182). Re-checked, never dereferenced, before use.
 pending_show: ?PendingShow = null,
+/// QPC ticks of the sidebar click being carried out (T4634), 0 otherwise:
+/// the hand-off line's `click_to_present_us` is measured from it.
+switch_clicked_qpc: u64 = 0,
 
 /// The Restart Pane with Shell waiting for `WM_APP_RESTART_PANE` (T3752).
 /// Held by pane id, re-resolved before use.

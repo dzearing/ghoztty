@@ -14,7 +14,7 @@
 //! chain keeps across the hidden shrink (`gl_comp_present.shrinkSwap`), so the
 //! leaving pictures stay whole. Once the adopter's held commit has put its
 //! own layer up underneath, `fadeOut` declares a DWM-run opacity animation
-//! over `desk_fade.duration_ms` (Mac `PaneDeskEntrance`, easeInOut) and a
+//! over `duration_ms` (50 ms since T4634; easeInOut) and a
 //! timer on the window drops the leaving layer when it is over. A switch
 //! inside a fade ends the running one first, so there is never more than one
 //! leaving layer.
@@ -66,10 +66,16 @@ fn cutRequested() bool {
     return cut_state.?;
 }
 
-/// The fade's length: the shade's, so the panes and the gradient arrive
-/// together.
+/// The fade's length (T4634): 50 ms, the user's ceiling ("keep the cross
+/// fade to something fast like 50ms"). It was the shade's 350 ms, which held
+/// the LEAVING panes over the new workspace for a third of a second and read
+/// as lag. The Mac fades only the desk shade under the content
+/// (`PaneDeskEntrance`); the shade keeps its own 350 ms (`desk_fade`), and the
+/// panes only blend across about three frames, run by DWM, blocking nothing.
+pub const duration_ms: u32 = 50;
+
 pub fn durationS() f64 {
-    return @as(f64, @floatFromInt(desk_fade.duration_ms)) / 1000.0;
+    return @as(f64, @floatFromInt(duration_ms)) / 1000.0;
 }
 
 /// Hang a fresh `pane_root` in the pane target, under any leaving layer.
@@ -131,9 +137,9 @@ pub fn fadeOut(h: *Host) void {
         return;
     };
     f.fades +%= 1;
-    const ms: u32 = @intCast(desk_fade.duration_ms + 34);
+    const ms: u32 = duration_ms + 34;
     _ = w32.SetTimer(h.hwnd, timer_id, ms, null);
-    log.info("workspace pane cross-fade started duration_ms={d} fades={d}", .{ desk_fade.duration_ms, f.fades });
+    log.info("workspace pane cross-fade started duration_ms={d} fades={d}", .{ duration_ms, f.fades });
 }
 
 /// Drop the leaving layer (the fade is over, a new switch supersedes it, or
@@ -218,13 +224,15 @@ fn leftOf(t: f64) f64 {
     return 1.0 - bell_math.easeInOut(t);
 }
 
-test "T4622: the pane cross-fade runs with the shade, 0.35 s, from whole to gone" {
+test "T4634: the pane cross-fade is 50 ms at most, from whole to gone, far shorter than the shade" {
     try std.testing.expect(owed(true));
     try std.testing.expect(!owed(false));
-    try std.testing.expectApproxEqAbs(@as(f64, 0.35), durationS(), 1e-9);
+    try std.testing.expect(duration_ms <= 50);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.05), durationS(), 1e-9);
+    try std.testing.expect(duration_ms < desk_fade.duration_ms);
     try std.testing.expectApproxEqAbs(@as(f64, 1), leftOf(0), 1e-9);
     try std.testing.expectApproxEqAbs(@as(f64, 0), leftOf(1), 1e-9);
-    // The same curve the shade blends on, so the two stay in step.
+    // The shade's curve (easeInOut), only shorter.
     const mid = desk_fade.keep(@divTrunc(desk_fade.duration_ms, 2)).?;
     try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(mid)) / 255.0, leftOf(0.5), 1.0 / 255.0);
 }

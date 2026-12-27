@@ -1,3 +1,4 @@
+# @parallel-unsafe - red beside other scripts and green alone on 2026-12-27 (T4634 due run), so it runs one at a time beside the workers (scripts/acceptance-parallel.ps1, T1960).
 # T3126 acceptance: a pane the user minimized into a blade is still a blade
 # after a relaunch (Mac a7fe3e9f8, `aRestoredWindowKeepsItsBlades`).
 #

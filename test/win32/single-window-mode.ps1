@@ -501,7 +501,9 @@ try {
             Start-Sleep -Milliseconds 100
         } while ((Get-Date) -lt $fadeDeadline)
         $hoN = @($since | Where-Object { $_ -match 'workspace hand-off surrender_us=' }).Count
-        $fadeStart = @($since | Where-Object { $_ -match 'workspace pane cross-fade started duration_ms=350' }).Count
+        # 50 ms since T4634 (the user's ceiling); 350 held the old panes up
+        # over the new workspace long enough to read as lag.
+        $fadeStart = @($since | Where-Object { $_ -match 'workspace pane cross-fade started duration_ms=50 ' }).Count
         $fadeEnd = @($since | Where-Object { $_ -match 'workspace pane cross-fade ended why=(done|superseded)' }).Count
         $fadeFail = @($since | Where-Object { $_ -match 'pane layer fade: ' }).Count
         # A leaving workspace with nothing in the window's tree (panes born

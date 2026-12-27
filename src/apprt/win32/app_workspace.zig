@@ -48,6 +48,8 @@ const FrameClock = @import("FrameClock.zig");
 const lab_plant = @import("lab_plant.zig");
 const window_mode = @import("window_mode.zig");
 const workspace_host = @import("workspace_host.zig");
+const switch_timing = @import("switch_timing.zig");
+const pane_layer_fade = @import("pane_layer_fade.zig");
 const PaneView = @import("PaneView.zig");
 const CloseUndo = @import("CloseUndo.zig");
 const Surface = @import("Surface.zig");
@@ -363,6 +365,17 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
                     af.timeouts,
                 });
             };
+            // From the user's side (T4634): click to the vblank that can
+            // carry the adopter's commit. Only a sidebar click is stamped.
+            if (self.switch_clicked_qpc != 0) {
+                const m = switch_timing.measure(self.switch_clicked_qpc);
+                self.switch_clicked_qpc = 0;
+                log.info("workspace switch timing click_to_commit_us={d} click_to_present_us={d} pane_fade_ms={d}", .{
+                    m.click_to_commit_us,
+                    m.click_to_present_us,
+                    pane_layer_fade.duration_ms,
+                });
+            }
             return true;
         },
     }
@@ -423,7 +436,7 @@ pub fn gotoWorkspaceTab(self: *App, window: *Window, raw: c_int) bool {
 /// Pointers are re-checked before use, never trusted.
 pub fn showWorkspaceLater(self: *App, window: *Window, pane: ?*PaneView) void {
     const first = self.pending_show == null;
-    self.pending_show = .{ .window = window, .pane = pane };
+    self.pending_show = .{ .window = window, .pane = pane, .clicked_qpc = switch_timing.nowQpc() };
     if (!first) return;
     const msg = self.msg_hwnd orelse {
         self.performPendingShow();
@@ -432,7 +445,7 @@ pub fn showWorkspaceLater(self: *App, window: *Window, pane: ?*PaneView) void {
     if (w32.PostMessageW(msg, WM_APP_SHOW_WORKSPACE, 0, 0) == 0) self.performPendingShow();
 }
 
-pub const PendingShow = struct { window: *Window, pane: ?*PaneView };
+pub const PendingShow = struct { window: *Window, pane: ?*PaneView, clicked_qpc: u64 = 0 };
 
 pub fn performPendingShow(self: *App) void {
     const req = self.pending_show orelse return;
@@ -440,6 +453,9 @@ pub fn performPendingShow(self: *App) void {
     // Asked again: the workspace (or the pane) may have closed meanwhile.
     if (!self.hasWindow(req.window) or req.window.closing) return;
     log.info("workspace switch from the sidebar name={s}", .{req.window.ipc_name orelse "?"});
+    // The hand-off this click causes is timed from the click (T4634).
+    self.switch_clicked_qpc = req.clicked_qpc;
+    defer self.switch_clicked_qpc = 0;
     if (req.pane) |p| {
         if (req.window.tabIndexOfPane(p) != null) {
             IpcHandlers.focusTarget(.{ .pane = p });

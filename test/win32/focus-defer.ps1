@@ -1,3 +1,4 @@
+# @timing-sensitive - its "+list answers within 8s" arm waits a bounded time for the GUI-thread listener, and box load from scripts beside it missed that bound on 2026-12-27 (T4634 due run; green alone), so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
 # T48 regression: deferred SetFocus (release GUI deadlock).
 #
 # The release GUI froze because SetFocus was called synchronously inside a
