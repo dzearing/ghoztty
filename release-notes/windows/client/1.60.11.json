@@ -1,0 +1,10 @@
+{
+  "version": "1.60.11",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Every window switch in the left nav now logs where its time goes, step by step." },
+        { "text": "Switching back to a recent workspace no longer wakes or re-renders its web and document viewers." }
+      ] }
+  ]
+}
