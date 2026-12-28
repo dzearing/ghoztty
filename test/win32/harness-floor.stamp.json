@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-28T07:47:15-08:00",
-    "commit":  "a6a4a10ecd",
+    "generated":  "2026-12-28T13:25:16-08:00",
+    "commit":  "ef70d7e70e",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/pane-sidebar-persist.ps1",
+                        "test/win32/pane-sidebar-scroll.ps1",
+                        "test/win32/switch-timing.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -480,11 +482,11 @@
                   "test/win32/pane-sidebar-hue.ps1":  "e16752438e73a0fba3b18501d6d4938a239099517bdf9c02dd4d87e0a8e9ff69",
                   "test/win32/pane-sidebar-icon-align.ps1":  "23827c46683eed9aa93182078f95c2bb72437c67e1053fc5efa18e220e45cf35",
                   "test/win32/pane-sidebar-motion-cost.ps1":  "39ed18d7a1201e444fee8a1b9e6d454ca72d9fb7bacfb6c2d8c22283f65e1277",
-                  "test/win32/pane-sidebar-persist.ps1":  "4c4e5f2fe8c46c138f74dfeea2d70dc56ea002b7708b8ca669b9143e83b848df",
+                  "test/win32/pane-sidebar-persist.ps1":  "506c895019676945b66434ecb233d9c428404bc5ecebd561bde41cb8cd6c7b57",
                   "test/win32/pane-sidebar-press-activate.ps1":  "f02873a2853c8d0ec5a32a59b958457373b9a54308de0721a39adc4736bd103a",
                   "test/win32/pane-sidebar-rename.ps1":  "59ae17ddcee0857665100f6091041c1a789e7bb60c23fd5f11a4c81d1fd55bdf",
                   "test/win32/pane-sidebar-resize.ps1":  "736c43a2c354a2dacccbd81efab765fc6f59fb661619e015a6a726bab5ae245a",
-                  "test/win32/pane-sidebar-scroll.ps1":  "05fb2dbd1baefcc0c43df849101bf9d9cd88feb04cde877394ce89e910e936a0",
+                  "test/win32/pane-sidebar-scroll.ps1":  "8245d1d44801913e39a05fdeb007f191eef6391f368b029994df45898a3fd9b4",
                   "test/win32/pane-sidebar-scroll-cost.ps1":  "132043fb58c27d2603a24a10c76f16a0a82921fe44eee42c4aeb7f2cf0395c15",
                   "test/win32/pane-sidebar-shared.ps1":  "54b5749bf565114ee78cef10a7957d4a81780b97fedb9be077c7a49eea95eb95",
                   "test/win32/pane-sidebar-this-window.ps1":  "fb2b905461e79f5eb709cf3201d22316e00598222df2a658283dee980dd12363",
@@ -627,7 +629,7 @@
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa",
                   "test/win32/side-pane-from-strip.ps1":  "34c57dd187e746e1eee3b38cb3cb7af8ebbdb748eaf053d9e5a421c68b8d2368",
                   "test/win32/single-instance-join.ps1":  "5b182fa1d110e5a2eb1cba34f90e80e4ff8dd811838b6d5c4c69de85c2f648f0",
-                  "test/win32/single-window-mode.ps1":  "03b570bd33732a507cdef460683d8f3e0dd664542034bb2e4b0d3f430a26f82f",
+                  "test/win32/single-window-mode.ps1":  "8ad5fba71bc5a5eb6b163116d5e3c59c36193c3b680d95ec4927b612bcecb451",
                   "test/win32/size-burst-canvas.ps1":  "c64c1f92290f8d5478d7e2d6a11e928d804f58088c05ed4bcfdf0f28c6e05ba0",
                   "test/win32/skip-visibility.ps1":  "535df534fe2f165041fb21354edc796bd58b97904b66445ac2629aadf4198dfd",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c",
@@ -655,6 +657,7 @@
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
                   "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
+                  "test/win32/switch-timing.ps1":  "6d20002bc33ad042506d52ba619175a39534fdf3f48afb5fd2b077e919c2a6f8",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",
                   "test/win32/tab-overview-action.ps1":  "9a71b7b9d7143020b74b002d289226c3475b2d062c50cea5102e859e4c452733",

@@ -1,18 +1,18 @@
 {
     "guard":  "window-close-memory",
     "script":  "test/win32/window-close-memory.ps1",
-    "generated":  "2026-12-28T07:27:51-08:00",
-    "commit":  "a6a4a10ecd",
+    "generated":  "2026-12-28T11:45:44-08:00",
+    "commit":  "ef70d7e70e",
     "uncommitted":  [
-                        "src/apprt/win32/window_lifecycle.zig"
+
                     ],
     "files":  {
                   "src/apprt/win32/PaneDesk.zig":  "fe226f1b3998b367bb77bb335db96391d773c9c223312f00f70c6cf26f134075",
-                  "src/apprt/win32/Surface.zig":  "9b4f066043a7bcc63d6a1d2daf7d26d7c64cdbc039859eeca92ee32e4676cdc3",
-                  "src/apprt/win32/Window.zig":  "5d802b29549f640ab178ed307be35c1c45e9275ea75779aed7307b36b51e6dce",
-                  "src/apprt/win32/window_close.zig":  "c6e36c6462bc41ea1dc4cfeaf5f16d5116bf72c340790c511b7977905cdbe702",
+                  "src/apprt/win32/Surface.zig":  "5b7b2b171c2301703b415bc12c9aa84153f94cc23275042c22d3d73f519603a1",
+                  "src/apprt/win32/Window.zig":  "001d23ad59fa8ea9b9f6d8dc6dcf3bacdf0e6e5f64d7eb8b1404ff2cdf1c35f5",
+                  "src/apprt/win32/window_close.zig":  "7f34398ac339c3e20095bcd242a3879c36383860f171b201f172f13016dc7361",
                   "src/apprt/win32/window_desk_paint.zig":  "304fbe3531fa4b6911f9080e9c0206b1ee6ae239ed167e8d6dedf26171cf2333",
-                  "src/apprt/win32/window_lifecycle.zig":  "65c794201f5a2082d3b98da0620c77bab77c3c50aa8d1b3f13c243ce360c8fd8",
+                  "src/apprt/win32/window_lifecycle.zig":  "d6367f8f2f1e30cb39af0c443a829861bc7912760c101af21356e1a884eb1a4f",
                   "src/apprt/win32/window_tab_close.zig":  "20fd15661868d39f12c12383a6de688196121217622b444911b7fc967429f6e4",
                   "src/apprt/win32/window_wndproc.zig":  "2bd29fedd51421835725105df3803464e406adfbb65909a2d7223e508d2c95bd",
                   "src/renderer/gl_comp_present.zig":  "43343b85206e819c592843f00b4d7ebf6a025d1681b445a15774fe934349cbbf",

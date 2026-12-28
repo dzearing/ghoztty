@@ -511,6 +511,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2774. unset = a changed-only desk paint is handed the window's invalid REGION as its own rects, which is what ships; set to `1` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion H goes red on the pre-T2774 shape (the region's bounding box, which on a window-edge step is most of the desk). Every other -Trace run leaves it unset."
         },
+        "GHOZTTY_SIDEBAR_GEOMETRY_LOG": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T4643: on a release build it only writes the sidebar's row-geometry log lines (always written in Debug), so switch-timing.ps1 can click real rows; unset = no lines, which is what every shipped launch runs."
+        },
         "GHOZTTY_SIDEBAR_CARD_REALLOC": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

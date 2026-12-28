@@ -7150,6 +7150,22 @@ $GuardTable = @(
             'src\apprt\win32\window_titles.zig'
         )
     },
+    # What a single-window switch costs from a real sidebar click (T4643).
+    # `switch-timing.ps1` is the only harness that clicks the all-windows list
+    # round four workspaces and reads the hand-off and click-to-present timing
+    # lines back; on a release build (-ExePath) it holds them to the user's
+    # 30/50 ms bar. A bare (Debug) run proves the lines and the release-build
+    # geometry gate still work, which is what this row guards.
+    [pscustomobject]@{
+        Name   = 'switch-timing'
+        Script = 'test\win32\switch-timing.ps1'
+        Stamp  = 'test\win32\switch-timing.stamp.json'
+        Covers = @(
+            'src\apprt\win32\switch_timing.zig',
+            'src\apprt\win32\handoff_profile.zig',
+            'test\win32\switch-timing.ps1'
+        )
+    },
     # Restart Pane with Shell (T3752, child of T3735). `restart-pane.ps1` is
     # the only harness that swaps a live pane's shell and reads back that the
     # pane kept its id and name while its process and session changed, and

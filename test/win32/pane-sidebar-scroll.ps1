@@ -1,3 +1,4 @@
+# @timing-sensitive - red beside other scripts (log waits miss under load), green alone (T4643 due sweep, 2026-12-28)
 # T1878 acceptance: the Windows pane sidebar scrolls. A list taller than the
 # column used to run off the bottom with no way to reach the rest; Mac's list
 # is a ScrollView, and in the all-windows scope its project headers are

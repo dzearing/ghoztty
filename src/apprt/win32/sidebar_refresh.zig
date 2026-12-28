@@ -351,7 +351,9 @@ pub fn rosterChanged(self: *PaneSidebar) void {
 pub fn logOutline(self: *PaneSidebar) void {
     if (self.mode == .hidden) return;
     if (!self.all_windows) return self.logRows();
+    // Laid out either way: the pass clamps the scroll offset.
     const l = self.currentLayout();
+    if (!geometryLogOn()) return;
     var buf: [4096]u8 = undefined;
     var fbs = std.io.fixedBufferStream(&buf);
     const w = fbs.writer();
@@ -435,7 +437,31 @@ pub fn logOutline(self: *PaneSidebar) void {
     // Whose sidebar this is (T2449): every window's logs this line, and the
     // rail's tiles are told apart per window.
     w.print(" win={d}", .{if (self.window.hwnd) |h| @intFromPtr(h) else 0}) catch {};
-    log.debug("pane sidebar outline {s}", .{fbs.getWritten()});
+    logGeometry("outline", fbs.getWritten());
+}
+
+/// Whether the geometry lines (`pane sidebar outline` / `rows`) are written:
+/// always in a Debug build (`builtin.mode`, not `is_debug`, which ReleaseSafe
+/// shares while its log level drops debug lines), and in any other only under
+/// `GHOZTTY_SIDEBAR_GEOMETRY_LOG` (T4643), so a release-build timing harness
+/// can click real rows. Read once; off, the line is never even formatted.
+var geometry_log_cache: ?bool = null;
+pub fn geometryLogOn() bool {
+    if (builtin.mode == .Debug) return true;
+    if (geometry_log_cache) |on| return on;
+    const on = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_SIDEBAR_GEOMETRY_LOG");
+    geometry_log_cache = on;
+    return on;
+}
+
+/// One geometry line: debug level in a Debug build, as before; info under
+/// the release gate, since a release build compiles debug lines out.
+fn logGeometry(comptime what: []const u8, text: []const u8) void {
+    if (builtin.mode == .Debug) {
+        log.debug("pane sidebar " ++ what ++ " {s}", .{text});
+    } else {
+        log.info("pane sidebar " ++ what ++ " {s}", .{text});
+    }
 }
 
 /// The collapse/expand toggle on a geometry line (T2289): its center, and
@@ -525,6 +551,7 @@ pub fn headDrawnSelection(self: *const PaneSidebar, hd: pane_sidebar.Head, g: Gr
 
 pub fn logRows(self: *PaneSidebar) void {
     const l = self.currentLayout();
+    if (!geometryLogOn()) return;
     var buf: [4096]u8 = undefined;
     var fbs = std.io.fixedBufferStream(&buf);
     const w = fbs.writer();
@@ -573,7 +600,7 @@ pub fn logRows(self: *PaneSidebar) void {
     if (l.drop_slot) |sl| {
         w.print(" tray={d},{d} cap={d} wr={d},{d},{d},{d}", .{ sl.centerX(), sl.centerY(), @intFromBool(l.stashed_caption != null), sl.left, sl.top, sl.right, sl.bottom }) catch {};
     } else w.writeAll(" tray=-") catch {};
-    log.debug("pane sidebar rows {s}", .{fbs.getWritten()});
+    logGeometry("rows", fbs.getWritten());
 }
 
 /// The roster's activity marks, logged when the tally moves: how many rows
@@ -888,17 +915,21 @@ pub fn refreshAll(self: *PaneSidebar) void {
     const nl = outline.buildLines(specs[0..np], &lines);
     self.lines.appendSlice(self.alloc, lines[0..nl]) catch {};
     // The order, for the acceptance script: `project/worktree` or the name.
-    var ob: [1024]u8 = undefined;
-    var ofs = std.io.fixedBufferStream(&ob);
-    for (placed[0..np], 0..) |p, gi| {
-        const sep: []const u8 = if (gi == 0) "" else "|";
-        if (p.project) |pr| {
-            ofs.writer().print("{s}{s}/{s}", .{ sep, pr, p.label }) catch break;
-        } else ofs.writer().print("{s}{s}", .{ sep, p.label }) catch break;
+    if (geometryLogOn()) {
+        var ob: [1024]u8 = undefined;
+        var ofs = std.io.fixedBufferStream(&ob);
+        for (placed[0..np], 0..) |p, gi| {
+            const sep: []const u8 = if (gi == 0) "" else "|";
+            if (p.project) |pr| {
+                ofs.writer().print("{s}{s}/{s}", .{ sep, pr, p.label }) catch break;
+            } else ofs.writer().print("{s}{s}", .{ sep, p.label }) catch break;
+        }
+        const terms = if (query) |q| countTerms(q) else 0;
+        var folds: usize = 0;
+        for (specs[0..np]) |s| folds += @intFromBool(s.folded);
+        var gb: [1200]u8 = undefined;
+        const gl = std.fmt.bufPrint(&gb, "groups={d} panes={d} lines={d} search={d} windows={d} folded={d} order={s}", .{ np, nv, nl, terms, n_all, folds, ofs.getWritten() }) catch "";
+        logGeometry("all-windows", gl);
     }
-    const terms = if (query) |q| countTerms(q) else 0;
-    var folds: usize = 0;
-    for (specs[0..np]) |s| folds += @intFromBool(s.folded);
-    log.debug("pane sidebar all-windows groups={d} panes={d} lines={d} search={d} windows={d} folded={d} order={s}", .{ np, nv, nl, terms, n_all, folds, ofs.getWritten() });
     self.rosterChanged();
 }

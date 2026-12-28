@@ -1,10 +1,11 @@
 {
     "guard":  "pane-sidebar-persist",
     "script":  "test/win32/pane-sidebar-persist.ps1",
-    "generated":  "2026-12-27T18:36:21-08:00",
-    "commit":  "2f5cffe807",
+    "generated":  "2026-12-28T11:47:15-08:00",
+    "commit":  "ef70d7e70e",
     "uncommitted":  [
-                        "src/apprt/win32/sidebar_lifecycle.zig"
+                        "src/apprt/win32/sidebar_refresh.zig",
+                        "test/win32/pane-sidebar-persist.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_prefs.zig":  "c6c6222834e78f0381e07b29ef8b5cd66a1bb91102ba9185b918239525f77cd8",
@@ -21,13 +22,13 @@
                   "src/apprt/win32/sidebar_paint_heads.zig":  "8fcc27fc6b3e16a46754d7dfd0ef59b2ca544a1d56b5fc92cedc11cd68205b3f",
                   "src/apprt/win32/sidebar_paint_rows.zig":  "281294859487021520fc878d9443775fdaeb40df10a506acadc1199b2555ab3c",
                   "src/apprt/win32/sidebar_paint_tiles.zig":  "6f82bd4d45c87f6003366d3ac7d94c429fcfd3f5a68bb197860e474a704a472c",
-                  "src/apprt/win32/sidebar_refresh.zig":  "f3b0ba01dd074e90f16a57e663bced5f8898b5295ccef2c4765b8ff24b015a49",
+                  "src/apprt/win32/sidebar_refresh.zig":  "6fc7205529b0b8bfa02e4f43db09bcd7c0cfa2410d96994b2ee7381a10ee8f79",
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
-                  "test/win32/pane-sidebar-persist.ps1":  "4c4e5f2fe8c46c138f74dfeea2d70dc56ea002b7708b8ca669b9143e83b848df"
+                  "test/win32/pane-sidebar-persist.ps1":  "506c895019676945b66434ecb233d9c428404bc5ecebd561bde41cb8cd6c7b57"
               },
     "code":  {
-                 "test/win32/pane-sidebar-persist.ps1":  "code1:f84a0b0f2675e16a23f62db844d24b0b32f3619b0246904cb8a66fc69387682f"
+                 "test/win32/pane-sidebar-persist.ps1":  "code1:25066cbb6e0f7f485733ce306362dda352964f91520416e5229fdc4d28111fe5"
              }
 }

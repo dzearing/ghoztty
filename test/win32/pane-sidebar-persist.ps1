@@ -1,3 +1,4 @@
+# @timing-sensitive - red beside other scripts (launch and log waits miss under load), green alone (T4643 due sweep, 2026-12-28)
 # T1847 acceptance: the pane sidebar's pin, hidden flag and width survive a
 # restart (Mac `PaneSidebarState` keeps the new-window defaults in
 # UserDefaults, and `SessionLayoutManifest` records each window's pin and
