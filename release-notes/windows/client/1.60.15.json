@@ -1,0 +1,9 @@
+{
+  "version": "1.60.15",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Switching workspaces in single-window mode no longer moves panes between windows." }
+      ] }
+  ]
+}
