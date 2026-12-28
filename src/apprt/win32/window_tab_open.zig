@@ -440,8 +440,8 @@ pub fn addViewerTab(self: *Window, open: ViewerPane.Open) !*PaneView {
 /// the tab is up.
 pub fn createViewerPane(self: *Window, open: ViewerPane.Open) !*ViewerPane {
     const alloc = self.app.core_app.alloc;
-    // A parked workspace (T3191) creates its panes under the park host.
-    const hwnd = self.hwnd orelse self.app.parkHost() orelse return error.WindowClosing;
+    // A parked workspace (T3191) creates its panes beside its others (T4641).
+    const hwnd = self.paneParent(null) orelse return error.WindowClosing;
     const viewer = try ViewerPane.create(alloc, self);
     // T591: before the host window, the navigation and `start` — a restored
     // viewer must never be observable under the id `create` just generated.

@@ -59,8 +59,8 @@ const log = Window.log;
 /// so they are handed to the destination explicitly, or they would die with
 /// the window the pane left.
 pub fn adoptPane(view: *PaneView, dest: *Window) void {
-    // A parked workspace's panes live under the park host (T3191).
-    const dest_hwnd = dest.hwnd orelse dest.app.parkHost() orelse return;
+    // A parked workspace's panes live beside its others (T3191, T4641).
+    const dest_hwnd = dest.paneParent(view.hwnd()) orelse return;
     if (view.hwnd()) |h| {
         if (w32.SetParent(h, dest_hwnd) == null) {
             log.warn("pane re-parent failed pane={s}", .{view.paneId()});
@@ -158,8 +158,34 @@ pub fn eachPane(self: *Window, ctx: anytype, comptime f: fn (@TypeOf(ctx), *Pane
     }
 }
 
+/// The HWND a new or arriving pane of this workspace is made a child of: its
+/// window, or - parked - wherever its other panes are (T4641). A workspace
+/// parked by a switch keeps them in the shared window and one born parked in
+/// the park host, and a layout pass batches its panes' moves, which Windows
+/// only does for siblings. `except` is the arriving pane itself.
+pub fn paneParent(self: *Window, except: ?w32.HWND) ?w32.HWND {
+    if (self.hwnd) |h| return h;
+    for (0..self.tab_count) |t| {
+        var it = self.tab_trees[t].iterator();
+        while (it.next()) |entry| {
+            const h = entry.view.hwnd() orelse continue;
+            if (except != null and h == except.?) continue;
+            if (w32.GetParent(h)) |p| return p;
+        }
+    }
+    return self.app.parkHost();
+}
+
 pub fn reparentPane(parent: w32.HWND, view: *PaneView) void {
     const h = view.hwnd() orelse return;
+    // Already there (T4641): a workspace parked by a switch keeps its panes
+    // in the shared window, so adopting it back moves nothing. Its popups are
+    // still checked: one made while it was parked may name another owner, and
+    // re-owning touches only those that do.
+    if (w32.GetParent(h) == parent) {
+        view.reownPopups();
+        return;
+    }
     if (w32.SetParent(h, parent) == null)
         log.warn("workspace pane re-parent failed pane={s}", .{view.paneId()});
     // Its popups follow it to the new top-level (T3202): left owned by the
@@ -243,6 +269,41 @@ pub fn refreshPaneDpi(_: void, view: *PaneView) void {
     if (view.surface()) |surf| surf.handleDpiChange(null);
 }
 
+/// The same, for a pane coming on show in a window at `scale` (T4641): only
+/// one whose scale is not the window's re-reads it - the window moved monitor
+/// while it was parked, or it came from another window. `handleDpiChange`
+/// rebuilds every popup font, so running it for each pane cost every switch.
+fn refreshPaneDpiIfStale(scale: f32, view: *PaneView) void {
+    const surf = view.surface() orelse return;
+    if (surf.scale == scale) return;
+    surf.handleDpiChange(null);
+}
+
+/// The shared window is about to be destroyed (T4641): every parked
+/// workspace's panes and presenter that live in it as hidden children move to
+/// the park host first, or Windows would destroy them - and their popups,
+/// owned by the shared window - with it. Run by every path that destroys the
+/// window of a workspace (`closeNow`, `deinit`).
+pub fn evacuateParked(self: *Window) void {
+    const hwnd = self.hwnd orelse return;
+    var moved: usize = 0;
+    for (self.app.windows.items) |w| {
+        if (w == self or !w.isParked()) continue;
+        const park = self.app.parkHost() orelse return;
+        const Ctx = struct { from: w32.HWND, to: w32.HWND, n: *usize };
+        w.eachPane(Ctx{ .from = hwnd, .to = park, .n = &moved }, struct {
+            fn f(c: Ctx, view: *PaneView) void {
+                const h = view.hwnd() orelse return;
+                if (w32.GetParent(h) != c.from) return;
+                reparentPane(c.to, view);
+                c.n.* += 1;
+            }
+        }.f);
+        if (w.presenter) |p| if (p.parent == hwnd) p.reparent(park);
+    }
+    if (moved > 0) log.info("shared window closing: parked panes moved to the park host n={d}", .{moved});
+}
+
 /// Hand the window-sized paint buffers out of this controller (T3304): its
 /// own fields are left empty, so the `releaseWindowBound` that follows frees
 /// nothing the adopter is about to use.
@@ -293,11 +354,12 @@ pub fn paintBufferBuilds(self: *const Window) u32 {
 }
 
 /// Give the shared window up (Mac `surrenderWindow`): this workspace parks.
-/// Its panes go hidden under `park`, everything it built against the HWND
-/// (chrome, sidebar, timers, fonts) is released, and `hwnd` becomes null.
-/// Returns the HWND and the state that goes with it, for the adopter; null
-/// when this controller has no window.
-pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, bound: WindowBound } {
+/// Its panes go hidden where they are, as children of the window the adopter
+/// takes (T4641), everything it built against the HWND (chrome, sidebar,
+/// timers, fonts) is released, and `hwnd` becomes null. Returns the HWND and
+/// the state that goes with it, for the adopter; null when this controller
+/// has no window.
+pub fn surrenderWindow(self: *Window) ?struct { hwnd: w32.HWND, bound: WindowBound } {
     const hwnd = self.hwnd orelse return null;
     // Nothing the teardown below commits reaches the screen (T4607): the
     // leaving frame stays up until the adopter's first one replaces it.
@@ -358,14 +420,17 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     // back their render targets and draw nothing while parked).
     self.eachPane({}, parkPaneHidden);
     prof.lap(.s_park_hidden);
-    self.eachPane(park, reparentPane);
+    // They stay children of this window (T4641): a switch only flips what is
+    // shown. Re-parented to the park host and back, with their popups and a
+    // DPI refresh, it cost up to 50 ms with a web viewer in the workspace.
+    // `evacuateParked` moves them out if the window itself is destroyed.
     prof.lap(.s_reparent);
 
     // The window presenter is the workspace's, not the window's (T3195): its
     // panes' contexts are in its share group and their links name it, and
     // nothing re-links a pane to another presenter. Destroyed here, as it
     // was, the panes came back on show handing their frames to nobody. It
-    // parks with them, its region empty behind their hidden windows.
+    // parks with them, hidden in place, with nothing to compose (T4641).
     const keep = self.presenter;
     self.presenter = null;
     bound.buffers = self.giveBuffers();
@@ -373,7 +438,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     if (bound.chrome_host) |*h| chrome_host_handoff.resetForAdopter(h);
     prof.lap(.s_release_bound);
     self.presenter = keep;
-    if (keep) |p| p.reparent(park);
+    if (keep) |p| p.park();
     prof.lap(.s_presenter);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
     self.hwnd = null;
@@ -441,14 +506,17 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.syncTranslucency();
     prof.lap(.a_translucency);
 
+    // Panes parked by a switch are in this window already (T4641); one born
+    // parked, or moved here parked, comes in from the park host.
     self.eachPane(hwnd, reparentPane);
     prof.lap(.a_reparent);
-    // Its presenter comes in with its panes (T3195); the layout pass below
-    // re-places it over them.
-    if (self.presenter) |p| p.reparent(hwnd);
+    // Its presenter comes on show with its panes (T3195); the layout pass
+    // below re-places it over them.
+    if (self.presenter) |p| p.unpark(hwnd);
     prof.lap(.a_presenter);
-    // A parked pane kept the DPI of the window it was last in.
-    self.eachPane({}, refreshPaneDpi);
+    // A parked pane kept the DPI of the window it was last in, which is
+    // this one's unless the window changed monitor meanwhile.
+    self.eachPane(self.scale, refreshPaneDpiIfStale);
     prof.lap(.a_dpi);
 
     // The strip depends on this workspace's tabs. The frame does not: the
@@ -560,7 +628,7 @@ pub fn promoteToOwnWindow(self: *Window) !void {
     const hwnd = self.hwnd orelse return error.Win32Error;
     self.eachPane(hwnd, reparentPane);
     // Its presenter, parked with the panes, comes out with them (T3195).
-    if (self.presenter) |p| p.reparent(hwnd);
+    if (self.presenter) |p| p.unpark(hwnd);
     self.eachPane(self, layerArrivingPane);
     self.eachPane({}, refreshPaneDpi);
     self.updateTabBarVisibility();

@@ -812,6 +812,10 @@ pub fn terminate(self: *App) void {
     // Deinit and free all Window containers.
     markTeardown(.windows);
     const alloc = self.core_app.alloc;
+    // Parked workspaces keep their panes in the shared window (T4641), which
+    // the first deinit below may destroy: every one moves to the park host
+    // while all the windows are still alive to be asked.
+    for (self.windows.items) |window| window.evacuateParked();
     for (self.windows.items) |window| {
         window.deinit();
         alloc.destroy(window);

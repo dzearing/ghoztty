@@ -430,6 +430,8 @@ pub fn closeNow(self: *Window) void {
 
     // Now safe to destroy the parent HWND (children already cleaned up).
     if (self.hwnd) |hwnd| {
+        // Parked workspaces' panes live in it (T4641): out first.
+        self.evacuateParked();
         _ = w32.DestroyWindow(hwnd);
     } else if (in_place or self.closed_workspace) {
         // No HWND to send WM_DESTROY: the same teardown, run directly (the

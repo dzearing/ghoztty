@@ -2214,7 +2214,9 @@ try {
     if ($app) {
         function Pres-Ok($row) { return ($row -and $row.presenter -and $row.presenter_home -and [int]$row.pres_linked -eq [int]$row.panes -and [int]$row.pres_orphaned -eq 0) }
         function Pres-Say($row) { return "presenter=$($row.presenter) home=$($row.presenter_home) linked=$($row.pres_linked)/$($row.panes) orphaned=$($row.pres_orphaned)" }
-        function Shared-Presenters { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyPresenter') }
+        # The presenters ON SHOW in the shared window: a workspace parked by a
+        # switch keeps its presenter there, hidden (T4641).
+        function Shared-Presenters { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyPresenter' | Where-Object { $_.Visible }) }
         $ws = Wait-Ws { param($s) $s -and @($s.data.workspaces).Count -eq 1 -and [int](@($s.data.workspaces)[0].pres_linked) -ge 1 }
         $first = [string]$ws.data.active
         $shared = [int64](@($ws.data.workspaces)[0].hwnd)

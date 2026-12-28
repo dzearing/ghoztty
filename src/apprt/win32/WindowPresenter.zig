@@ -61,6 +61,11 @@ pub const MAX_PANES = 64;
 
 hwnd: w32.HWND,
 parent: w32.HWND,
+/// Its workspace is parked (T4641): the presenter stays a hidden child of the
+/// shared window, beside the workspace on show, and `sync` walks nothing - the
+/// visible terminals in that window are the other workspace's, never this
+/// presenter's to compose.
+parked: bool = false,
 /// Auto-reset: one wake per batch of reasons, however many arrived.
 wake: w32.HANDLE,
 /// Manual-reset: the thread has finished creating its context (or failed).
@@ -631,6 +636,41 @@ pub fn reparent(self: *WindowPresenter, parent: w32.HWND) void {
     self.sync();
 }
 
+/// Its workspace parks without leaving the shared window (T4641): hidden in
+/// place, with nothing to compose. Before, it was re-parented to the park
+/// host and back on every switch, each move with a full `sync` (11-15 ms of a
+/// hand-off).
+pub fn park(self: *WindowPresenter) void {
+    if (self.parked) return;
+    self.parked = true;
+    _ = w32.ShowWindow(self.hwnd, w32.SW_HIDE);
+    // What `sync` would leave with no pane to compose, without its move,
+    // region and Debug self-check: hidden, none of that is seen, and the
+    // layout pass on show sets all three again.
+    self.mutex.lock();
+    self.pane_len = 0;
+    for (self.links.items) |l| {
+        l.composed.store(false, .seq_cst);
+        if (l.drop_owed.load(.acquire) and l.armed.load(.acquire)) l.surface.wakeRenderer();
+    }
+    self.mutex.unlock();
+    self.requestCompose();
+}
+
+/// Its workspace is on show in `parent` again (T4641). Re-parented only when
+/// it was somewhere else (born parked under the park host, or evacuated
+/// there); the layout pass that follows places and composes it.
+pub fn unpark(self: *WindowPresenter, parent: w32.HWND) void {
+    if (self.parent != parent) {
+        if (w32.SetParent(self.hwnd, parent) == null) {
+            log.warn("window presenter: re-parent failed", .{});
+        } else self.parent = parent;
+    }
+    if (!self.parked) return;
+    self.parked = false;
+    _ = w32.ShowWindow(self.hwnd, w32.SW_SHOWNA);
+}
+
 /// Ask the thread for a compose.
 pub fn requestCompose(self: *WindowPresenter) void {
     _ = w32.SetEvent(self.wake);
@@ -669,7 +709,8 @@ pub fn sync(self: *WindowPresenter) void {
     // Owned by the window once `SetWindowRgn` takes it, below.
     const rgn = w32.CreateRectRgn(0, 0, 0, 0);
 
-    var child = w32.GetWindow(self.parent, w32.GW_CHILD);
+    // Parked (T4641): its parent's children are the workspace on show's.
+    var child = if (self.parked) null else w32.GetWindow(self.parent, w32.GW_CHILD);
     while (child) |c| : (child = w32.GetWindow(c, w32.GW_HWNDNEXT)) {
         const kind: core.ZChild = if (c == self.hwnd) .presenter else if (isTerminal(c)) .terminal else .other;
         if (walk_len < walk.len) {
@@ -707,6 +748,8 @@ pub fn sync(self: *WindowPresenter) void {
         .top => {},
         .after => |i| insert = walk_hwnd[i],
     }
+    // A parked presenter is hidden and keeps its place in the z-order.
+    if (self.parked) zorder = false;
     const flags: u32 = w32.SWP_NOACTIVATE | w32.SWP_NOOWNERZORDER | w32.SWP_NOREDRAW |
         (if (zorder) 0 else w32.SWP_NOZORDER);
     _ = w32.SetWindowPos(self.hwnd, insert, 0, 0, cw, ch, flags);

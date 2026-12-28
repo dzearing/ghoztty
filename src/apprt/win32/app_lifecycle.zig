@@ -224,6 +224,10 @@ pub fn deferSetFocus(hwnd: w32.HWND) void {
 /// next genuine activation of its window.
 pub fn performDeferredFocus(hwnd: w32.HWND) void {
     const root = w32.GetAncestor(hwnd, w32.GA_ROOT) orelse return;
+    // A pane of a parked workspace is a hidden child of the shared window
+    // (T4641), whose root is the active window: a focus queued for it before
+    // the switch would put the caret in a pane nobody can see.
+    if (w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) return;
     if (!window_active.shouldForwardFocus(
         w32.activation(),
         @intFromPtr(root),

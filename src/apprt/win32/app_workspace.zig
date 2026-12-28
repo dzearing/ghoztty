@@ -336,14 +336,15 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
         .already, .own_window => return target.hwnd != null,
         .load_first => return false,
         .hand_off => |ho| {
-            const park = self.parkHost() orelse return false;
+            // Nothing parks without a park host to fall back on (T4641).
+            if (self.parkHost() == null) return false;
             // Mac `leavingShade`: the adopter fades from it (T3183).
             const leaving = ho.from.desk_variant;
             // What a switch costs (T3304, PA-W20): the two halves timed
             // apart, so a regression names the side that grew.
             handoff_profile.begin();
             const t0 = std.time.Instant.now() catch null;
-            const given = ho.from.surrenderWindow(park) orelse {
+            const given = ho.from.surrenderWindow() orelse {
                 log.warn("workspace hand-off: the one on show had no window", .{});
                 return false;
             };
@@ -549,8 +550,8 @@ pub fn closeWorkspace(self: *App, window: *Window) WorkspaceClose {
             return .in_place;
         },
         .hand_to => |next| {
-            const park = self.parkHost() orelse return .in_place;
-            if (window.surrenderWindow(park)) |given| {
+            if (self.parkHost() == null) return .in_place;
+            if (window.surrenderWindow()) |given| {
                 next.adoptWindow(given.hwnd, given.bound, window.desk_variant);
                 PaneSidebar.refreshScopes(self.windows.items, null);
                 log.info("workspace close handed the window to name={s}", .{next.ipc_name orelse "?"});

@@ -729,6 +729,8 @@ pub fn deinit(self: *Window) void {
 
     // Clear GWLP_USERDATA before destroying to prevent stale pointer access.
     if (self.hwnd) |hwnd| {
+        // A quit has moved any parked workspace's panes out of it already
+        // (T4641, `App` teardown); here the list may hold freed windows.
         _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
         _ = w32.DestroyWindow(hwnd);
         self.hwnd = null;
