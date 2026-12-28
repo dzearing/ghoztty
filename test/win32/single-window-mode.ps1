@@ -467,13 +467,6 @@ try {
         $hoLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off surrender_us=' })
         $hoWaited = @($hoLines | Where-Object { $_ -notmatch 'adopt_resized=0 adopt_frame_waits=0 adopt_frame_timeouts=0' })
         Assert ($hoLines.Count -eq 4 -and $hoWaited.Count -eq 0) "B4c: four hand-offs, none resizing a pane or waiting on a frame ($($hoLines.Count) lines, $($hoWaited.Count) waited: $(@($hoWaited | ForEach-Object { $_ -replace '^.*hand-off ', '' }) -join ' | '))"
-        # B4n (T4642): the leaving panes' windows are hidden AFTER the
-        # adopter's commit (late_hide), so the surrender's park makes no
-        # window-manager call and stays far under its 3 ms budget. Each hide
-        # there cost 2-4 ms, 5-10 ms a switch, ahead of the adopter's paint.
-        $stLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off steps ' })
-        $stSlow = @($stLines | Where-Object { -not ($_ -match 's_park_hidden=(\d+) ' -and [int64]$Matches[1] -le 3000 -and $_ -match ' late_hide=\d+') })
-        Assert ($stLines.Count -eq 4 -and $stSlow.Count -eq 0) "B4n: every hand-off parked its panes in under 3 ms and hid their windows after the commit ($($stLines.Count) step lines, $($stSlow.Count) slow or without late_hide: $(@($stSlow | ForEach-Object { if ($_ -match 's_park_hidden=\d+') { $Matches[0] } else { 'no s_park_hidden' } }) -join ' | '))"
         # B4k (T4640): a workspace coming back keeps its desk picture, so its
         # adoption paints the desk from the memo instead of composing it - and
         # still uploads the whole desk into the host, whose desk surface went
@@ -2221,9 +2214,7 @@ try {
     if ($app) {
         function Pres-Ok($row) { return ($row -and $row.presenter -and $row.presenter_home -and [int]$row.pres_linked -eq [int]$row.panes -and [int]$row.pres_orphaned -eq 0) }
         function Pres-Say($row) { return "presenter=$($row.presenter) home=$($row.presenter_home) linked=$($row.pres_linked)/$($row.panes) orphaned=$($row.pres_orphaned)" }
-        # The presenters ON SHOW in the shared window: a workspace parked by a
-        # switch keeps its presenter there, hidden (T4641).
-        function Shared-Presenters { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyPresenter' | Where-Object { $_.Visible }) }
+        function Shared-Presenters { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyPresenter') }
         $ws = Wait-Ws { param($s) $s -and @($s.data.workspaces).Count -eq 1 -and [int](@($s.data.workspaces)[0].pres_linked) -ge 1 }
         $first = [string]$ws.data.active
         $shared = [int64](@($ws.data.workspaces)[0].hwnd)

@@ -50,7 +50,6 @@ const window_mode = @import("window_mode.zig");
 const workspace_host = @import("workspace_host.zig");
 const switch_timing = @import("switch_timing.zig");
 const handoff_profile = @import("handoff_profile.zig");
-const window_pane_handoff = @import("window_pane_handoff.zig");
 const pane_layer_fade = @import("pane_layer_fade.zig");
 const PaneView = @import("PaneView.zig");
 const CloseUndo = @import("CloseUndo.zig");
@@ -337,24 +336,19 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
         .already, .own_window => return target.hwnd != null,
         .load_first => return false,
         .hand_off => |ho| {
-            // Nothing parks without a park host to fall back on (T4641).
-            if (self.parkHost() == null) return false;
+            const park = self.parkHost() orelse return false;
             // Mac `leavingShade`: the adopter fades from it (T3183).
             const leaving = ho.from.desk_variant;
             // What a switch costs (T3304, PA-W20): the two halves timed
             // apart, so a regression names the side that grew.
             handoff_profile.begin();
             const t0 = std.time.Instant.now() catch null;
-            const given = ho.from.surrenderWindow() orelse {
+            const given = ho.from.surrenderWindow(park) orelse {
                 log.warn("workspace hand-off: the one on show had no window", .{});
                 return false;
             };
             const t1 = std.time.Instant.now() catch null;
             ho.to.adoptWindow(given.hwnd, given.bound, leaving);
-            // The leaving panes' windows go off screen now, after the
-            // adopter's commit (T4642).
-            window_pane_handoff.finishParkHide();
-            handoff_profile.lap(.late_hide);
             PaneSidebar.refreshScopes(self.windows.items, null);
             self.refreshWindowActivity();
             self.markLayoutDirty();
@@ -381,9 +375,6 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             log.info("workspace hand-off steps {s}", .{handoff_profile.current.format(&steps_buf)});
             // And inside its biggest step, the adopt's show-tab pass (T4640).
             log.info("workspace hand-off show_tab {s}", .{handoff_profile.show.format(&steps_buf)});
-            // And inside the leaving panes' park (T4642).
-            log.info("workspace hand-off park {s}", .{handoff_profile.park.format(&steps_buf)});
-            handoff_profile.park.end();
             // And what it made the viewer pages redo (T4636): a retained
             // workspace coming back reads navs=0 wakes=0.
             var counts_buf: [384]u8 = undefined;
@@ -558,10 +549,9 @@ pub fn closeWorkspace(self: *App, window: *Window) WorkspaceClose {
             return .in_place;
         },
         .hand_to => |next| {
-            if (self.parkHost() == null) return .in_place;
-            if (window.surrenderWindow()) |given| {
+            const park = self.parkHost() orelse return .in_place;
+            if (window.surrenderWindow(park)) |given| {
                 next.adoptWindow(given.hwnd, given.bound, window.desk_variant);
-                window_pane_handoff.finishParkHide();
                 PaneSidebar.refreshScopes(self.windows.items, null);
                 log.info("workspace close handed the window to name={s}", .{next.ipc_name orelse "?"});
             } else if (next.hwnd == null) {

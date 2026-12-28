@@ -1082,8 +1082,8 @@ fn initOnce(
     );
 
     // Create a WS_CHILD window inside the parent Window container.
-    // A parked workspace (T3191) creates its panes beside its others (T4641).
-    const parent_hwnd = parent.paneParent(null) orelse return error.Win32Error;
+    // A parked workspace (T3191) creates its panes under the park host.
+    const parent_hwnd = parent.hwnd orelse parent.app.parkHost() orelse return error.Win32Error;
     const sr = parent.surfaceRect();
     // WS_CLIPSIBLINGS is the other half of the container's WS_CLIPCHILDREN
     // (T1031): a layout pass moves several panes, and without it a pane that

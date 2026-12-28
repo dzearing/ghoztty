@@ -681,8 +681,6 @@ pub fn setRemoteDialed(self: *Window, dialed: RemoteDialed) void {
 
 /// Deinitialize the Window: close all tabs, delete font, destroy HWND.
 pub fn deinit(self: *Window) void {
-    // A pane hide owed to it after a hand-off (T4642) names it no longer.
-    window_pane_handoff.forgetParkHide(self);
     // A drag's composition thread holds the window's device (T2770).
     self.compDragThreadStop();
     // The window's dialogs go first, while its HWND is still alive.
@@ -731,8 +729,6 @@ pub fn deinit(self: *Window) void {
 
     // Clear GWLP_USERDATA before destroying to prevent stale pointer access.
     if (self.hwnd) |hwnd| {
-        // A quit has moved any parked workspace's panes out of it already
-        // (T4641, `App` teardown); here the list may hold freed windows.
         _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
         _ = w32.DestroyWindow(hwnd);
         self.hwnd = null;

@@ -33,9 +33,6 @@ pub const Step = enum {
     a_redraw,
     a_release,
     // App.showWorkspace, after the adopt
-    /// The leaving panes' windows and popups hidden, after the adopter's
-    /// commit (T4642, `finishParkHide`).
-    late_hide,
     after,
 };
 
@@ -89,18 +86,6 @@ pub const ShowStep = enum {
     st_warm,
 };
 
-/// Inside `s_park_hidden` (T4642): each leaving pane's park, summed over the
-/// workspace's panes. Logged as the `workspace hand-off park` line. Its
-/// windows' hides are not in it: they run after the adopter's commit, as
-/// the hand-off's `late_hide` step.
-pub const ParkStep = enum {
-    /// The pane told it is hidden (render targets, renderer occlusion).
-    p_visible,
-    /// Its pictures out of the window's tree (T4425): a terminal's visual,
-    /// a viewer's page.
-    p_pictures,
-};
-
 /// Per-step microseconds for one run of `E`'s steps.
 pub fn Laps(comptime E: type) type {
     const n = @typeInfo(E).@"enum".fields.len;
@@ -150,20 +135,6 @@ pub var current: Profile = .{};
 /// The adopt's show-tab pass in flight (or the last one). Armed only between
 /// `showBegin` and `showEnd`, so every other layout's laps are no-ops.
 pub var show: Laps(ShowStep) = .{};
-
-/// The leaving panes' park in flight (or the last one), armed by `begin`.
-pub var park: Laps(ParkStep) = .{};
-
-/// Mark the start of one pane's park: the time since the last lap is not
-/// charged, so the walk between panes does not count.
-pub fn parkMark() void {
-    if (park.last == null) return;
-    park.last = std.time.Instant.now() catch null;
-}
-
-pub fn parkLap(step: ParkStep) void {
-    park.lap(step);
-}
 
 pub fn showBegin() void {
     show.begin();
@@ -227,7 +198,6 @@ pub fn count(c: Count) void {
 /// Start a hand-off: the step clock and the per-switch counts both reset.
 pub fn begin() void {
     current.begin();
-    park.begin();
     counts = .{};
 }
 

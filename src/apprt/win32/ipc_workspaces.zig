@@ -260,14 +260,8 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             jws.objectField("presenter") catch break :write;
             jws.write(w.presenter != null) catch break :write;
             jws.objectField("presenter_home") catch break :write;
-            // Parked by a switch, it stays hidden in the shared window
-            // (T4641); born parked or evacuated, it is under the park host.
             const home = w.hwnd orelse app.park_host;
-            const at_home = if (w.presenter) |p| blk: {
-                if (w32.GetParent(p.hwnd) != p.parent) break :blk false;
-                if (home) |h| if (p.parent == h) break :blk true;
-                break :blk w.hwnd == null and p.parked;
-            } else false;
+            const at_home = if (w.presenter) |p| (if (home) |h| p.parent == h and w32.GetParent(p.hwnd) == h else false) else false;
             jws.write(at_home) catch break :write;
             jws.objectField("pres_linked") catch break :write;
             jws.write(d.pres_linked) catch break :write;
