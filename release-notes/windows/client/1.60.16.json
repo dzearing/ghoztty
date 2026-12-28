@@ -1,0 +1,9 @@
+{
+  "version": "1.60.16",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "Switching workspaces in single-window mode no longer hides the old panes' windows before the new workspace paints." }
+      ] }
+  ]
+}
