@@ -778,6 +778,8 @@ pub fn releaseOwnedResources(self: *Window) void {
 pub fn releaseWindowBound(self: *Window) void {
     var host = releaseWindowBoundKeepHost(self);
     if (host) |*cc| cc.deinit();
+    // The desk goes with the window here; a surrender keeps it (T4640).
+    self.pane_desk.deinit();
 }
 
 /// `releaseWindowBound`, except the chrome host (T4607): every layer this
@@ -812,7 +814,13 @@ pub fn releaseWindowBoundKeepHost(self: *Window) ?chrome_comp.Host {
     self.overlay_scratch.deinit();
     self.overlay_check_scratch.deinit();
     self.flat_desk.deinit();
-    self.pane_desk.deinit();
+    // Not the pane desk (T4640): it is the workspace's picture at the
+    // window's size, plain CPU buffers that name no HWND and no host. A
+    // retained workspace keeps it parked, so its adoption paints from the
+    // memo instead of rendering the gradient and composing every card again
+    // (the adopt layout's band paint, ~7 ms of `a_show_tab`).
+    // `releaseWindowBound` frees it with the window, `evictIfCold` when the
+    // workspace leaves the retained set.
     self.dropStripLabelFonts();
     self.strip_brush.deinit();
     self.strip_hover_brush.deinit();

@@ -297,7 +297,14 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     if (on_visual and over and !headerResendOff()) for (header_dirty[0..nhd]) |r|
         self.desk_overlay.erase(.{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom }, self.overlay_keep[0..self.overlay_keep_n]);
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[5]);
-    self.pane_desk.sink = if (on_visual) .{ .ctx = self, .upload = deskSinkUpload, .lights = lightsSinkUpload } else null;
+    self.pane_desk.sink = if (on_visual) .{
+        .ctx = self,
+        .upload = deskSinkUpload,
+        .lights = lightsSinkUpload,
+        // No surface: a handed-over scene or a lost device took it, so the
+        // next upload sends the whole desk whatever changed (T4640).
+        .blank = if (self.chrome_host) |*ch| ch.desk_surface == null else true,
+    } else null;
     defer self.pane_desk.sink = null;
     // On the compositor the glow is its own layers over a desk composed
     // without it (T2574), so a focus move fades there and repaints nothing.

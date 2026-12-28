@@ -1,8 +1,8 @@
 {
     "guard":  "close-glyph-white",
     "script":  "test/win32/close-glyph-white.ps1",
-    "generated":  "2026-12-26T22:11:58-08:00",
-    "commit":  "0bdffe1f4d",
+    "generated":  "2026-12-27T19:48:57-08:00",
+    "commit":  "52d9fd3b0c",
     "uncommitted":  [
 
                     ],

@@ -464,6 +464,16 @@ try {
         $hoLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off surrender_us=' })
         $hoWaited = @($hoLines | Where-Object { $_ -notmatch 'adopt_resized=0 adopt_frame_waits=0 adopt_frame_timeouts=0' })
         Assert ($hoLines.Count -eq 4 -and $hoWaited.Count -eq 0) "B4c: four hand-offs, none resizing a pane or waiting on a frame ($($hoLines.Count) lines, $($hoWaited.Count) waited: $(@($hoWaited | ForEach-Object { $_ -replace '^.*hand-off ', '' }) -join ' | '))"
+        # B4k (T4640): a workspace coming back keeps its desk picture, so its
+        # adoption paints the desk from the memo instead of composing it - and
+        # still uploads the whole desk into the host, whose desk surface went
+        # with the leaving scene. A hit that sent nothing left the desk empty.
+        $kLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
+        $kDesk = @($kLines | Where-Object { $_ -match 'workspace adopt desk hits=' })
+        $kHits = @($kDesk | Where-Object { $_ -match 'hits=[1-9]' })
+        $kUp = @($kLines | Where-Object { $_ -match 'workspace adopted the window .*desk_uploads_full=(\d+)' } | ForEach-Object { [int]($_ -replace '^.*desk_uploads_full=(\d+).*$', '$1') })
+        $kBlank = @($kUp | Where-Object { $_ -lt 1 })
+        Assert ($kDesk.Count -eq 4 -and $kHits.Count -ge 2 -and $kUp.Count -eq 4 -and $kBlank.Count -eq 0) "B4k: a returning workspace paints its desk from the memo and every adoption uploads the whole desk ($($kDesk.Count) adopts, $($kHits.Count) memo hits, uploads per adopt: $($kUp -join ','))"
         # B4d (T4368): every adopter's terminal picture goes into the NEW
         # compositor host. Each hand-off tears the window's host down and the
         # adopter builds its own; a pane whose picture still hangs in the old

@@ -1,20 +1,21 @@
 {
     "guard":  "pane-elevation",
     "script":  "test/win32/pane-elevation.ps1",
-    "generated":  "2026-12-27T03:12:32-08:00",
-    "commit":  "9d9cc85c12",
+    "generated":  "2026-12-27T20:14:27-08:00",
+    "commit":  "52d9fd3b0c",
     "uncommitted":  [
-
+                        "src/apprt/win32/PaneDesk.zig",
+                        "src/apprt/win32/window_desk_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "13a8dc173ced38b610916aa27a259e42e6da24d09c57a259c572bcdfb88fdeca",
                   "src/apprt/win32/desk_palette.zig":  "44e761dbe99e39602e4edef53490dad72c205482068bf44a0d29ebaae9b175f0",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
                   "src/apprt/win32/pane_elevation.zig":  "9af0019bdcaac1dd31def64f3fa7e633aaf03ba472ecbcd08aa659372798e0c5",
-                  "src/apprt/win32/PaneDesk.zig":  "37d6dd5cf16cc73d3710d435ed9fd403803afa4fa8545c9c3c5081bf2bda7374",
+                  "src/apprt/win32/PaneDesk.zig":  "fe226f1b3998b367bb77bb335db96391d773c9c223312f00f70c6cf26f134075",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
                   "src/apprt/win32/window_card_regions.zig":  "b4006ac870a2bda32ab0313f4ec1e1a86a91c733ea4c555116581068158a31cd",
-                  "src/apprt/win32/window_desk_paint.zig":  "42e691f6091e9446fbc283bbe91c345ee971a1fd52be0ba9cc281a19a1e760d0",
+                  "src/apprt/win32/window_desk_paint.zig":  "304fbe3531fa4b6911f9080e9c0206b1ee6ae239ed167e8d6dedf26171cf2333",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
                   "src/apprt/win32/window_gutter_input.zig":  "87c9252335d1831bb550c76faa78defe18cd0ea97a55019f2e8826f276a818bb",
                   "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",

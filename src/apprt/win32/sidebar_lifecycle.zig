@@ -357,6 +357,9 @@ pub fn handOver(self: *PaneSidebar, to: *Window) void {
     // `to` counts its desk generations from its own start: any value it
     // paints next is new to this column.
     self.last_desk_gen = std.math.maxInt(u32);
+    // The card material too (T4640): `to` keeps its desk across a park, so
+    // its generation can equal the one this card was composited over.
+    self.card.desk_gen = std.math.maxInt(u32);
     log.info("pane sidebar handed over window={d} from={s} to={s}", .{
         if (to.hwnd) |h| @intFromPtr(h) else 0,
         from.ipc_name orelse "?",

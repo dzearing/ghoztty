@@ -20,6 +20,9 @@ const PaneDesk = @import("PaneDesk.zig");
 const drag_perf = @import("drag_perf.zig");
 const stall_probe = @import("stall_probe.zig");
 const chrome_fanout = @import("chrome_fanout.zig");
+const handoff_profile = @import("handoff_profile.zig");
+/// The adopt's show-tab sub-profile (T4640): a no-op unless a hand-off armed it.
+const showLap = handoff_profile.showLap;
 
 const HERO_SNAP_TIMER_ID = Window.HERO_SNAP_TIMER_ID;
 const MAX_FRAME_WAITS = Window.MAX_FRAME_WAITS;
@@ -605,18 +608,30 @@ pub fn layoutSplits(self: *Window) void {
     // After everything: a PARKED workspace's pass (a `+split` or a new tab
     // made while it waits, a resize of the shared window) sizes its panes
     // and leaves every one of them hidden, fresh ones included (T3192).
-    defer self.holdParkedPanes();
+    defer {
+        self.holdParkedPanes();
+        showLap(.l_park_hold);
+    }
     // Then (defers run in reverse): the presenter follows the panes
     // wherever this pass put them (T2610).
-    defer self.syncPresenter();
-    defer self.syncLandedTreePanes();
+    defer {
+        self.syncPresenter();
+        showLap(.l_presenter);
+    }
+    defer {
+        self.syncLandedTreePanes();
+        showLap(.l_landed);
+    }
     defer self.reportGlideMoves();
     self.prelayout_laid = null;
     if (self.tab_count == 0) return;
     // Under a drag the terminals keep their grid while their windows follow
     // the hand (T2459); the pass that ends the motion releases them, once.
     self.syncDragHolds(true);
-    defer self.syncDragHolds(false);
+    defer {
+        self.syncDragHolds(false);
+        showLap(.l_release_holds);
+    }
     // Every layout path below re-glues the per-pane popups (dims, banners,
     // badges) BEFORE it paints the divider bands (T2414). The popups sit
     // above the window, so one still at its pre-pass rect covers the band
@@ -630,7 +645,10 @@ pub fn layoutSplits(self: *Window) void {
     // unconditionally: a pass with no pane on the synchronous-present path
     // collects nothing and the close is a no-op.
     self.beginFrameWaitBatch();
-    defer self.endFrameWaitBatch();
+    defer {
+        self.endFrameWaitBatch();
+        showLap(.l_wait);
+    }
     // A tab's tree is replaced in a dozen places, and every one is followed
     // by a layout: here a move that broke a pane-tab group's span dissolves
     // it with nothing lost, a group left one member is a plain pane again,
@@ -750,6 +768,7 @@ pub fn layoutSplits(self: *Window) void {
         Window.present_gate_held = false;
         resize_paint.present_gate.unlock();
     };
+    showLap(.l_head);
     var hdwp = beginPaneBatch(self.leafCount(self.active_tab));
     // With no redirection surface nothing the system would redraw is its to
     // draw (T2577): the desk is this pass's own paint, committed to the visual
@@ -775,6 +794,7 @@ pub fn layoutSplits(self: *Window) void {
         self.planStackSlide(tree, &grid);
         if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&plan_t1);
         stall_probe.placeLap(.plan);
+        showLap(.l_plan);
         self.placeGrid(tree, &grid, &hdwp);
         self.placeTabs(tree, &grid, &hdwp);
         // The runs on show stick to the next layout (`stickyRun`).
@@ -785,6 +805,7 @@ pub fn layoutSplits(self: *Window) void {
     self.noteStackPersistChange();
     if (pane_stash.stashedCount(tree) > 0) self.placeStashed(tree, rect, &hdwp);
     if (split) Window.move_split = null;
+    showLap(.l_place);
     // Every pane of this pass lands in ONE frame here, before the divider
     // bands are painted below (T1031).
     stall_probe.placeLap(.defer_pos);
@@ -803,6 +824,7 @@ pub fn layoutSplits(self: *Window) void {
     }
     self.endPaneBatchFilled(hdwp);
     stall_probe.placeLap(.end_defer);
+    showLap(.l_end_defer);
     self.cut_in_batch = false;
     if (self.hwnd) |h| resizeTrace("batch-end", h);
     if (resizeTraceOn()) {
@@ -823,6 +845,7 @@ pub fn layoutSplits(self: *Window) void {
     defer self.strip_faces_placed = false;
     self.commitStripFacesEarly();
     stall_probe.placeLap(.faces);
+    showLap(.l_faces);
     if (self.hwnd) |h| resizeTrace("faces-end", h);
     // The regions first, when the desk fills what the panes left (T2516):
     // that paint clips to the children as they now stand, so the corners a
@@ -830,6 +853,7 @@ pub fn layoutSplits(self: *Window) void {
     // A live batch cut them already, ahead of its held resizes.
     if (desk_fill and !self.cut_in_batch_done) self.cutCardRegions();
     stall_probe.placeLap(.cut);
+    showLap(.l_cut);
     if (stackTraceOn()) {
         var cut_t1: i64 = 0;
         _ = w32.QueryPerformanceCounter(&cut_t1);
@@ -857,6 +881,9 @@ pub fn layoutSplits(self: *Window) void {
     self.placeOverlaysBeforeBands(&overlays_placed);
     if (self.hwnd) |h| resizeTrace("overlays-end", h);
     defer self.retireStripFaces();
+    // Runs first of the defers: the body is over, the tail starts (T4640).
+    defer showLap(.l_paint);
+    showLap(.l_overlays);
 
     // Paint divider lines directly using GetDC (not BeginPaint, which
     // clips to the invalid region and misses the content area gaps).

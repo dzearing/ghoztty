@@ -26,6 +26,7 @@ const w32 = @import("win32.zig");
 const hero_math = @import("hero_math.zig");
 const StripFace = @import("StripFace.zig").StripFace;
 const drag_perf = @import("drag_perf.zig");
+const handoff_profile = @import("handoff_profile.zig");
 
 const RootSpec = Window.RootSpec;
 const log = Window.log;
@@ -571,11 +572,13 @@ pub fn showTabIndex(self: *Window, idx: usize, focus: bool) void {
         const budget_was = self.frame_wait_budget_ms;
         self.frame_wait_budget_ms = drag_perf.discrete_wait_ms;
         defer self.frame_wait_budget_ms = budget_was;
+        handoff_profile.showLap(.st_prep);
         self.layoutSplitsLive();
         self.reportResizePass("tabswitch");
     }
     if (focus) if (pane.hwnd()) |h| App.deferSetFocus(h); // T48: defer out of WndProc
     self.updateWindowTitle();
+    handoff_profile.showLap(.st_after);
 }
 
 /// The index of the tab whose tree holds `pane`, if any. Pub: the shared

@@ -373,6 +373,8 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             // And which step (T4635), so the fix lands where the time is.
             var steps_buf: [768]u8 = undefined;
             log.info("workspace hand-off steps {s}", .{handoff_profile.current.format(&steps_buf)});
+            // And inside its biggest step, the adopt's show-tab pass (T4640).
+            log.info("workspace hand-off show_tab {s}", .{handoff_profile.show.format(&steps_buf)});
             // And what it made the viewer pages redo (T4636): a retained
             // workspace coming back reads navs=0 wakes=0.
             var counts_buf: [384]u8 = undefined;

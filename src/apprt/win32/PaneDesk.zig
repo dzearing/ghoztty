@@ -311,6 +311,11 @@ pub const Sink = struct {
     /// layer, transparent but for the rings, and `rects` what changed (null:
     /// all of it). `w` = 0 takes the layer down: no light is left.
     lights: ?*const fn (ctx: *anyopaque, px: []const u32, w: i32, h: i32, rects: ?[]const busy_light.Rect) void = null,
+    /// The sink holds none of this desk's picture (T4640): its surface went
+    /// with a scene handed over or a device lost. A paint the memo answers
+    /// then still sends the whole buffer - with nothing changed it used to
+    /// send nothing, and the desk stayed empty.
+    blank: bool = false,
 };
 
 /// A light's ring, cached for the geometry it was built for.
@@ -1616,11 +1621,13 @@ pub fn paint(
             // Rings on their own layer (T2626) leave the desk as it was.
             if (!self.lights_apart) self.addLightStrips(&up, comp);
             if (laid) for (self.names.?.rects) |r| up.add(r.left, r.top, r.right, r.bottom);
+            // A sink with none of the picture takes all of it (T4640).
+            const send: ?[]const busy_light.Rect = if (s.blank) null else up.slice();
             if (self.lights_apart) {
-                if (up.len > 0) self.toSink(s, comp, up.slice(), opacity);
+                if (up.len > 0 or s.blank) self.toSink(s, comp, send, opacity);
                 return self.sendLights(s, w, h, head);
             }
-            return self.toSink(s, comp, up.slice(), opacity);
+            return self.toSink(s, comp, send, opacity);
         }
         // The window kept what the last paints put there (T2732): a paint
         // that blits only what changed owes it the rings, the names, its
@@ -4483,6 +4490,50 @@ test "T2626: rings apart leave the desk unlit, and their layer over it is the de
         pd.paint(dc, 0, 0, w, h, &cards, &.{}, style, null, &lights, 0.3, null, null);
         for (pd.comp.?.pixels()[0 .. w * h], ref.comp.?.pixels()[0 .. w * h]) |c, want| try testing.expectEqual(want & 0xFFFFFF, c & 0xFFFFFF);
     };
+}
+
+test "T4640: a memo hit into a sink with none of the picture sends the whole desk" {
+    const testing = std.testing;
+    const Rec = struct {
+        calls: u32 = 0,
+        whole: u32 = 0,
+        fn desk(ctx: *anyopaque, px: []const u32, w: i32, h: i32, rects: ?[]const busy_light.Rect) void {
+            const r: *@This() = @ptrCast(@alignCast(ctx));
+            std.debug.assert(px.len >= @as(usize, @intCast(w * h)));
+            r.calls += 1;
+            if (rects == null) r.whole += 1;
+        }
+        fn lights(_: *anyopaque, _: []const u32, _: i32, _: i32, _: ?[]const busy_light.Rect) void {}
+    };
+    const w = 320;
+    const h = 200;
+    const dc = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(dc);
+    const cards = [_]pane_elevation.Card{.{ .left = 12, .top = 12, .right = 300, .bottom = 188 }};
+    const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1 };
+    for ([_]bool{ false, true }) |apart| {
+        var pd: PaneDesk = .{};
+        defer pd.deinit();
+        var rec: Rec = .{};
+        pd.sink = .{ .ctx = &rec, .upload = Rec.desk, .lights = Rec.lights };
+        _ = pd.setLightsApart(apart);
+        // The first paint composes and sends it whole.
+        pd.paint(dc, 0, 0, w, h, &cards, &.{}, style, null, &.{}, 0.3, null, null);
+        try testing.expectEqual(@as(u32, 1), rec.whole);
+        // The same picture into a sink that holds it: nothing more of the
+        // desk goes whole (the rings' own layer sends nothing at all).
+        const calls_was = rec.calls;
+        pd.paint(dc, 0, 0, w, h, &cards, &.{}, style, null, &.{}, 0.3, null, null);
+        try testing.expectEqual(@as(u32, 1), rec.whole);
+        if (apart) try testing.expectEqual(calls_was, rec.calls);
+        // The same picture into a sink whose surface went (the adopt, T4640):
+        // a memo hit, and the whole desk goes up all the same.
+        const hits_was = pd.memo_hits;
+        pd.sink.?.blank = true;
+        pd.paint(dc, 0, 0, w, h, &cards, &.{}, style, null, &.{}, 0.3, null, null);
+        try testing.expectEqual(hits_was + 1, pd.memo_hits);
+        try testing.expectEqual(@as(u32, 2), rec.whole);
+    }
 }
 
 test "T2541: a translucent window's sink is sent the premultiplied picture, the window's own blit through it" {

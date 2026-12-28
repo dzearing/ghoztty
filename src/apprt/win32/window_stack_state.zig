@@ -18,6 +18,7 @@ const trace_ring = @import("trace_ring.zig");
 const resize_trace = @import("resize_trace.zig");
 const pane_stack_state = @import("pane_stack_state.zig");
 const stall_probe = @import("stall_probe.zig");
+const handoff_profile = @import("handoff_profile.zig");
 
 const Allocator = Window.Allocator;
 const RESIZE_TRACE_FLUSH_TIMER_ID = Window.RESIZE_TRACE_FLUSH_TIMER_ID;
@@ -74,6 +75,7 @@ pub fn endPaneBatchFilled(self: *Window, hdwp: ?w32.HDWP) void {
     Window.batch_cost = .{};
     endPaneBatch(hdwp);
     stall_probe.placeLap(.end_defer);
+    handoff_profile.showLap(.ed_batch);
     self.held_resizes_on = false;
     var defer_end: i64 = 0;
     if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&defer_end);
@@ -83,6 +85,7 @@ pub fn endPaneBatchFilled(self: *Window, hdwp: ?w32.HDWP) void {
         self.cut_in_batch_done = true;
     }
     stall_probe.placeLap(.cut_in_batch);
+    handoff_profile.showLap(.ed_cut);
     var held = self.held_resizes.take();
     if (stackTraceOn()) {
         var qpc: i64 = 0;
@@ -99,6 +102,7 @@ pub fn endPaneBatchFilled(self: *Window, hdwp: ?w32.HDWP) void {
         e.pane.applyResize(e.width, e.height);
     }
     stall_probe.placeLap(.apply);
+    handoff_profile.showLap(.ed_apply);
     // T2946: the held terminal resizes' share of the batch, apart from the viewers'.
     if (stackTraceOn()) {
         var qpc: i64 = 0;
@@ -110,6 +114,7 @@ pub fn endPaneBatchFilled(self: *Window, hdwp: ?w32.HDWP) void {
     var viewers = self.held_viewers.take();
     for (viewers.entries[0..viewers.len]) |e| e.pane.syncBoundsLive();
     stall_probe.placeLap(.viewers);
+    handoff_profile.showLap(.ed_viewers);
 }
 
 /// Hold a pane's resize work for `endPaneBatchFilled`, which runs it after

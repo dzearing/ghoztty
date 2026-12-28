@@ -24,6 +24,7 @@ const PaneDragGhost = @import("PaneDragGhost.zig");
 const pane_drag_ghost = @import("pane_drag_ghost.zig");
 const window_broadcast = @import("window_broadcast.zig");
 const prof = @import("handoff_profile.zig");
+const PaneDesk = @import("PaneDesk.zig");
 const viewer_warm_park = @import("viewer_warm_park.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
@@ -218,6 +219,8 @@ fn sleepWarm(slept: *bool, view: *PaneView) void {
 pub fn evictIfCold(self: *Window) void {
     if (!self.isParked()) return;
     if (self.app.workspaces.retains(self, viewer_warm_park.keep())) return;
+    // Its desk picture goes too (T4640): only a retained workspace keeps one.
+    self.pane_desk.deinit();
     var slept = false;
     self.eachPane(&slept, sleepWarm);
     if (!slept) return;
@@ -424,6 +427,10 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         self.chrome_host = chrome_comp.create(hwnd, 0, if (self.noredir) backstop else null);
     }
     if (self.chrome_host) |*h| h.holdCommits();
+    // Whole desk uploads over the adoption (T4640): the host's desk surface
+    // went with the leaving scene, so at least one must land before the
+    // release, memo hit or not.
+    const desk_full0: u32 = if (self.chrome_host) |*h| h.desk_full else 0;
     const dpi = w32.GetDpiForWindow(hwnd);
     if (dpi != 0) self.scale = @as(f32, @floatFromInt(dpi)) / 96.0;
     prof.lap(.a_host);
@@ -480,9 +487,32 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.pane_sidebar_hidden = want.hidden;
     self.pane_sidebar_width_dip = want.width_dip;
     log.info("workspace adopt sidebar expanded={} hidden={} width={d:.0}", .{ want.expanded, want.hidden, want.width_dip });
+    // Its own parts timed too (T4640): the biggest step of the hand-off.
+    const desk_was = .{
+        .memo_hits = self.pane_desk.memo_hits,
+        .memo_misses = self.pane_desk.memo_misses,
+        .memo_partial = self.pane_desk.memo_partial,
+        .compose_ns = self.pane_desk.compose_ns,
+    };
+    const host_was: [2]u32 = if (self.chrome_host) |*h| .{ h.desk_full, h.desk_partial } else .{ 0, 0 };
+    prof.showBegin();
     self.showTabIndex(self.active_tab, w32.windowIsActive(hwnd));
     // Its pages came back warm through the shows and hides above (T4636).
     self.eachPane({}, endWarmPark);
+    prof.showLap(.st_warm);
+    prof.showEnd();
+    // What the pass's desk paint did (T4640): a memo hit or a compose, and
+    // what went up to the host.
+    const host_now: [2]u32 = if (self.chrome_host) |*h| .{ h.desk_full, h.desk_partial } else .{ 0, 0 };
+    log.info("workspace adopt desk hits={d} misses={d} partial={d} compose_us={d} why={s} uploads_full={d} uploads_rect={d}", .{
+        self.pane_desk.memo_hits -% desk_was.memo_hits,
+        self.pane_desk.memo_misses -% desk_was.memo_misses,
+        self.pane_desk.memo_partial -% desk_was.memo_partial,
+        (self.pane_desk.compose_ns -% desk_was.compose_ns) / std.time.ns_per_us,
+        @tagName(PaneDesk.full_why),
+        host_now[0] -% host_was[0],
+        host_now[1] -% host_was[1],
+    });
     prof.lap(.a_show_tab);
     // Every pane picture goes into the host built above (T4368). Each one
     // still hangs in the surrendered host's tree, which is gone; only a pane
@@ -514,7 +544,11 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     }
     prof.lap(.a_release);
     if (self.desk_fade_from != null) _ = FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS);
-    log.info("workspace adopted the window name={s} shade_fade={}", .{ self.ipc_name orelse "?", self.desk_fade_from != null });
+    log.info("workspace adopted the window name={s} shade_fade={} desk_uploads_full={d}", .{
+        self.ipc_name orelse "?",
+        self.desk_fade_from != null,
+        if (self.chrome_host) |*h| h.desk_full -% desk_full0 else 0,
+    });
 }
 
 /// Load a window of this parked workspace's own (T3191; Mac
