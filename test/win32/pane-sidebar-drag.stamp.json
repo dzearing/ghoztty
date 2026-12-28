@@ -1,8 +1,8 @@
 {
     "guard":  "pane-sidebar-drag",
     "script":  "test/win32/pane-sidebar-drag.ps1",
-    "generated":  "2026-12-27T11:42:55-08:00",
-    "commit":  "e05ada424d",
+    "generated":  "2026-12-27T16:38:26-08:00",
+    "commit":  "69708debbd",
     "uncommitted":  [
                         "src/apprt/win32/window_pane_handoff.zig"
                     ],
@@ -28,7 +28,7 @@
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
                   "src/apprt/win32/window_drop_commit.zig":  "8c96f501574a60611b24cf770c3cb633b321e540cba748b8a8e91b4dbbc0b3fd",
                   "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
-                  "src/apprt/win32/window_pane_handoff.zig":  "f7075736bc22f0c228fd61acce70a3d9ba6c7c00404e553d1b53ffd73cfdc357",
+                  "src/apprt/win32/window_pane_handoff.zig":  "45ec37183034836670b099941c6013c970cb14054de9db867752db9d58237c35",
                   "src/apprt/win32/window_rearrange_drag.zig":  "89798ad512fb458fe3e0381dfb1604c9a0d4c16180e55ba80ca8df13cb873e14",
                   "test/win32/pane-sidebar-drag.ps1":  "38c424de1a14690691600843ea0f37518b91c1f4fd6371cac360c9ab51c73e77"
               },
