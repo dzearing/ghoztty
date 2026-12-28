@@ -1,12 +1,9 @@
 {
     "guard":  "window-close-memory",
     "script":  "test/win32/window-close-memory.ps1",
-    "generated":  "2026-12-28T03:34:31-08:00",
-    "commit":  "eb9d7dea2c",
+    "generated":  "2026-12-28T07:27:51-08:00",
+    "commit":  "a6a4a10ecd",
     "uncommitted":  [
-                        "src/apprt/win32/Surface.zig",
-                        "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_close.zig",
                         "src/apprt/win32/window_lifecycle.zig"
                     ],
     "files":  {
@@ -15,7 +12,7 @@
                   "src/apprt/win32/Window.zig":  "5d802b29549f640ab178ed307be35c1c45e9275ea75779aed7307b36b51e6dce",
                   "src/apprt/win32/window_close.zig":  "c6e36c6462bc41ea1dc4cfeaf5f16d5116bf72c340790c511b7977905cdbe702",
                   "src/apprt/win32/window_desk_paint.zig":  "304fbe3531fa4b6911f9080e9c0206b1ee6ae239ed167e8d6dedf26171cf2333",
-                  "src/apprt/win32/window_lifecycle.zig":  "d9c7a300c8928a11414886ea391774c9f000578ed4c83f09aa82f7bc98f41868",
+                  "src/apprt/win32/window_lifecycle.zig":  "65c794201f5a2082d3b98da0620c77bab77c3c50aa8d1b3f13c243ce360c8fd8",
                   "src/apprt/win32/window_tab_close.zig":  "20fd15661868d39f12c12383a6de688196121217622b444911b7fc967429f6e4",
                   "src/apprt/win32/window_wndproc.zig":  "2bd29fedd51421835725105df3803464e406adfbb65909a2d7223e508d2c95bd",
                   "src/renderer/gl_comp_present.zig":  "43343b85206e819c592843f00b4d7ebf6a025d1681b445a15774fe934349cbbf",

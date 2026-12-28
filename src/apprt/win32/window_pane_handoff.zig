@@ -199,19 +199,123 @@ fn holdFadingPage(h: *chrome_comp.Host, view: *PaneView) void {
 }
 
 pub fn parkPaneHidden(_: void, view: *PaneView) void {
+    parkPaneQuiet(view);
+    hidePaneWindows(null, view);
+    dropPanePictures(view);
+}
+
+/// Tell the pane it is hidden: a terminal gives back its render targets and
+/// its renderer stops drawing. Cheap, so the surrender does it at once.
+fn parkPaneQuiet(view: *PaneView) void {
     view.setWindowHidden(true);
     view.setVisible(false);
-    if (view.hwnd()) |h| _ = w32.ShowWindow(h, w32.SW_HIDE);
-    // Its popups (dim wash, banner strip, badges, an open search bar) are
-    // owned windows, which hiding the pane does not hide: left up, they
-    // would float over the workspace that adopts the window (T3192).
+}
+
+/// The pane's own HWND and its popups off screen.
+fn hidePaneWindows(batch: ?*HideBatch, view: *PaneView) void {
+    if (view.hwnd()) |h| {
+        if (batch) |b| b.hide(h) else _ = w32.ShowWindow(h, w32.SW_HIDE);
+    }
+    // Its popups (dim wash, banner strip, badges, a scrollbar, an open search
+    // bar) are owned windows, which hiding the pane does not hide: left up,
+    // they would float over the workspace that adopts the window (T3192).
     view.hideOverlays();
-    // Its picture leaves the window's composition tree while the host that
-    // made it is still up (T4425): a surrender tears that host down next,
-    // and a visual still held keeps the host's whole device alive - about
-    // 6 MB of GPU memory a workspace switch. Adopting re-syncs a fresh one.
+}
+
+/// Its picture leaves the window's composition tree while the host that
+/// made it still names it (T4425): a visual still held keeps the host's
+/// device memory alive - about 6 MB of GPU memory a workspace switch.
+/// Adopting re-syncs a fresh one.
+fn dropPanePictures(view: *PaneView) void {
     if (view.surface()) |sf| sf.dropTreeVisual();
     if (view.viewer()) |vp| vp.parkCompPage();
+}
+
+fn parkPaneDeferred(_: void, view: *PaneView) void {
+    prof.parkMark();
+    parkPaneQuiet(view);
+    prof.parkLap(.p_visible);
+    dropPanePictures(view);
+    prof.parkLap(.p_pictures);
+}
+
+/// Several panes' HWNDs hidden in one window-manager pass (T4642), with no
+/// redraw asked: the adopter's `RedrawWindow` over the whole client
+/// (`a_redraw`) has already repainted everything they uncover. A batch that
+/// cannot be made or ended falls back to hiding each pane on its own, which
+/// is idempotent.
+const HideBatch = struct {
+    hdwp: ?w32.HDWP,
+    failed: bool = false,
+
+    const flags: u32 = w32.SWP_HIDEWINDOW | w32.SWP_NOMOVE | w32.SWP_NOSIZE |
+        w32.SWP_NOZORDER | w32.SWP_NOOWNERZORDER | w32.SWP_NOACTIVATE | w32.SWP_NOREDRAW;
+
+    fn hide(self: *HideBatch, h: w32.HWND) void {
+        if (!self.failed) if (self.hdwp) |b| {
+            // A pane whose own style says shown only (not `IsWindowVisible`,
+            // which reads false for every child of a minimized window): a
+            // hidden one needs nothing.
+            const style: usize = @bitCast(w32.GetWindowLongPtrW(h, w32.GWL_STYLE));
+            if (style & w32.WS_VISIBLE_STYLE == 0) return;
+            if (w32.DeferWindowPos(b, h, null, 0, 0, 0, 0, flags)) |next| {
+                self.hdwp = next;
+                return;
+            }
+            // A failed `DeferWindowPos` frees the handle.
+            self.hdwp = null;
+            self.failed = true;
+        };
+        _ = w32.ShowWindow(h, w32.SW_HIDE);
+    }
+};
+
+fn hidePaneWindowsBatched(batch: *HideBatch, view: *PaneView) void {
+    hidePaneWindows(batch, view);
+}
+
+fn hidePaneHwnd(_: void, view: *PaneView) void {
+    if (view.hwnd()) |h| _ = w32.ShowWindow(h, w32.SW_HIDE);
+}
+
+/// The surrendered workspace whose panes' windows are still to be hidden
+/// (T4642). UI thread only; a hand-off runs inside one message.
+var late_hide: ?*Window = null;
+
+/// A window going away is owed no late hide (`Window.deinit`).
+pub fn forgetParkHide(w: *Window) void {
+    if (late_hide == w) late_hide = null;
+}
+
+/// The leaving workspace's pane windows and popups go off screen after the
+/// adopter's frame is committed (T4642), not before it. Each hide is a trip
+/// through the window manager of 2-4 ms - a pane, a shown scrollbar popup,
+/// and a focused pane's focus change on top - which sat on the click path
+/// (`s_park_hidden`, 5-10 ms) ahead of the adopter's first paint. Nothing in
+/// between can show them: their pictures are in the leaving layer that fades
+/// out over the adopter (T4622), their renderers stopped drawing at
+/// surrender, and no input is read before this runs in the same message.
+/// The adopter's focus has also moved by now, so hiding the pane that had it
+/// no longer moves focus a second time.
+pub fn finishParkHide() void {
+    const w = late_hide orelse return;
+    late_hide = null;
+    // Gone back on show (a hand-off back in the same message) or out in a
+    // window of its own: its panes are someone's to show.
+    if (!w.isParked()) return;
+    var n: i32 = 0;
+    w.eachPane(&n, struct {
+        fn f(c: *i32, _: *PaneView) void {
+            c.* += 1;
+        }
+    }.f);
+    var batch: HideBatch = .{ .hdwp = w32.BeginDeferWindowPos(@max(n, 1)) };
+    if (batch.hdwp == null) batch.failed = true;
+    w.eachPane(&batch, hidePaneWindowsBatched);
+    if (batch.hdwp) |b| if (w32.EndDeferWindowPos(b) == 0) {
+        log.warn("workspace surrender: the batched pane hide failed; hiding one by one", .{});
+        w.eachPane({}, hidePaneHwnd);
+    };
 }
 
 fn markWarm(_: void, view: *PaneView) void {
@@ -418,7 +522,11 @@ pub fn surrenderWindow(self: *Window) ?struct { hwnd: w32.HWND, bound: WindowBou
     if (viewer_warm_park.keep() > 0) self.eachPane({}, markWarm);
     // The panes leave the window, hidden (the background-tab path: they give
     // back their render targets and draw nothing while parked).
-    self.eachPane({}, parkPaneHidden);
+    // Their windows go off screen once the adopter has committed
+    // (`finishParkHide`, T4642); a hide owed from before goes now.
+    finishParkHide();
+    self.eachPane({}, parkPaneDeferred);
+    late_hide = self;
     prof.lap(.s_park_hidden);
     // They stay children of this window (T4641): a switch only flips what is
     // shown. Re-parented to the park host and back, with their popups and a

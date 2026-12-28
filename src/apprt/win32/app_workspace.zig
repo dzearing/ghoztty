@@ -50,6 +50,7 @@ const window_mode = @import("window_mode.zig");
 const workspace_host = @import("workspace_host.zig");
 const switch_timing = @import("switch_timing.zig");
 const handoff_profile = @import("handoff_profile.zig");
+const window_pane_handoff = @import("window_pane_handoff.zig");
 const pane_layer_fade = @import("pane_layer_fade.zig");
 const PaneView = @import("PaneView.zig");
 const CloseUndo = @import("CloseUndo.zig");
@@ -350,6 +351,10 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             };
             const t1 = std.time.Instant.now() catch null;
             ho.to.adoptWindow(given.hwnd, given.bound, leaving);
+            // The leaving panes' windows go off screen now, after the
+            // adopter's commit (T4642).
+            window_pane_handoff.finishParkHide();
+            handoff_profile.lap(.late_hide);
             PaneSidebar.refreshScopes(self.windows.items, null);
             self.refreshWindowActivity();
             self.markLayoutDirty();
@@ -376,6 +381,9 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             log.info("workspace hand-off steps {s}", .{handoff_profile.current.format(&steps_buf)});
             // And inside its biggest step, the adopt's show-tab pass (T4640).
             log.info("workspace hand-off show_tab {s}", .{handoff_profile.show.format(&steps_buf)});
+            // And inside the leaving panes' park (T4642).
+            log.info("workspace hand-off park {s}", .{handoff_profile.park.format(&steps_buf)});
+            handoff_profile.park.end();
             // And what it made the viewer pages redo (T4636): a retained
             // workspace coming back reads navs=0 wakes=0.
             var counts_buf: [384]u8 = undefined;
@@ -553,6 +561,7 @@ pub fn closeWorkspace(self: *App, window: *Window) WorkspaceClose {
             if (self.parkHost() == null) return .in_place;
             if (window.surrenderWindow()) |given| {
                 next.adoptWindow(given.hwnd, given.bound, window.desk_variant);
+                window_pane_handoff.finishParkHide();
                 PaneSidebar.refreshScopes(self.windows.items, null);
                 log.info("workspace close handed the window to name={s}", .{next.ipc_name orelse "?"});
             } else if (next.hwnd == null) {

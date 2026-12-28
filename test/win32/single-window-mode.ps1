@@ -467,6 +467,13 @@ try {
         $hoLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off surrender_us=' })
         $hoWaited = @($hoLines | Where-Object { $_ -notmatch 'adopt_resized=0 adopt_frame_waits=0 adopt_frame_timeouts=0' })
         Assert ($hoLines.Count -eq 4 -and $hoWaited.Count -eq 0) "B4c: four hand-offs, none resizing a pane or waiting on a frame ($($hoLines.Count) lines, $($hoWaited.Count) waited: $(@($hoWaited | ForEach-Object { $_ -replace '^.*hand-off ', '' }) -join ' | '))"
+        # B4n (T4642): the leaving panes' windows are hidden AFTER the
+        # adopter's commit (late_hide), so the surrender's park makes no
+        # window-manager call and stays far under its 3 ms budget. Each hide
+        # there cost 2-4 ms, 5-10 ms a switch, ahead of the adopter's paint.
+        $stLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off steps ' })
+        $stSlow = @($stLines | Where-Object { -not ($_ -match 's_park_hidden=(\d+) ' -and [int64]$Matches[1] -le 3000 -and $_ -match ' late_hide=\d+') })
+        Assert ($stLines.Count -eq 4 -and $stSlow.Count -eq 0) "B4n: every hand-off parked its panes in under 3 ms and hid their windows after the commit ($($stLines.Count) step lines, $($stSlow.Count) slow or without late_hide: $(@($stSlow | ForEach-Object { if ($_ -match 's_park_hidden=\d+') { $Matches[0] } else { 'no s_park_hidden' } }) -join ' | '))"
         # B4k (T4640): a workspace coming back keeps its desk picture, so its
         # adoption paints the desk from the memo instead of composing it - and
         # still uploads the whole desk into the host, whose desk surface went
