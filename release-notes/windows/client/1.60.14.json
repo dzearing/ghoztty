@@ -1,0 +1,9 @@
+{
+  "version": "1.60.14",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "Switching back to a multi-pane workspace no longer pops a scrollbar window per pane." }
+      ] }
+  ]
+}
