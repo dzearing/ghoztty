@@ -667,6 +667,7 @@ pub const eachPane = window_pane_handoff.eachPane;
 pub const reparentPane = window_pane_handoff.reparentPane;
 pub const parkPaneHidden = window_pane_handoff.parkPaneHidden;
 pub const holdParkedPanes = window_pane_handoff.holdParkedPanes;
+pub const evictIfCold = window_pane_handoff.evictIfCold;
 pub const refreshPaneDpi = window_pane_handoff.refreshPaneDpi;
 pub const giveBuffers = window_pane_handoff.giveBuffers;
 pub const takeBuffers = window_pane_handoff.takeBuffers;

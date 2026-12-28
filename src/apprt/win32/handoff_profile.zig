@@ -72,8 +72,84 @@ pub const Profile = struct {
 /// The hand-off in flight (or the last one).
 pub var current: Profile = .{};
 
+/// What a switch made the viewer panes do (T4636): the work a retained
+/// workspace must NOT redo when it comes back. Counted from `begin` to the
+/// `workspace hand-off steps` line, and in `totals` for the app's life, so a
+/// navigation that lands after the line still shows in the next one's total.
+pub const Count = enum {
+    /// A viewer's `NavigationStarting` fired (a load or reload of its page).
+    navs,
+    /// A viewer's page was hung in a composition container again.
+    attaches,
+    /// A viewer's renderer was woken from a trim or a suspend on show.
+    wakes,
+    /// A viewer's renderer was trimmed (and armed to suspend) on hide.
+    trims,
+    /// A parked workspace fell out of the retained set; its viewers slept.
+    evictions,
+};
+
+const nc = @typeInfo(Count).@"enum".fields.len;
+
+pub const Counts = struct {
+    n: [nc]u32 = [_]u32{0} ** nc,
+
+    pub fn get(self: *const Counts, c: Count) u32 {
+        return self.n[@intFromEnum(c)];
+    }
+
+    /// `name=n` for every count, space-separated, each with its life total.
+    pub fn format(self: *const Counts, life: *const Counts, buf: []u8) []const u8 {
+        var w: std.Io.Writer = .fixed(buf);
+        inline for (@typeInfo(Count).@"enum".fields, 0..) |f, i| {
+            if (i != 0) w.writeByte(' ') catch break;
+            w.print("{s}={d} {s}_total={d}", .{ f.name, self.n[i], f.name, life.n[i] }) catch break;
+        }
+        return w.buffered();
+    }
+};
+
+/// Since the hand-off in flight began.
+pub var counts: Counts = .{};
+/// Since the app started.
+pub var totals: Counts = .{};
+
+pub fn count(c: Count) void {
+    counts.n[@intFromEnum(c)] +|= 1;
+    totals.n[@intFromEnum(c)] +|= 1;
+}
+
+/// Start a hand-off: the step clock and the per-switch counts both reset.
+pub fn begin() void {
+    current.begin();
+    counts = .{};
+}
+
 pub fn lap(step: Step) void {
     current.lap(step);
+}
+
+test "T4636: counts reset per hand-off and accumulate for life" {
+    const save_c = counts;
+    const save_t = totals;
+    defer {
+        counts = save_c;
+        totals = save_t;
+    }
+    totals = .{};
+    begin();
+    count(.navs);
+    count(.attaches);
+    try std.testing.expectEqual(@as(u32, 1), counts.get(.navs));
+    begin();
+    try std.testing.expectEqual(@as(u32, 0), counts.get(.navs));
+    count(.navs);
+    try std.testing.expectEqual(@as(u32, 1), counts.get(.navs));
+    try std.testing.expectEqual(@as(u32, 2), totals.get(.navs));
+    var buf: [256]u8 = undefined;
+    const s = counts.format(&totals, &buf);
+    try std.testing.expect(std.mem.startsWith(u8, s, "navs=1 navs_total=2 attaches=0 attaches_total=1"));
+    try std.testing.expect(std.mem.endsWith(u8, s, "evictions=0 evictions_total=0"));
 }
 
 test "T4635: a lap charges the time since the last mark to its step" {

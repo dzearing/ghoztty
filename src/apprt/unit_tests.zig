@@ -62,6 +62,9 @@ test {
     _ = @import("win32/window_mode.zig");
     // ... and its workspace bookkeeping (T3181): who has the shared window.
     _ = @import("win32/workspace_host.zig");
+    // ... what a switch costs, step by step and in viewer work (T4635/T4636).
+    _ = @import("win32/handoff_profile.zig");
+    _ = @import("win32/viewer_warm_park.zig");
     // ... and the shade's crossfade on a switch (T3183).
     _ = @import("win32/desk_fade.zig");
     // A new pane's two-beat arrival: room made, then a 0.32s fade (T4573).

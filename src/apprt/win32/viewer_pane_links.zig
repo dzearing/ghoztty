@@ -107,6 +107,8 @@ pub fn onNavigationStarting(
 ) com.HRESULT {
     const a = args orelse return com.S_OK;
     const self = p.pane orelse return com.S_OK;
+    // What a workspace switch made its pages load (T4636).
+    @import("handoff_profile.zig").count(.navs);
 
     const raw = a.uriRaw() orelse return com.S_OK;
     // The runtime allocated it on the COM heap; we free it on ours.

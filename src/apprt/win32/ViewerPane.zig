@@ -139,6 +139,7 @@ pub const log = std.log.scoped(.viewer_pane);
 // calls is a function a plane promised, listed here in one place.
 
 const pane_links = @import("viewer_pane_links.zig");
+const handoff_profile = @import("handoff_profile.zig");
 pub const NavigationStartingHandler = pane_links.NavigationStartingHandler;
 pub const onNavigationStarting = pane_links.onNavigationStarting;
 pub const sourceUtf8 = pane_links.sourceUtf8;
@@ -491,6 +492,9 @@ comp_parked: bool = false,
 /// The page stays whole in a cross-fade's leaving layer until it drops
 /// (T4624, `viewer_fade_park`): no hide, clip or detach meanwhile.
 comp_fading: bool = false,
+/// Its workspace parked inside the retained set (T4636, `viewer_warm_park`):
+/// the hide skipped the trim and suspend, owed if the workspace is evicted.
+warm_park: bool = false,
 /// The page's own visual inside `comp_visual` (T4151,
 /// `Host.viewerPageVisual`), which the web view hangs from, and where it
 /// was last put: at the page's Bounds origin, below the address band.
@@ -1580,7 +1584,11 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     // WebView2 produces no frames, so an animated image holds its frame and
     // goes on from there when shown - Mac's `ViewerImageView.advanceFrame`.
     log.debug("viewer pane {s}: page {s}", .{ self.paneId(), if (visible) "shown" else "paused (hidden)" });
-    if (!held) self.applySleep(visible);
+    // A warm page stays warm through the whole adoption that brings it back
+    // (T4636): the occlusion refresh shows the tab and `showTabIndex` then
+    // hides and re-shows it, so the flag is cleared only once the adoption
+    // is over (`window_pane_handoff.endWarmPark`), never by the first show.
+    if (!held and !(self.warm_park and !visible)) self.applySleep(visible);
     // A pane born into a background tab starts its web view the first time it
     // is shown (T3036); the controller then adopts this visibility.
     const started = visible and self.payDeferredStart();
@@ -1649,12 +1657,14 @@ pub fn applySleep(self: *ViewerPane, visible: bool) void {
         }
         if (a.@"resume") resumeWeb(web);
         if (a.restore_level) {
+            handoff_profile.count(.wakes);
             setMemoryLevel(web, .normal);
             log.debug("viewer pane {s}: renderer woken (shown)", .{self.paneId()});
         }
     } else {
         const a = self.sleep_gate.hide();
         if (a.trim) {
+            handoff_profile.count(.trims);
             setMemoryLevel(web, .low);
             log.debug("viewer pane {s}: renderer memory target low (hidden)", .{self.paneId()});
         }
@@ -6335,6 +6345,7 @@ fn attachCompPage(self: *ViewerPane) bool {
     self.comp_page_vis = page_vis;
     self.comp_page_at = null;
     self.comp_epoch = h.epoch;
+    handoff_profile.count(.attaches);
     // The band was painted before there was a page to hang over (T4078):
     // its next paint puts it up as a visual in front of this container.
     if (self.nav) |n| _ = w32.InvalidateRect(n.hwnd, null, 0);

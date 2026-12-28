@@ -24,6 +24,7 @@ const PaneDragGhost = @import("PaneDragGhost.zig");
 const pane_drag_ghost = @import("pane_drag_ghost.zig");
 const window_broadcast = @import("window_broadcast.zig");
 const prof = @import("handoff_profile.zig");
+const viewer_warm_park = @import("viewer_warm_park.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
@@ -186,6 +187,44 @@ pub fn parkPaneHidden(_: void, view: *PaneView) void {
     if (view.viewer()) |vp| vp.parkCompPage();
 }
 
+fn markWarm(_: void, view: *PaneView) void {
+    if (view.viewer()) |vp| vp.warm_park = true;
+}
+
+/// The workspace is on show again (adopted, or out in a window of its own):
+/// its viewers' hides are ordinary hides from here, trimmed and suspended.
+fn endWarmPark(_: void, view: *PaneView) void {
+    const vp = view.viewer() orelse return;
+    if (!vp.warm_park) return;
+    vp.warm_park = false;
+    // A viewer of a background tab is hidden and still awake: it gets the
+    // sleep its park skipped.
+    if (!vp.visible) vp.applySleep(false);
+}
+
+fn sleepWarm(slept: *bool, view: *PaneView) void {
+    const vp = view.viewer() orelse return;
+    if (!vp.warm_park) return;
+    vp.warm_park = false;
+    if (vp.visible) return;
+    vp.applySleep(false);
+    slept.* = true;
+}
+
+/// A parked workspace that fell out of the retained set (T4636) gets the
+/// trim and suspend its viewer pages skipped when it parked warm. Run on
+/// every parked workspace after a switch; a retained or windowed one, or one
+/// with nothing warm, is left alone.
+pub fn evictIfCold(self: *Window) void {
+    if (!self.isParked()) return;
+    if (self.app.workspaces.retains(self, viewer_warm_park.keep())) return;
+    var slept = false;
+    self.eachPane(&slept, sleepWarm);
+    if (!slept) return;
+    prof.count(.evictions);
+    log.info("workspace left the retained set; its viewer pages sleep name={s}", .{self.ipc_name orelse "?"});
+}
+
 /// A parked workspace counts as hidden (T3192; Mac `updateSeen` on
 /// surrender, window-modes.md "Parked counts as hidden"): every pane of every
 /// tab stops presenting and gives back its render targets, and its popups go.
@@ -308,6 +347,10 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     // park below hides and detaches nothing until the fade ends.
     if (self.chrome_host) |*h| self.eachPane(h, holdFadingPage);
     prof.lap(.s_hold_pages);
+    // The leaving workspace is the most recently shown parked one after
+    // this switch, so with any retained set at all it stays warm (T4636):
+    // its viewer pages pause but keep their renderer and its tiles.
+    if (viewer_warm_park.keep() > 0) self.eachPane({}, markWarm);
     // The panes leave the window, hidden (the background-tab path: they give
     // back their render targets and draw nothing while parked).
     self.eachPane({}, parkPaneHidden);
@@ -438,6 +481,8 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.pane_sidebar_width_dip = want.width_dip;
     log.info("workspace adopt sidebar expanded={} hidden={} width={d:.0}", .{ want.expanded, want.hidden, want.width_dip });
     self.showTabIndex(self.active_tab, w32.windowIsActive(hwnd));
+    // Its pages came back warm through the shows and hides above (T4636).
+    self.eachPane({}, endWarmPark);
     prof.lap(.a_show_tab);
     // Every pane picture goes into the host built above (T4368). Each one
     // still hangs in the surrendered host's tree, which is gone; only a pane
@@ -487,6 +532,7 @@ pub fn promoteToOwnWindow(self: *Window) !void {
     self.updateTabBarVisibility();
     _ = w32.ShowWindow(hwnd, if (self.start_maximized) w32.SW_MAXIMIZE else w32.SW_SHOW);
     self.showTabIndex(self.active_tab, true);
+    self.eachPane({}, endWarmPark);
     self.syncPaneSidebar();
     self.updateWindowTitle();
     log.info("workspace loaded a window of its own name={s}", .{self.ipc_name orelse "?"});

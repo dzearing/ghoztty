@@ -606,6 +606,33 @@ try {
             Assert ($lv.Spans -ge 4 -and $lv.Late.Count -eq 0) "B4i: with a viewer pane, nothing attached after a switch's held commit ($($lv.Spans) switches, $($lv.Late.Count) late: $(($lv.Late | Group-Object | ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ', '))"
             $lost = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'page lost its container' }).Count
             Assert ($lost -eq 0) "B4e: no viewer page failed to re-attach ($lost)"
+            # B4j (T4636): swm-b is one of the most recently shown parked
+            # workspaces, so it parks WARM: coming back neither reloads its
+            # page nor wakes a trimmed or suspended renderer. The *_total
+            # fields span the run, so a navigation landing after a switch's
+            # line still counts in the next one's.
+            $vw = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'workspace hand-off viewer work ' })
+            $navT = @($vw | ForEach-Object { if ($_ -match 'navs_total=(\d+)') { [int]$Matches[1] } })
+            $wakeT = @($vw | ForEach-Object { if ($_ -match 'wakes_total=(\d+)') { [int]$Matches[1] } })
+            $trimT = @($vw | ForEach-Object { if ($_ -match 'trims_total=(\d+)') { [int]$Matches[1] } })
+            $okN = $navT.Count -ge 4 -and $wakeT.Count -eq $navT.Count -and $trimT.Count -eq $navT.Count
+            $okJ = $okN -and ($navT[-1] - $navT[0]) -eq 0 -and ($wakeT[-1] - $wakeT[0]) -eq 0 -and ($trimT[-1] - $trimT[0]) -eq 0
+            Assert $okJ "B4j: switching back to a retained workspace reloaded no viewer page and woke no renderer ($($vw.Count) switch lines; navs $($navT -join ',') wakes $($wakeT -join ',') trims $($trimT -join ','))"
+            if (-not $okJ) {
+                # Which path trimmed or woke it, in order, so a red names it.
+                $seq = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | ForEach-Object {
+                    if ($_ -match 'workspace surrendered the window name=(\S+)') { "surrender:$($Matches[1])" }
+                    elseif ($_ -match 'renderer memory target low') { 'TRIM' }
+                    elseif ($_ -match 'renderer woken') { 'WAKE' }
+                    elseif ($_ -match 'page (shown|paused \(hidden\))') { "page-$($Matches[1] -replace ' .*','')" }
+                    elseif ($_ -match 'page rendering hidden') { 'render-hidden' }
+                    elseif ($_ -match 'left the retained set') { 'EVICT' }
+                    elseif ($_ -match 'workspace hand-off viewer work ') { 'line' }
+                    elseif ($_ -match 'page held in the leaving layer') { 'fade-hold' }
+                    elseif ($_ -match 'held page let go') { 'fade-go' }
+                })
+                Write-Host "      B4j sequence: $($seq -join ' > ')"
+            }
             # B4h (T4624): through each switch away from swm-b, its viewer page
             # stays whole in the cross-fade's leaving layer - held at the
             # surrender, let go only once the fade it rode is over. Before, the

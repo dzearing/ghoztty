@@ -79,7 +79,8 @@ fn finish(vp: *ViewerPane, why: []const u8) void {
     vp.comp_fading = false;
     if (!vp.visible) {
         if (vp.controller) |c| _ = c.setVisible(false);
-        vp.applySleep(false);
+        // A page parked warm pauses without the trim and suspend (T4636).
+        if (!vp.warm_park) vp.applySleep(false);
     }
     if (vp.comp_controller) |c| _ = c.setRootVisualTarget(null);
     if (vp.comp_visual) |vis| {

@@ -258,6 +258,21 @@ pub fn Host(comptime Handle: type) type {
             return out[0..n];
         }
 
+        /// Is `h` one of the `keep` most recently shown PARKED workspaces
+        /// (T4636)? Those stay warm - their viewer pages are neither trimmed
+        /// nor suspended - so switching back is a re-show, not a re-render.
+        /// The one on show and a loader are not parked, so never "retained".
+        pub fn retains(self: *const Self, h: Handle, keep: usize) bool {
+            var seen: usize = 0;
+            for (self.order.items) |o| {
+                if (!self.isParked(o)) continue;
+                if (seen == keep) return false;
+                if (o == h) return true;
+                seen += 1;
+            }
+            return false;
+        }
+
         // ---- Activity ------------------------------------------------------
 
         /// The workspace whose window an attention request from `h` goes to
@@ -379,6 +394,28 @@ test "workspace_host: switching keeps a most-recently-shown order; showing the o
     try testing.expectEqualSlices(u32, &.{ 3, 2, 1 }, host.order.items);
     try testing.expectEqual(H.Switch.already, host.show(3));
     try testing.expectEqual(H.Switch.refused, host.show(42));
+}
+
+test "T4636: the most recently shown parked workspaces are retained, the rest are not" {
+    var host: H = .{};
+    defer host.deinit(testing.allocator);
+    try openAndLoad(&host, 1);
+    try openAndLoad(&host, 2);
+    try openAndLoad(&host, 3);
+    try openAndLoad(&host, 4);
+    _ = host.show(2);
+    _ = host.show(3);
+    _ = host.show(4); // order: 4 (on show), 3, 2, 1
+    try testing.expect(!host.retains(4, 2)); // on show is not parked
+    try testing.expect(host.retains(3, 2));
+    try testing.expect(host.retains(2, 2));
+    try testing.expect(!host.retains(1, 2));
+    try testing.expect(!host.retains(3, 0));
+    try testing.expect(!host.retains(42, 2));
+    // Showing the oldest moves it in and pushes the second-oldest out.
+    _ = host.show(1); // order: 1, 4, 3, 2
+    try testing.expect(host.retains(4, 2) and host.retains(3, 2));
+    try testing.expect(!host.retains(2, 2));
 }
 
 test "workspace_host: next and previous walk the sidebar's order and wrap" {

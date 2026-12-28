@@ -341,7 +341,7 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             const leaving = ho.from.desk_variant;
             // What a switch costs (T3304, PA-W20): the two halves timed
             // apart, so a regression names the side that grew.
-            handoff_profile.current.begin();
+            handoff_profile.begin();
             const t0 = std.time.Instant.now() catch null;
             const given = ho.from.surrenderWindow(park) orelse {
                 log.warn("workspace hand-off: the one on show had no window", .{});
@@ -352,6 +352,8 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             PaneSidebar.refreshScopes(self.windows.items, null);
             self.refreshWindowActivity();
             self.markLayoutDirty();
+            // The workspace pushed out of the retained set sleeps (T4636).
+            for (self.windows.items) |w| w.evictIfCold();
             handoff_profile.lap(.after);
             if (t0) |a| if (t1) |b| if (std.time.Instant.now() catch null) |c| {
                 // And whether the adopter's layout waited on its panes'
@@ -371,6 +373,10 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             // And which step (T4635), so the fix lands where the time is.
             var steps_buf: [768]u8 = undefined;
             log.info("workspace hand-off steps {s}", .{handoff_profile.current.format(&steps_buf)});
+            // And what it made the viewer pages redo (T4636): a retained
+            // workspace coming back reads navs=0 wakes=0.
+            var counts_buf: [384]u8 = undefined;
+            log.info("workspace hand-off viewer work {s}", .{handoff_profile.counts.format(&handoff_profile.totals, &counts_buf)});
             // From the user's side (T4634): click to the vblank that can
             // carry the adopter's commit. Only a sidebar click is stamped.
             if (self.switch_clicked_qpc != 0) {
