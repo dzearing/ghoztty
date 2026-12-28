@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-27T19:55:12-08:00",
-    "commit":  "52d9fd3b0c",
+    "generated":  "2026-12-27T22:14:07-08:00",
+    "commit":  "2fd973e2c7",
     "uncommitted":  [
 
                     ],
@@ -695,7 +695,7 @@
                   "src/apprt/win32/viewer_band_comp.zig":  "35e0a0c980de13564c88e9cf191c1e862c5a6ae0efc72a6b4a814cfe5faf12cb",
                   "src/apprt/win32/viewer_bridge.zig":  "b8e5253a9e0acf59d560219412dd2ec3c75d77351690434eb91f56e0306e6a3e",
                   "src/apprt/win32/viewer_cards_comp.zig":  "b2e1633d10b1f5b19bbb2872256cdaa6f69d928ab8c9a43ab34efa73dab2b9d8",
-                  "src/apprt/win32/viewer_comp.zig":  "0efc46c5b1d8501b4e7871fa80092aae9bfd0eb44b44c60dc5fe6e6d9beebb61",
+                  "src/apprt/win32/viewer_comp.zig":  "84e8bd99677be616ffce01efebecfd3af8dfadbd81e797d342d82ddc0147b621",
                   "src/apprt/win32/viewer_content.zig":  "22ddba545612c9d7dfbbdba5c89d1ac1062873a74549272f1954e05cb32bec21",
                   "src/apprt/win32/viewer_crash_probe.zig":  "50319b6fd3abf3d7cab44472aac019ca28796f3dc8b8cadeca429c0f6ba096cb",
                   "src/apprt/win32/viewer_diff.zig":  "89476bb32a1335b8bf4e5e34f1face45df66968030c3ed42bc9378f7322a77a7",
@@ -734,7 +734,7 @@
                   "src/apprt/win32/ViewerFindBar.zig":  "85e94e4893f15d514f09d9972cb486c40165132568abdc3a501a432d21b5817c",
                   "src/apprt/win32/ViewerImageDecode.zig":  "03dc90bc7d39a193efcc62670a04524fd400e11efa73d4f609e59a15b90ff265",
                   "src/apprt/win32/ViewerNavBar.zig":  "10a9e2de884c9668877eb7bb530b97d8302f012fc10537a978a24e6dc5ed7880",
-                  "src/apprt/win32/ViewerPane.zig":  "9317eb8c2eae9e6c2d9282db048a12fabc00c3ec3c43c071f1b480e097c63a96",
+                  "src/apprt/win32/ViewerPane.zig":  "5b8083f9013f850591096c8d71374017049981d9dee61f02fd71c181ce7c2fce",
                   "src/apprt/win32/ViewerResourceServe.zig":  "47a69d4820ef19fc4507fa8d6b9d0613605a9880d5600dbf784900302ca103d6",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "160fa272e6672181258057611315f24d99c6a5b19b69fa84a9880079fbf565b3",
                   "src/apprt/win32/webview2.zig":  "504c56dc61c66057badf0a2df76ec6e7a0e74f5fda99884ff4c5081f77075079",
@@ -1962,7 +1962,7 @@
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa",
                   "test/win32/side-pane-from-strip.ps1":  "34c57dd187e746e1eee3b38cb3cb7af8ebbdb748eaf053d9e5a421c68b8d2368",
                   "test/win32/single-instance-join.ps1":  "5b182fa1d110e5a2eb1cba34f90e80e4ff8dd811838b6d5c4c69de85c2f648f0",
-                  "test/win32/single-window-mode.ps1":  "9a21ae06c8f4dc21aea8b62e883174ea63f3fd80b206782796bf3ae71ac7c066",
+                  "test/win32/single-window-mode.ps1":  "67fd50b49f8407d655e80be9b5a92acb7c83541ae89a9e91e8db67a24b2aa0cb",
                   "test/win32/size-burst-canvas.ps1":  "c64c1f92290f8d5478d7e2d6a11e928d804f58088c05ed4bcfdf0f28c6e05ba0",
                   "test/win32/skip-visibility.ps1":  "535df534fe2f165041fb21354edc796bd58b97904b66445ac2629aadf4198dfd",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c",
