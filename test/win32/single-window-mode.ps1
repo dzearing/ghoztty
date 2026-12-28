@@ -190,7 +190,10 @@ function Start-App([string]$label, [switch]$Persist, [string[]]$Extra = @()) {
             Arguments = @($persistArg, '--background=#101014', '--macos-pane-header=false',
                 '--keybind=ctrl+shift+f9=toggle_rearrange_mode',
                 # Section H's tab walk (T3182) on chords the test can type.
-                '--keybind=ctrl+shift+f7=next_tab', '--keybind=ctrl+shift+f8=previous_tab') + $Extra
+                '--keybind=ctrl+shift+f7=next_tab', '--keybind=ctrl+shift+f8=previous_tab',
+                # B4l's hero steps (T4647): a toggle, and a chord that only
+                # focuses the terminal it is sent to.
+                '--keybind=ctrl+shift+f10=toggle_hero_mode', '--keybind=ctrl+shift+f11=ignore') + $Extra
         }
         if ($Persist) { $sp.KeepWindowPlacement = $true }
         if (-not $ExePath) { $sp.StdErr = $errlog }
@@ -694,6 +697,59 @@ try {
             $n = $u1 - $u0
             Assert ($u0 -ge 0 -and $b1 -and [int]$b1.viewer_band_live -eq 1) "B4f: after the switch the viewer's header band hangs in swm-b's own host (live=$($b1.viewer_band_live))"
             Assert ($u0 -ge 0 -and $n -ge 7) "B4f: the header repainted on the resize steps after the switch, not on a slow tick ($n pictures over 14 width steps in ${secs}s; a 3 s tick gives at most 1)"
+            # B4l (T4647): the viewer's page follows its host when the host is
+            # shown or hidden at the SAME rect. Hero mode stacks every leaf at
+            # the hero rect and steps by a bare SWP_SHOWWINDOW/SWP_HIDEWINDOW,
+            # which sends no WM_SIZE or WM_MOVE - the only places the page's
+            # clip was written. win-v1.60.11 (user, 2026-12-27): the page
+            # stepped away from stayed on screen over the new hero, the page
+            # stepped to drew nothing, until a workspace switch re-placed both.
+            # Read from the page's own clip line against its host window.
+            $vid = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | ForEach-Object { if ($_ -match 'viewer pane ([0-9A-F-]{36}): page hosted in the window') { $Matches[1] } }) | Select-Object -First 1
+            function K-Clip {
+                $l = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match "viewer comp clip pane=$vid right=(\d+) bottom=(\d+)" }) | Select-Object -Last 1
+                if ($l -and $l -match 'right=(\d+) bottom=(\d+)') { return @([int]$Matches[1], [int]$Matches[2]) }
+                return @(-1, -1)
+            }
+            function K-Host { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyViewer') | Select-Object -First 1 }
+            # Whether the page's clip matches its host: the host's size while
+            # shown, nothing while hidden.
+            function K-Agrees([string]$what) {
+                # settle: the step's commit and its debug line land on the next pump
+                Start-Sleep -Milliseconds 500
+                $hv = K-Host
+                $c = K-Clip
+                $want = if ($hv -and $hv.Visible) { @($hv.Width, $hv.Height) } else { @(0, 0) }
+                $ok = $hv -and $c[0] -eq $want[0] -and $c[1] -eq $want[1]
+                return [pscustomobject]@{ Ok = [bool]$ok; Shown = [bool]($hv -and $hv.Visible); Say = "$($what): host shown=$([bool]($hv -and $hv.Visible)) $($hv.Width)x$($hv.Height) clip=$($c[0])x$($c[1])" }
+            }
+            $k0 = K-Agrees 'after the warm switch-back and resize'
+            Assert ($vid -and $k0.Ok -and $k0.Shown) "B4l: after the warm switch-back and B4f's resize the page's clip is its host's ($($k0.Say))"
+            $termK = @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyTerminal' | Where-Object { $_.Visible }) | Select-Object -First 1
+            function K-Key([string[]]$mods, [string]$key) {
+                # The chord goes to the terminal, which also focuses it - and a
+                # focused terminal is the hero (`heroOnPaneFocused`), so every
+                # chord first takes the hero off the viewer.
+                [void](Send-TestKeys -Window ([IntPtr]$shared) -Target ([IntPtr]$termK.Hwnd) -Modifiers $mods -Key $key)
+                # settle: the hero swap's layout batch runs on the next pump
+                Start-Sleep -Milliseconds 300
+            }
+            K-Key @('ctrl', 'shift') 'F10'
+            $kSeen = @(); $kBad = 0; $kShown = 0; $kHidden = 0
+            foreach ($i in 1..5) {
+                K-Key @('ctrl', 'alt') 'Down'
+                $a = K-Agrees "step $i to the viewer"
+                if ($a.Shown) { $kShown++ }
+                if (-not ($a.Ok -and $a.Shown)) { $kBad++; $kSeen += $a.Say }
+                K-Key @('ctrl', 'shift') 'F11'
+                $b = K-Agrees "step $i back to the terminal"
+                if (-not $b.Shown) { $kHidden++ }
+                if (-not ($b.Ok -and -not $b.Shown)) { $kBad++; $kSeen += $b.Say }
+            }
+            K-Key @('ctrl', 'shift') 'F10'
+            Assert ($termK -and $kShown -eq 5 -and $kHidden -eq 5 -and $kBad -eq 0) "B4l: ten hero steps at one rect - the viewer's page covers its host when it is the hero and nothing when it is not (shown $kShown/5, hidden $kHidden/5, wrong $kBad$(if ($kSeen) { ': ' + ($kSeen -join '; ') }))"
+            $k9 = K-Agrees 'hero off'
+            Assert ($k9.Ok -and $k9.Shown) "B4l: out of hero mode the page covers its host again ($($k9.Say))"
         }
         cmd /c "`"$exe`" +close --target=t4377v > nul 2>&1" | Out-Null
         $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$first")

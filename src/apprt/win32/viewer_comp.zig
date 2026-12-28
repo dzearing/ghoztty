@@ -686,6 +686,27 @@ pub fn pageShows(host_shown: bool, failed: bool) bool {
     return host_shown and !failed;
 }
 
+/// Whether a `WM_WINDOWPOSCHANGED` on the host owes the page a placement
+/// (T4647): a show or hide by a position call. The page's clip reads the
+/// host's visibility (`pageShows`), and until now it was written only on
+/// `WM_SIZE`/`WM_MOVE` - which a show or hide at the same rect never sends.
+/// Hero mode stacks every leaf at the hero rect and steps by flipping
+/// `SWP_SHOWWINDOW`/`SWP_HIDEWINDOW` alone, so the pane stepped away from
+/// kept its page on screen over the new hero, and the pane stepped to drew
+/// nothing, until a workspace switch re-placed every page. A terminal's tree
+/// visual has followed the same message since T2553.
+pub fn placeOnPosChange(flags: u32, hosted: bool) bool {
+    const show_hide: u32 = 0x0040 | 0x0080; // SWP_SHOWWINDOW | SWP_HIDEWINDOW
+    return hosted and flags & show_hide != 0;
+}
+
+test "T4647: a show or hide by a position call places a hosted page; a plain move or an HWND page does not" {
+    try std.testing.expect(placeOnPosChange(0x0080 | 0x0001 | 0x0002, true)); // hide, no size, no move
+    try std.testing.expect(placeOnPosChange(0x0040 | 0x0001 | 0x0002, true)); // show, no size, no move
+    try std.testing.expect(!placeOnPosChange(0x0001 | 0x0004, true)); // a move: WM_MOVE places it
+    try std.testing.expect(!placeOnPosChange(0x0080, false)); // the HWND path has no page visual
+}
+
 test "T4084: cardPieces keeps the cards on the host, at most four" {
     var dropped: usize = 0;
     const find_card: Rect = .{ .left = 500, .top = 50, .right = 790, .bottom = 110 };

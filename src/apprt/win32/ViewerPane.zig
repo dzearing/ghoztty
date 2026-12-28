@@ -9239,6 +9239,15 @@ pub fn wndProc(
             return 0;
         },
 
+        // Shown or hidden at the same rect (hero steps): no WM_SIZE or
+        // WM_MOVE, so the page's clip follows here (T4647).
+        w32.WM_WINDOWPOSCHANGED => {
+            const r = w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+            const pos: *const w32.WINDOWPOS = @ptrFromInt(@as(usize, @bitCast(lparam)));
+            if (viewer_comp.placeOnPosChange(pos.flags, self.comp_visual != null)) self.placeCompPage();
+            return r;
+        },
+
         w32.WM_SETFOCUS => {
             self.focus();
             // The tab label follows its FOCUSED pane (T92), so a viewer taking
