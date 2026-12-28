@@ -1,0 +1,9 @@
+{
+  "version": "1.60.12",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Switching back to a recent workspace no longer rebuilds the desk behind its panes." }
+      ] }
+  ]
+}
