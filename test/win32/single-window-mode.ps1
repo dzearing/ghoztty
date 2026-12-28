@@ -477,6 +477,17 @@ try {
         $kUp = @($kLines | Where-Object { $_ -match 'workspace adopted the window .*desk_uploads_full=(\d+)' } | ForEach-Object { [int]($_ -replace '^.*desk_uploads_full=(\d+).*$', '$1') })
         $kBlank = @($kUp | Where-Object { $_ -lt 1 })
         Assert ($kDesk.Count -eq 4 -and $kHits.Count -ge 2 -and $kUp.Count -eq 4 -and $kBlank.Count -eq 0) "B4k: a returning workspace paints its desk from the memo and every adoption uploads the whole desk ($($kDesk.Count) adopts, $($kHits.Count) memo hits, uploads per adopt: $($kUp -join ','))"
+        # B4m (T4365): a returning pane whose renderer gave its targets back
+        # while parked waits for its tree to come back instead of showing its
+        # scrollbar's fallback popup - a top-level window shown per pane
+        # inside the adopt's one batch (3 ms a pane, Debug), hidden again a
+        # frame later. Every held strip is back on the visual, none by the
+        # backstop timer.
+        $mHeld = @($kLines | Where-Object { $_ -match 'scrollbar popup held for tree' }).Count
+        $mShown = @($kLines | Where-Object { $_ -match 'scrollbar popup shown' }).Count
+        $mExpired = @($kLines | Where-Object { $_ -match 'scrollbar tree wait expired' }).Count
+        $mBack = @($kLines | Where-Object { $_ -match 'scrollbar path visual=true' }).Count
+        Assert ($mHeld -ge 1 -and $mShown -eq 0 -and $mExpired -eq 0 -and $mBack -ge $mHeld) "B4m: across the hand-offs no scrollbar popup was shown; every strip held for its tree went back on the visual ($mHeld held, $mShown popups shown, $mExpired backstop expiries, $mBack back on the visual)"
         # B4d (T4368): every adopter's terminal picture goes into the NEW
         # compositor host. Each hand-off tears the window's host down and the
         # adopter builds its own; a pane whose picture still hangs in the old

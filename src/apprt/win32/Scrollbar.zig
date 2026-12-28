@@ -33,6 +33,10 @@ const THUMB_MIN_HEIGHT_BASE: i32 = 20;
 
 const FADE_TIMER_ID: usize = 1;
 const IDLE_TIMER_ID: usize = 2;
+/// The backstop for `awaiting_tree` (T4365): a pane shown again whose tree
+/// has not come back by then gets its popup after all.
+const TREE_WAIT_TIMER_ID: usize = 3;
+const TREE_WAIT_MS: u32 = 500;
 const FADE_INTERVAL_MS: u32 = 16; // ~60Hz
 const FADE_STEP: u8 = 32;
 /// A whole 0 -> 255 fade on the compositor (T2761): the stepped path's
@@ -279,6 +283,13 @@ pub const Scrollbar = struct {
     layer: comp_overlay.Layer = .{ .rank = .scrollbar },
     /// The strip is the pane's child visual rather than the popup.
     on_visual: bool = false,
+    /// The pane left the visual path because its renderer gave its targets
+    /// back for a hide (T4365): a parked workspace, a background tab. Shown
+    /// again, it rebuilds and republishes its tree within a frame or two, so
+    /// the popup waits for that rather than showing - a top-level layered
+    /// window shown per pane cost a workspace switch-back 3 ms a pane (Debug)
+    /// inside its one batch, only to be hidden again when the tree returned.
+    awaiting_tree: bool = false,
     /// The strip's place in the pane's client area on the visual path.
     local: Placement = .{},
     /// The visual path's pixel rows, reused between uploads.
@@ -454,7 +465,8 @@ pub const Scrollbar = struct {
         // part of the pane lies outside its window (T2227): a folding card
         // slides out past the edge, the window clips the pane and nothing
         // clips this popup.
-        if (!pane_clip.ownerWhollyInView(self.owner)) {
+        // A strip waiting for its tree (T4365) is placed hidden the same way.
+        if (self.awaiting_tree or !pane_clip.ownerWhollyInView(self.owner)) {
             if (!Placement.eql(self.placed, placement) or self.shown) {
                 _ = w32.SetWindowPos(
                     self.hwnd,
@@ -522,6 +534,14 @@ pub const Scrollbar = struct {
         // clip, not its visibility - this runs on WM_SHOWWINDOW, before the
         // owner reads visible. The move that brings it in view re-shows it.
         const show = visible and pane_clip.ownerClip(self.owner) == .whole;
+        if (show and self.awaiting_tree) {
+            // The tree's return takes the strip onto the visual (`syncPath`);
+            // the timer shows the popup if it never does.
+            _ = w32.SetTimer(self.hwnd, TREE_WAIT_TIMER_ID, TREE_WAIT_MS, null);
+            log.debug("scrollbar popup held for tree", .{});
+            return;
+        }
+        if (show) log.debug("scrollbar popup shown", .{});
         _ = w32.ShowWindow(self.hwnd, if (show) w32.SW_SHOWNOACTIVATE else w32.SW_HIDE);
         // A hidden popup owes the z-order heal again when it comes back:
         // `SWP_SHOWWINDOW` lifts it above unrelated windows, which is the
@@ -702,9 +722,12 @@ pub const Scrollbar = struct {
                 // Off the popup at once; it stays alive for its timers.
                 _ = w32.ShowWindow(self.hwnd, w32.SW_HIDE);
                 self.shown = false;
+                self.stopAwaitingTree();
             } else {
                 // A retracted tree already took the visual with it.
                 self.layer.setVisible(false);
+                // Given back for a hide (T4365): it comes back on show.
+                self.awaiting_tree = self.surface.window_hidden.load(.acquire);
             }
             self.dragging = false;
             self.hover = false;
@@ -720,6 +743,20 @@ pub const Scrollbar = struct {
             log.info("scrollbar path visual={}", .{want});
         }
         return want;
+    }
+
+    fn stopAwaitingTree(self: *Scrollbar) void {
+        if (!self.awaiting_tree) return;
+        self.awaiting_tree = false;
+        _ = w32.KillTimer(self.hwnd, TREE_WAIT_TIMER_ID);
+    }
+
+    /// The backstop fired (T4365): no tree came back, so the popup it held
+    /// is the strip after all, placed and shown by the ordinary path.
+    fn onTreeWaitTick(self: *Scrollbar) void {
+        self.stopAwaitingTree();
+        log.info("scrollbar tree wait expired; popup shown", .{});
+        _ = self.repositionAndResize();
     }
 
     /// The pane's composition tree was published or retracted (T2492):
@@ -1179,6 +1216,7 @@ fn scrollbarWndProc(
             switch (wparam) {
                 FADE_TIMER_ID => self.onFadeTick(),
                 IDLE_TIMER_ID => self.onIdleTick(),
+                TREE_WAIT_TIMER_ID => self.onTreeWaitTick(),
                 else => {},
             }
             return 0;
