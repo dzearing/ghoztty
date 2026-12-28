@@ -1088,3 +1088,11 @@ as the digest that showed them.
 - Drop a file on a workspace to open it there (new angle on dragging to a hidden window: hovering a file over a left-nav workspace switches to it; drop opens a viewer pane)
 - A command that ran out of disk says so (new angle on "ran out of memory": a full-drive build failure gets one line naming the drive and its free space)
 - A frozen web page cannot freeze the window (a hung viewer page greys with "Page not responding - Reload" while typing, switching and the fade carry on)
+
+## 2026-12-28
+
+- Jump to a workspace by number (new angle on jumping to a hero tile by number: holding Ctrl+Alt numbers the left-nav workspaces; Ctrl+Alt+1-9 switches)
+- Close a workspace, then get it back (new angle on reopening a closed window: closing from the left nav shows "Closed - Undo" for ten seconds, restoring panes, folders and sessions)
+- Save a workspace as a starting point (new angle on layout presets: a new workspace from it opens the same panes, folders and commands)
+- Keys typed during a switch go to the new workspace (new angle on typing through an animation: keys typed right after a left-nav click land in its focused pane, in order)
+- A slow switch tells you its own time (optional "switched in 180 ms" note with copy details, so a report carries the box's real numbers)
