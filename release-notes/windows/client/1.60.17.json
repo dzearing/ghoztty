@@ -1,9 +1,9 @@
 {
   "version": "1.60.17",
   "sections": [
-    { "title": "This release",
+    { "title": "Fixes",
       "items": [
-        { "text": "No user-visible changes in this release: it carries reliability, test and tooling work behind the scenes." }
+        { "text": "Single-window mode no longer flashes an old browser page when you switch windows in the left nav, and resizing a viewer pane no longer leaves stale copies of pages and footer bars on screen. This undoes the switching change from 1.60.15 and 1.60.16 that caused it; switches with a viewer open may be slightly slower again until that work returns." }
       ] }
   ]
 }
