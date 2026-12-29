@@ -26,6 +26,7 @@ const window_broadcast = @import("window_broadcast.zig");
 const prof = @import("handoff_profile.zig");
 const PaneDesk = @import("PaneDesk.zig");
 const viewer_warm_park = @import("viewer_warm_park.zig");
+const adopt_redraw = @import("adopt_redraw.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
@@ -534,9 +535,17 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     prof.lap(.a_sidebar);
     // Painted now, under the hold (T4607): the desk, the caption band and the
     // panes' pictures go up together in the commit the release makes, over
-    // the leaving frame - never a frame of the tree half-built.
-    _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_INVALIDATE | w32.RDW_FRAME | w32.RDW_ALLCHILDREN | w32.RDW_UPDATENOW);
+    // the leaving frame - never a frame of the tree half-built. Our own
+    // windows only (T4658): another thread's - WebView2's - draws itself,
+    // and a synchronous paint of it waited on the browser.
+    const painted = adopt_redraw.redraw(hwnd);
     prof.lap(.a_redraw);
+    log.info("workspace hand-off redraw top_us={d} children_us={d} own={d} foreign={d} hidden={d} slowest_us={d} slowest={s}", .{
+        painted.top_us,       painted.children_us, painted.own,              painted.foreign,
+        painted.hidden,       painted.slowest_us,  painted.slowestClass(),
+    });
+    var paint_buf: [384]u8 = undefined;
+    log.info("workspace hand-off paint {s}", .{prof.paint.format(&paint_buf)});
     if (self.chrome_host) |*h| {
         h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
         // The leaving workspace's panes, still whole over this one's, fade out

@@ -33,6 +33,7 @@ const present_stamps = @import("../../renderer/present_stamps.zig");
 const pane_move_trace = @import("pane_move_trace.zig");
 const window_chord = @import("window_chord.zig");
 const paint_probe = @import("paint_probe.zig");
+const handoff_profile = @import("handoff_profile.zig");
 const PaneView = @import("PaneView.zig");
 const CloseUndo = @import("CloseUndo.zig");
 const MoveUndo = @import("MoveUndo.zig");
@@ -962,8 +963,11 @@ pub fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
     // it, so it is only allowed while the mirror holds the last paint.
     const reach = self.chromeBandReach(hdc_screen);
     const may_skip = band_dc == null or self.caption_mirror.valid;
+    handoff_profile.paintLap(.p_head);
     if (!may_skip or reach.caption) self.paintCaption(band_dc orelse hdc_screen);
+    handoff_profile.paintLap(.p_caption);
     if (!may_skip or reach.strip) self.paintTabBar(band_dc orelse hdc_screen);
+    handoff_profile.paintLap(.p_tab_bar);
     // Painted straight to the window, the mirror missed this paint's pixels.
     self.caption_mirror.valid = band_dc != null;
     defer if (band_dc != null) self.captionBandFinish(hdc_screen, cap_was_live);
@@ -975,6 +979,7 @@ pub fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
     // (T2545), the strips with them.
     const flat = self.flatPass(hdc_screen, paintFlatBands, true);
     if (!flat) self.paintDividers(hdc_screen);
+    handoff_profile.paintLap(.p_bands);
     // The desk on the compositor (T2544): the headers and a hero tab's
     // carousel paint its overlay, over this paint's clip.
     const overlay = self.overlayRoute();
@@ -986,18 +991,22 @@ pub fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
             null;
         self.overlayPass(hdc_screen, clip, false, paintOverDesk);
     }
+    handoff_profile.paintLap(.p_overlay);
     // Pane headers ride the same cycle as the dividers (T1530): both are
     // window-owned pixels in the band between children. The flat desk drew
     // them with its bands (T4427).
     if (!overlay and !flat) self.paintRearrangeHeaders(hdc_screen);
+    handoff_profile.paintLap(.p_headers);
     // So are the strips of tucked panes (T2109).
     if (!flat) self.paintStackStrips(hdc_screen);
+    handoff_profile.paintLap(.p_strips);
     if (!overlay and self.tab_count > 0 and self.tab_hero_active[self.active_tab]) {
         HeroCarousel.paint(self, hdc_screen);
         // While a selection slide runs every hero HWND is hidden and the
         // hero region is owner-painted (outgoing/incoming snapshots).
         if (self.heroSlidePainted()) HeroCarousel.paintSlide(self, hdc_screen);
     }
+    handoff_profile.paintLap(.p_hero);
 }
 
 /// Which of the two band painters this paint's clip reaches (T2987). The bands

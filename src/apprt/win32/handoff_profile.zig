@@ -148,6 +148,40 @@ pub fn showEnd() void {
     show.end();
 }
 
+/// Inside `a_redraw`'s top-level paint (T4658): which chrome painter of
+/// `paintChromeRaw` the time went to. Logged as `workspace hand-off paint`.
+pub const PaintStep = enum {
+    /// The device poll, BeginPaint and the band-reach test.
+    p_head,
+    p_caption,
+    p_tab_bar,
+    /// The flat desk's bands, or the dividers.
+    p_bands,
+    /// The desk overlay (headers, carousel).
+    p_overlay,
+    p_headers,
+    p_strips,
+    p_hero,
+    /// The caption band sent on to its visual, and EndPaint.
+    p_finish,
+};
+
+/// The adopt's top-level paint in flight. Armed only between `paintBegin`
+/// and `paintEnd`, so every other paint's laps are no-ops.
+pub var paint: Laps(PaintStep) = .{};
+
+pub fn paintBegin() void {
+    paint.begin();
+}
+
+pub fn paintLap(step: PaintStep) void {
+    paint.lap(step);
+}
+
+pub fn paintEnd() void {
+    paint.end();
+}
+
 /// What a switch made the viewer panes do (T4636): the work a retained
 /// workspace must NOT redo when it comes back. Counted from `begin` to the
 /// `workspace hand-off steps` line, and in `totals` for the app's life, so a

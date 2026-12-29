@@ -1,14 +1,14 @@
 {
     "guard":  "mouse-nc-routing",
     "script":  "test/win32/mouse-nc-routing.ps1",
-    "generated":  "2026-12-23T09:32:13-08:00",
-    "commit":  "bccfe7f0dd",
+    "generated":  "2026-12-28T19:20:11-08:00",
+    "commit":  "81c0fc871c",
     "uncommitted":  [
-                        "test/win32/lib/TestDesktop.ps1"
+                        "src/apprt/win32/window_caption.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
-                  "src/apprt/win32/window_caption.zig":  "2a67b5f0f0bfcc58a36add2606974b3598be214fd26d4bf702c1e70607ad3c6f",
+                  "src/apprt/win32/window_caption.zig":  "31672c3ea5e1e86c60c5331b41a8b2a32a7e2be7ba1c97552318322924b307b5",
                   "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
                   "test/win32/mouse-nc-routing.ps1":  "3db56b4cbf515ec3000fc54f8bc6b3536f7ec26b6146528a112b9567890319eb"
               },
