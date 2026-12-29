@@ -1,0 +1,9 @@
+{
+  "version": "1.60.20",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Keep a viewer click from losing the keyboard to the previous terminal." }
+      ] }
+  ]
+}
