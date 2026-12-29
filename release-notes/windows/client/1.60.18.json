@@ -1,0 +1,9 @@
+{
+  "version": "1.60.18",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "Single-window switch timing is now measured from real sidebar clicks on a release build: p90 91 ms against the 30 ms bar." }
+      ] }
+  ]
+}
