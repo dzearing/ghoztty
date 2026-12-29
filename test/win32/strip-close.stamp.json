@@ -1,15 +1,15 @@
 {
     "guard":  "strip-close",
     "script":  "test/win32/strip-close.ps1",
-    "generated":  "2026-12-27T18:25:36-08:00",
-    "commit":  "2f5cffe807",
+    "generated":  "2026-12-28T16:11:25-08:00",
+    "commit":  "d873099754",
     "uncommitted":  [
                         "src/apprt/win32/window_tab_close.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_strip.zig":  "9319c5f195954af8eb274291b00cf621fa5957d5221e72516c23efa78e8c76a5",
                   "src/apprt/win32/strip_close.zig":  "4ced7df923a6874f7e78e3e7bf37f12527a145d388c8b1422ff35ea33730b996",
-                  "src/apprt/win32/window_tab_close.zig":  "20fd15661868d39f12c12383a6de688196121217622b444911b7fc967429f6e4",
+                  "src/apprt/win32/window_tab_close.zig":  "b2624820a3974e4c7884d724d833f794a8a74b47dbf78b735f3e9677e30fa64a",
                   "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a"
               },
     "code":  {

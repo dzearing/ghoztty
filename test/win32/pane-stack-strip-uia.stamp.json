@@ -1,15 +1,15 @@
 {
     "guard":  "pane-stack-strip-uia",
     "script":  "test/win32/pane-stack-strip-uia.ps1",
-    "generated":  "2026-12-28T10:51:13-08:00",
-    "commit":  "ef70d7e70e",
+    "generated":  "2026-12-28T16:13:52-08:00",
+    "commit":  "d873099754",
     "uncommitted":  [
-
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/strip_uia.zig":  "44da7a93960bd24eaadafa74d20f08926bc454f35a1f950adc18446d5f3a0dbb",
                   "src/apprt/win32/strip_uia_provider.zig":  "a5a724699b5225630eccc9909530f146b69bdbdd5db13b6bbcab59bec8525355",
-                  "src/apprt/win32/Window.zig":  "001d23ad59fa8ea9b9f6d8dc6dcf3bacdf0e6e5f64d7eb8b1404ff2cdf1c35f5",
+                  "src/apprt/win32/Window.zig":  "3d3396a9d6d4d2e52185cffaf5bc7123dbd1c254d246c01999d2872099f9fe94",
                   "src/apprt/win32/window_gutters_strips.zig":  "fdd77f337d1cc8c995b58bd95182177470ada48b81cec453d86dd98e05556e9a",
                   "src/apprt/win32/window_wndproc.zig":  "2bd29fedd51421835725105df3803464e406adfbb65909a2d7223e508d2c95bd",
                   "test/win32/lib/UiaProbe.ps1":  "789e4544609e4f47c22debbcbff29b9c4a7e647978fca4e809dba2fabf404e85",

@@ -563,6 +563,7 @@ pub const applyView = window_tab_close.applyView;
 pub const syncPace = window_tab_close.syncPace;
 pub const applyOcclusion = window_tab_close.applyOcclusion;
 pub const refreshOcclusion = window_tab_close.refreshOcclusion;
+pub const refreshOcclusionBeforeShow = window_tab_close.refreshOcclusionBeforeShow;
 pub const selectTabIndex = window_tab_close.selectTabIndex;
 pub const showTabIndex = window_tab_close.showTabIndex;
 pub const tabIndexOfPane = window_tab_close.tabIndexOfPane;

@@ -519,6 +519,31 @@ pub fn refreshOcclusion(self: *Window) void {
     self.setActiveTabVisible(true);
 }
 
+/// The occlusion refresh for a caller that lays out and shows the active tab
+/// itself straight after (T4652: a single-window adoption, whose
+/// `showTabIndex` follows). Settles only `occluded`. `refreshOcclusion` showed
+/// every pane of the tab at its parked placement here, and the layout then
+/// hid and re-showed each one, so a viewer went visible, hidden, visible
+/// (three WebView2 round trips, plus a show before it was placed) on every
+/// switch. That was 17-154 ms of a_occlusion on the user's box.
+///
+/// `active`: the window is the foreground one (a sidebar click). Then the
+/// coverage walk is skipped. The same HWND was on show a moment ago and the
+/// user just clicked it; the visibility poll re-measures within a quarter
+/// second.
+pub fn refreshOcclusionBeforeShow(self: *Window, active: bool) void {
+    const h = self.hwnd orelse return;
+    const iconic = w32.IsIconic(h) != 0;
+    const hidden = !occlusion.disabled() and (self.app.nothingSeen() or iconic or
+        (!active and occlusion.windowHidden(h) != .visible));
+    if (hidden) return self.applyOcclusion(true);
+    if (!self.occluded) return;
+    // `applyOcclusion(false)` minus its show and layout, which the caller does.
+    self.occluded = false;
+    self.inUseChanged();
+    self.landHeldTitle();
+}
+
 pub fn selectTabIndex(self: *Window, idx: usize) void {
     self.showTabIndex(idx, true);
 }

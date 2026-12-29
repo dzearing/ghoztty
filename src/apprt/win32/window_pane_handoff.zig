@@ -470,12 +470,13 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         log.info("workspace adopt caret pane={s} moved_off_strip={}", .{ caret.paneId(), caret != was });
     }
     prof.lap(.a_tab_bar);
-    // Shown again (T3192): ask Windows now whether anybody can see the
-    // window, so the panes come back on show - or stay held behind a window
-    // that is covered or minimized - without waiting for the poll. Before the
-    // tab is laid out, which then re-derives which panes really show (a zoom,
-    // the stash) and catches each one up with a frame at the window's size.
-    self.refreshOcclusion();
+    // Shown again (T3192): settle whether anybody can see the window, so the
+    // tab's layout below shows the panes, or holds them behind a window that
+    // is covered or minimized, without waiting for the poll. It settles the
+    // flag only (T4652): `showTabIndex` is the one pass that places and shows
+    // each pane, so no viewer is shown at its parked placement first.
+    const active = w32.windowIsActive(hwnd);
+    self.refreshOcclusionBeforeShow(active);
     prof.lap(.a_occlusion);
     // Its sidebar catches up (Mac `adoptWindow`, T3205): while parked it
     // missed what the shared sidebar did - expanded, hidden, resized - and no
@@ -496,7 +497,7 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     };
     const host_was: [2]u32 = if (self.chrome_host) |*h| .{ h.desk_full, h.desk_partial } else .{ 0, 0 };
     prof.showBegin();
-    self.showTabIndex(self.active_tab, w32.windowIsActive(hwnd));
+    self.showTabIndex(self.active_tab, active);
     // Its pages came back warm through the shows and hides above (T4636).
     self.eachPane({}, endWarmPark);
     prof.showLap(.st_warm);
