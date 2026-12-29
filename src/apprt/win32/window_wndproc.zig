@@ -1003,9 +1003,9 @@ pub fn windowWndProc(
                 log.info("activation moved the caret off a folded strip", .{});
             }
             if (pane.surface()) |s| {
-                if (s.hwnd) |h| App.deferSetFocus(h); // T48: defer out of WndProc
+                if (s.hwnd) |h| App.deferActivationFocus(h, hwnd); // T48: defer out of WndProc
             } else if (pane != was) {
-                if (pane.hwnd()) |h| App.deferSetFocus(h);
+                if (pane.hwnd()) |h| App.deferActivationFocus(h, hwnd);
             }
             return 0;
         },

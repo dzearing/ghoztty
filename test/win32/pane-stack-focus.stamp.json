@@ -1,17 +1,17 @@
 {
     "guard":  "pane-stack-focus",
     "script":  "test/win32/pane-stack-focus.ps1",
-    "generated":  "2026-12-28T16:13:19-08:00",
-    "commit":  "d873099754",
+    "generated":  "2026-12-29T12:32:17-08:00",
+    "commit":  "8ceb5dff9b",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/pane_stack_state.zig":  "1d2eb2b8c537732d4729bd4607e78fa0276c8d2235876621f482827efd808228",
                   "src/apprt/win32/Window.zig":  "3d3396a9d6d4d2e52185cffaf5bc7123dbd1c254d246c01999d2872099f9fe94",
                   "src/apprt/win32/window_stack_state.zig":  "6d935c96f33ca29997382395042a364cbb7f534e608b08f747659867c5028c80",
-                  "src/apprt/win32/window_wndproc.zig":  "2bd29fedd51421835725105df3803464e406adfbb65909a2d7223e508d2c95bd",
+                  "src/apprt/win32/window_wndproc.zig":  "8ea3c0073b62f3b2f07d90606a8c3919961049eb2ebc2e4bce03d64bbac6f719",
                   "test/win32/pane-stack-focus.ps1":  "186fe0cb2691714d5b2d23ec1ef558249464e24e6109a3ce54964892b7bcfa6b"
               },
     "code":  {

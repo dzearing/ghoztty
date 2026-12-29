@@ -213,6 +213,12 @@ pub fn deferSetFocus(hwnd: w32.HWND) void {
     _ = w32.PostMessageW(hwnd, WM_APP_SETFOCUS, 0, 0);
 }
 
+/// An automatic top-level WM_SETFOCUS forward, tagged with the root that
+/// received focus so delivery cannot undo a subsequent click on another child.
+pub fn deferActivationFocus(hwnd: w32.HWND, root: w32.HWND) void {
+    _ = w32.PostMessageW(hwnd, WM_APP_SETFOCUS, @intFromPtr(root), 0);
+}
+
 /// Perform a queued WM_APP_SETFOCUS: SetFocus the target surface, but only
 /// while its top-level window still holds foreground. A deferred assert is a
 /// *forward* of focus the window already received — never a grab. Without this
@@ -222,12 +228,20 @@ pub fn deferSetFocus(hwnd: w32.HWND) void {
 /// next assert — a perpetual foreground ping-pong that makes the app
 /// uncontrollable. Stale asserts are dropped; the surface gets focus on the
 /// next genuine activation of its window.
-pub fn performDeferredFocus(hwnd: w32.HWND) void {
+pub fn performDeferredFocus(hwnd: w32.HWND, restore_root: usize) void {
     const root = w32.GetAncestor(hwnd, w32.GA_ROOT) orelse return;
-    if (!window_active.shouldForwardFocus(
-        w32.activation(),
-        @intFromPtr(root),
-    )) return;
+    const root_id = @intFromPtr(root);
+    const activation = w32.activation();
+    if (restore_root != 0) {
+        // The posted root must still own this target, and still hold keyboard
+        // focus. A click on a viewer child after posting wins the race.
+        if (restore_root != root_id) return;
+        const focus = if (w32.GetFocus()) |h| @intFromPtr(h) else 0;
+        if (!window_active.shouldRestoreFocus(activation, root_id, focus)) return;
+    } else {
+        // Explicit pane focus changes retain the original activation guard.
+        if (!window_active.shouldForwardFocus(activation, root_id)) return;
+    }
     _ = w32.SetFocus(hwnd);
 }
 

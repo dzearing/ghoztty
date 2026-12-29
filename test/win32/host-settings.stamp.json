@@ -1,14 +1,14 @@
 {
     "guard":  "host-settings",
     "script":  "test/win32/host-settings.ps1",
-    "generated":  "2026-11-25T14:19:45-08:00",
-    "commit":  "2d40b2a37",
+    "generated":  "2026-12-29T12:31:07-08:00",
+    "commit":  "8ceb5dff9b",
     "uncommitted":  [
-
+                        "src/apprt/win32/HostSettingsDialog.zig"
                     ],
     "files":  {
                   "src/apprt/win32/host_defaults.zig":  "940a60b09d994fdfdb3d2e4e64d0510dff2176883897f50b5405b304d0ba676b",
-                  "src/apprt/win32/HostSettingsDialog.zig":  "93054aa1e3906a51be134accd8a31ff154ab1c9e1c70650c1956ce903749fd93",
+                  "src/apprt/win32/HostSettingsDialog.zig":  "dce9c4df4e5b75cab006621d5c4c751a59249da48c53207e9da6da1f1edf4a9e",
                   "test/win32/host-settings.ps1":  "ff923d3102d797b78bdc9ce1ec3b99730696f9fac462c806b8a30f389794d6d3"
               },
     "code":  {

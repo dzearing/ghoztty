@@ -47,7 +47,8 @@ pub const Stub = struct {
         _ = w32.PostMessageW(hwnd, WM_APP_SETFOCUS, 0, 0);
     }
 
-    pub fn performDeferredFocus(hwnd: w32.HWND) void {
+    pub fn performDeferredFocus(hwnd: w32.HWND, restore_root: usize) void {
+        _ = restore_root;
         _ = w32.SetFocus(hwnd);
     }
 

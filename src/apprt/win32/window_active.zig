@@ -91,6 +91,13 @@ pub fn shouldForwardFocus(a: Activation, window: usize) bool {
     return a.active == window;
 }
 
+/// A queued top-level activation forward may restore its old child only while
+/// keyboard focus is still on that top-level window. A later click that focused
+/// another child wins; explicit pane requests use `shouldForwardFocus` instead.
+pub fn shouldRestoreFocus(a: Activation, window: usize, focus: usize) bool {
+    return focus != 0 and focus == window and shouldForwardFocus(a, window);
+}
+
 /// The remembered answer to "is the GUI thread on the input desktop?" (T3274).
 ///
 /// The THREAD's desktop is fixed for the app's life, but the INPUT desktop is
@@ -322,6 +329,53 @@ test "shouldForwardFocus: background desktop with no active window still forward
     };
     try testing.expect(shouldForwardFocus(a, root));
     try testing.expect(!isActive(a, root));
+}
+
+test "T4657: queued activation restore must not override newer child focus" {
+    const a: Activation = .{
+        .on_input_desktop = true,
+        .foreground = root,
+        .active = root,
+    };
+    const viewer_child: usize = 0x1001;
+    // The existing activation-only check accepts the stale restore even after
+    // the click has moved keyboard focus to another child of this root.
+    try testing.expect(!shouldRestoreFocus(a, root, viewer_child));
+    try testing.expect(!shouldRestoreFocus(a, root, 0));
+    try testing.expect(shouldRestoreFocus(a, root, root));
+    // Explicit pane requests retain their activation-only guard.
+    try testing.expect(shouldForwardFocus(a, root));
+}
+
+test "T4657: queued restore still obeys activation on both desktops" {
+    const foreground_elsewhere: Activation = .{
+        .on_input_desktop = true,
+        .foreground = other,
+        .active = root,
+    };
+    try testing.expect(!shouldRestoreFocus(foreground_elsewhere, root, root));
+    const background_active_elsewhere: Activation = .{
+        .on_input_desktop = false,
+        .foreground = 0,
+        .active = other,
+    };
+    try testing.expect(!shouldRestoreFocus(background_active_elsewhere, root, root));
+    const background_active_here: Activation = .{
+        .on_input_desktop = false,
+        .foreground = 0,
+        .active = root,
+    };
+    try testing.expect(shouldRestoreFocus(background_active_here, root, root));
+    try testing.expect(!shouldRestoreFocus(background_active_here, root, 0));
+    // The unknown-active fallback and explicit requests keep their old policy.
+    const background_unknown: Activation = .{
+        .on_input_desktop = false,
+        .foreground = 0,
+        .active = 0,
+    };
+    try testing.expect(shouldRestoreFocus(background_unknown, root, root));
+    try testing.expect(shouldForwardFocus(background_unknown, root));
+    try testing.expect(!shouldRestoreFocus(background_unknown, 0, 0));
 }
 
 /// Why a window just became active (T3272), for the one log line WM_ACTIVATE

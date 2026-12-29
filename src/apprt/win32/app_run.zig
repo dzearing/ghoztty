@@ -388,7 +388,7 @@ pub fn run(self: *App) !void {
         // this message; the target is the posted window (msg.hwnd), whose
         // queued messages the OS drops if it was destroyed meanwhile.
         if (msg.message == WM_APP_SETFOCUS) {
-            if (msg.hwnd) |h| performDeferredFocus(h);
+            if (msg.hwnd) |h| performDeferredFocus(h, msg.wParam);
             continue;
         }
 

@@ -458,7 +458,7 @@ pub fn runModal(self: *ConfirmDialog) void {
             return;
         }
         if (msg.message == App.WM_APP_SETFOCUS) {
-            if (msg.hwnd) |h| App.performDeferredFocus(h);
+            if (msg.hwnd) |h| App.performDeferredFocus(h, msg.wParam);
             continue;
         }
         // The wheel goes to the FOCUSED window, which in this dialog is a

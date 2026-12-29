@@ -557,7 +557,7 @@ fn runModal(self: *NewProcessDialog) void {
             return;
         }
         if (msg.message == App.WM_APP_SETFOCUS) {
-            if (msg.hwnd) |h| App.performDeferredFocus(h);
+            if (msg.hwnd) |h| App.performDeferredFocus(h, msg.wParam);
             continue;
         }
         if (msg.message == w32.WM_KEYDOWN and msg.hwnd != null and self.ownsHwnd(msg.hwnd.?)) {

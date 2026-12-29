@@ -3971,6 +3971,22 @@ $GuardTable = @(
             'src\apprt\win32\viewer_accel.zig'
         )
     },
+    # T4657: activation of a split HTML viewer must leave its pane model and
+    # GUI-thread keyboard target on the clicked pane (not the old terminal).
+    [pscustomobject]@{
+        Name   = 'viewer-activation-focus'
+        Script = 'test\win32\viewer-activation-focus.ps1'
+        Stamp  = 'test\win32\viewer-activation-focus.stamp.json'
+        Covers = @(
+            'test\win32\viewer-activation-focus.ps1',
+            'src\apprt\win32\window_active.zig',
+            'src\apprt\win32\app_lifecycle.zig',
+            'src\apprt\win32\app_run.zig',
+            'src\apprt\win32\window_wndproc.zig',
+            'src\apprt\win32\ViewerPane.zig',
+            'src\apprt\win32\window_split_actions.zig'
+        )
+    },
     # App keybindings from a focused viewer (T682, T1803): which chords the
     # page keeps and which reach Ghoztty is decided by the core's action
     # classification, so the unit lanes prove the policy - only this script

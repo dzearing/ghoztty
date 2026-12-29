@@ -234,6 +234,7 @@ pub const log = std.log.scoped(.win32);
 const app_lifecycle = @import("app_lifecycle.zig");
 pub const warmMachineCache = app_lifecycle.warmMachineCache;
 pub const deferSetFocus = app_lifecycle.deferSetFocus;
+pub const deferActivationFocus = app_lifecycle.deferActivationFocus;
 pub const performDeferredFocus = app_lifecycle.performDeferredFocus;
 pub const QuietClose = app_lifecycle.QuietClose;
 pub const closeTabsQuietly = app_lifecycle.closeTabsQuietly;
