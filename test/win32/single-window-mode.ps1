@@ -477,6 +477,9 @@ try {
         $kUp = @($kLines | Where-Object { $_ -match 'workspace adopted the window .*desk_uploads_full=(\d+)' } | ForEach-Object { [int]($_ -replace '^.*desk_uploads_full=(\d+).*$', '$1') })
         $kBlank = @($kUp | Where-Object { $_ -lt 1 })
         Assert ($kDesk.Count -eq 4 -and $kHits.Count -ge 2 -and $kUp.Count -eq 4 -and $kBlank.Count -eq 0) "B4k: a returning workspace paints its desk from the memo and every adoption uploads the whole desk ($($kDesk.Count) adopts, $($kHits.Count) memo hits, uploads per adopt: $($kUp -join ','))"
+        if ($kHits.Count -lt 2) {
+            foreach ($line in $kDesk) { Write-Host "      B4k desk: $line" }
+        }
         # B4m (T4365): a returning pane whose renderer gave its targets back
         # while parked waits for its tree to come back instead of showing its
         # scrollbar's fallback popup - a top-level window shown per pane
@@ -530,9 +533,8 @@ try {
         $fadeStart = @($since | Where-Object { $_ -match 'workspace pane cross-fade started duration_ms=50 ' }).Count
         $fadeEnd = @($since | Where-Object { $_ -match 'workspace pane cross-fade ended why=(done|superseded)' }).Count
         $fadeFail = @($since | Where-Object { $_ -match 'pane layer fade: ' }).Count
-        # A leaving workspace with nothing in the window's tree (panes born
-        # parked present on their own child windows) has nothing to fade and
-        # says so; T4627 brings those panes into the tree.
+        # A born-parked pane must join the window tree too: a no-tree skip is
+        # a hard cut, not an acceptable alternative to a cross-fade.
         $fadeSkip = @($since | Where-Object { $_ -match 'workspace pane cross-fade skipped why=no-tree' }).Count
         if (-not ('SwmSpi' -as [type])) {
             Add-Type -Namespace '' -Name 'SwmSpi' -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint a, uint b, ref int c, uint d);'
@@ -540,9 +542,9 @@ try {
         $anim = 1
         [void][SwmSpi]::SystemParametersInfoW(0x1042, 0, [ref]$anim, 0)   # SPI_GETCLIENTAREAANIMATION
         if ($anim -eq 0) {
-            Assert ($fadeStart -eq 0) "B4g: with Animation effects off no switch fades ($fadeStart fades over $hoN hand-offs)"
+            Assert ($hoN -ge 8 -and $fadeStart -eq 0) "B4g: with Animation effects off no switch fades ($fadeStart fades over $hoN hand-offs)"
         } else {
-            Assert ($hoN -ge 8 -and $fadeStart -ge 1 -and ($fadeStart + $fadeSkip) -eq $hoN -and $fadeEnd -eq $fadeStart -and $fadeFail -eq 0) "B4g: every hand-off with panes in the window's tree cross-faded them and dropped the leaving layer after ($hoN hand-offs, $fadeStart fades, $fadeSkip with no tree, $fadeEnd ended, $fadeFail failures)"
+            Assert ($hoN -ge 8 -and $fadeStart -eq $hoN -and $fadeSkip -eq 0 -and $fadeEnd -eq $hoN -and $fadeFail -eq 0) "B4g: every hand-off cross-faded its panes and dropped the leaving layer ($hoN hand-offs, $fadeStart fades, $fadeSkip with no tree, $fadeEnd ended, $fadeFail failures)"
         }
         # B4i (T4625): nothing of the incoming workspace attaches after the
         # switch's held commit. `workspace adopted the window` is logged once
@@ -2075,11 +2077,18 @@ try {
             [void](Invoke-GhozttyIpc -Action 'new-window' -Arguments @('--target=swm-lb', '--title=SWM-L-B'))
             $ws = Wait-Ws { param($s) $s -and @($s.data.workspaces).Count -eq 3 }
             Assert (@($ws.data.workspaces).Count -eq 3) "M: setup: A holds three workspaces ($(@($ws.data.workspaces).Count))"
+            $swmLaMark = @(Get-Content $errlogA -ErrorAction SilentlyContinue).Count
             $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-la')
             Assert ($ws -and [string]$ws.data.active -eq 'swm-la') "M: setup: swm-la is on show in A (active='$($ws.data.active)')"
+            # Ignore the launch's legitimate first-window setup: only attachments
+            # AFTER swm-la's own hand-off commit are late. The scanner requires
+            # a real adoption span, so a missing switch cannot pass vacuously.
             $deadline = (Get-Date).AddSeconds(20)
             do { Start-Sleep -Milliseconds 500; $fb = L-FrontBlob 'swm-la' } while ((Get-Date) -lt $deadline -and -not $fb)
             Assert ($null -ne $fb) 'M: setup: the agent holds swm-la''s layout, marked frontmost'
+            $laLines = @(Get-Content $errlogA -ErrorAction SilentlyContinue | Select-Object -Skip $swmLaMark)
+            $laScan = & $lateScan $laLines
+            Assert ($laScan.Spans -eq 1 -and $laScan.Late.Count -eq 0 -and @($laLines | Where-Object { $_ -match 'workspace adopted the window name=swm-la' }).Count -eq 1) "B4i/M: born-parked swm-la attached no scrollbar, overlay or viewer band after its first hand-off commit ($($laScan.Spans) adopts, $($laScan.Late.Count) late: $(($laScan.Late -join ', ')))"
             $deadline = (Get-Date).AddSeconds(20)
             do { Start-Sleep -Milliseconds 500; $rows = @(L-Sessions | Where-Object { $_.alive }) } while ((Get-Date) -lt $deadline -and $rows.Count -lt 4)
             Assert ($rows.Count -ge 4) "M: setup: the agent has B's session and A's three alive ($($rows.Count))"
@@ -2137,6 +2146,8 @@ try {
             $adopted = @($after | Where-Object { $_ -match 'workspace adopted the window' })
             Assert ($adopted.Count -eq 1) "M3: exactly one hand-off, not one per rebuilt workspace ($($adopted.Count): $(@($adopted | ForEach-Object { if ($_ -match 'name=(\S+)') { $Matches[1] } }) -join ','))"
             Assert ($adopted.Count -ge 1 -and $adopted[-1] -match 'name=swm-la') 'M3: ...and it was to swm-la'
+            $restoredLa = & $lateScan $after
+            Write-Host "INFO  T4664: cold Restore All swm-la had $($restoredLa.Late.Count) attachment(s) after its hand-off commit (tracked separately)"
             Assert (@($after | Where-Object { $_ -match 'restore all: the frontmost workspace is on show name=swm-la shown=true' }).Count -eq 1) 'M3: the rebuild says it put the frontmost on show once'
             Assert (-not ($app.Process -and $app.Process.HasExited)) 'M: no crash'
         } finally {

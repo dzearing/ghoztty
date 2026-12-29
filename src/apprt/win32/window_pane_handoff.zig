@@ -509,6 +509,15 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         .compose_ns = self.pane_desk.compose_ns,
     };
     const host_was: [2]u32 = if (self.chrome_host) |*h| .{ h.desk_full, h.desk_partial } else .{ 0, 0 };
+    // Ready terminal visuals must exist before the first desk paint, so their
+    // kept shadows and desk memo can be reused; the later resync places all panes.
+    if (self.active_tab < self.tab_count) {
+        var it = self.tab_trees[self.active_tab].iterator();
+        while (it.next()) |entry| {
+            const sf = entry.view.surface() orelse continue;
+            if (sf.comp_tree_slot.published()) sf.syncTreeVisual();
+        }
+    }
     prof.showBegin();
     self.showTabIndex(self.active_tab, active);
     // Its pages came back warm through the shows and hides above (T4636).

@@ -1,17 +1,17 @@
 {
     "guard":  "viewer-split-width",
     "script":  "test/win32/viewer-split-width.ps1",
-    "generated":  "2026-12-29T11:11:33-08:00",
-    "commit":  "1e20db380c",
+    "generated":  "2026-12-29T14:42:53-08:00",
+    "commit":  "a38d144311",
     "uncommitted":  [
-                        "test/win32/viewer-split-width.ps1"
+                        "src/apprt/win32/window_pane_handoff.zig"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_comp.zig":  "84e8bd99677be616ffce01efebecfd3af8dfadbd81e797d342d82ddc0147b621",
                   "src/apprt/win32/ViewerPane.zig":  "5b8083f9013f850591096c8d71374017049981d9dee61f02fd71c181ce7c2fce",
                   "src/apprt/win32/window_hero.zig":  "15029727d308b6d93925bb9a791dd9a9a389727001ce913dcacbca856f97b8ac",
                   "src/apprt/win32/window_layout.zig":  "a202ff814ba377c56039922abc055b2a04933573ccae2058beded43a28408f82",
-                  "src/apprt/win32/window_pane_handoff.zig":  "0f2402391dd816f2c1d24bce3b9a8f82d5017b616793a84e30dd3b5285bea0df",
+                  "src/apprt/win32/window_pane_handoff.zig":  "4d5f08eaf0ccc6642a1d66ffd1dedd769caed7f270e1eb1aee6c6c5d176ecb3c",
                   "src/apprt/win32/window_resize.zig":  "9cda8daf7ce06a1438a1091d696526a3392d62709c9b1576d114018b4d93f6c8",
                   "src/viewer/image.js":  "f32dedfce08c776086152f3fbff1e2618781164d2a696b77157a3e8411466f64",
                   "test/win32/viewer-split-width.ps1":  "7e6c89eec1e905058832c6935a062cdbaaf8d2471b5c2c6a4275deccbb4bcc2e"

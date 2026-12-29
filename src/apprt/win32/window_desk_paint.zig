@@ -352,9 +352,10 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     var whole = [_]bool{false} ** MAX_DRAG_NODES;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[6]);
     prof.deskLap(.d_overlay);
-    // A glass card's body is composed over the desk where it lies (T2833):
-    // the plain gradient this paint lays, which `paint` below finds cached.
-    const body_desk: ?shadow_layer.Desk = if (glass) blk: {
+    // A glass card normally reads the cached desk under its body (T2833).
+    // During a shade fade that desk changes each tick; keep the body in the
+    // desk and use the shadow-only layer until fade completion invalidates it.
+    const body_desk: ?shadow_layer.Desk = if (glass and self.desk_fade_from == null) blk: {
         const d = self.pane_desk.backdrop(w, h, style.is_light, self.desk_variant) orelse break :blk null;
         break :blk .{ .pixels = d.pixels, .w = d.w, .h = d.h, .gen = d.gen };
     } else null;

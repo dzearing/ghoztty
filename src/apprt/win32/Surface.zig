@@ -1131,9 +1131,10 @@ fn initOnce(
         _ = w32.DestroyWindow(hwnd);
         self.hwnd = null;
     }
-    // T2553: the renderer may present into the window's tree only if the
-    // window has a host to carry the visual.
-    self.comp_tree_slot.host_ready.store(parent.chrome_host != null, .release);
+    // A parked pane uses the actual shared window's host, which travels with
+    // that window; enabled composition alone does not mean a host is ready.
+    const tree_owner = parent.sharedWindowWhileParked() orelse parent;
+    self.comp_tree_slot.host_ready.store(tree_owner.chrome_host != null, .release);
     // T2566: on the composition path the window spans its banner band. The
     // knob, not the present path: that is decided on the first frame, after
     // the layout has already placed this window.
