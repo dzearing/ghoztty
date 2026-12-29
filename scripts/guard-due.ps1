@@ -1032,6 +1032,23 @@ $GuardTable = @(
             'src\apprt\win32\viewer_cards_comp.zig'
         )
     },
+    # T4659: each split viewer's page follows its host across a workspace
+    # switch and resize. Hero sizes all pages alike but clips hidden ones.
+    [pscustomobject]@{
+        Name   = 'viewer-split-width'
+        Script = 'test\win32\viewer-split-width.ps1'
+        Stamp  = 'test\win32\viewer-split-width.stamp.json'
+        Covers = @(
+            'test\win32\viewer-split-width.ps1',
+            'src\apprt\win32\ViewerPane.zig',
+            'src\apprt\win32\window_pane_handoff.zig',
+            'src\apprt\win32\window_layout.zig',
+            'src\apprt\win32\window_resize.zig',
+            'src\apprt\win32\window_hero.zig',
+            'src\apprt\win32\viewer_comp.zig',
+            'src\viewer\image.js'
+        )
+    },
     # A window.open() popup with no URL or a non-web scheme becomes its own
     # ghoztty window whose viewer pane IS the popup (T163).
     [pscustomobject]@{
