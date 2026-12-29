@@ -1,0 +1,9 @@
+{
+  "version": "1.60.19",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Switching back to a single-terminal workspace no longer redraws its card from scratch: the shadow picture is kept while it is away." }
+      ] }
+  ]
+}
