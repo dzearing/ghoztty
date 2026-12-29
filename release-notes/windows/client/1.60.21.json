@@ -1,0 +1,9 @@
+{
+  "version": "1.60.21",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Fade terminals opened in background workspaces without stalling the shade." }
+      ] }
+  ]
+}
