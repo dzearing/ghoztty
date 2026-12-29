@@ -1096,3 +1096,12 @@ as the digest that showed them.
 - Save a workspace as a starting point (new angle on layout presets: a new workspace from it opens the same panes, folders and commands)
 - Keys typed during a switch go to the new workspace (new angle on typing through an animation: keys typed right after a left-nav click land in its focused pane, in order)
 - A slow switch tells you its own time (optional "switched in 180 ms" note with copy details, so a report carries the box's real numbers)
+
+## 2026-12-29
+
+- Try a phone width without moving a divider (preview a page at 390 or 768 CSS pixels or a width you type, scaled to fit inside the existing viewer)
+- Copy text from a screenshot (select an error message in an image pane and recognise the text on this PC, ready to copy)
+- Check the contrast in a screenshot (pick the lettering and background in an image pane to see their contrast ratio and whether it passes for normal or large text)
+- Measure a gap in a picture (drag between two edges in a zoomed image and read the distance in original image pixels)
+- A save waits for you to finish the form (when a local HTML file changes while you have edits in a form, offer Reload instead of wiping your entries)
+- A preview comes back when its server does (keep the last good local preview marked offline during a dev server restart and reopen it when the server answers again)
