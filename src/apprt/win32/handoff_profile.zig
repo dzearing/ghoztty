@@ -104,6 +104,13 @@ pub fn Laps(comptime E: type) type {
             self.last = null;
         }
 
+        /// Charge nothing for the time since the last mark (an armed run
+        /// only): the next lap starts here.
+        pub fn mark(self: *Self) void {
+            if (self.last == null) return;
+            self.last = std.time.Instant.now() catch null;
+        }
+
         pub fn lap(self: *Self, step: E) void {
             const was = self.last orelse return;
             const now = std.time.Instant.now() catch return;
@@ -170,16 +177,80 @@ pub const PaintStep = enum {
 /// and `paintEnd`, so every other paint's laps are no-ops.
 pub var paint: Laps(PaintStep) = .{};
 
+/// Inside `p_bands` (T4658): the flat desk's own steps, logged as the
+/// `workspace hand-off flat` line. Armed with `paint`.
+pub const FlatStep = enum {
+    /// The eligibility checks and taking the visual off the elevated desk.
+    f_head,
+    /// The mirror made or kept (`FlatDesk.ensure`).
+    f_ensure,
+    /// The desk visual placed.
+    f_place,
+    /// A whole mirror's background fill and band paint (none when kept).
+    f_whole,
+    /// The whole mirror uploaded, and the shadow taking it.
+    f_upload,
+    /// The painter over the clip, into a valid mirror.
+    f_clip,
+    /// The diff against the shadow and the changed rects uploaded.
+    f_diff,
+};
+
+pub var flat: Laps(FlatStep) = .{};
+
+/// Inside `p_bands` on the elevated style (T4658): `paintPaneDesk`'s steps,
+/// logged as the `workspace hand-off desk` line. Armed with `paint`.
+pub const DeskStep = enum {
+    /// Slots, cards, glows, lights, strips, bar, the changed-only rects.
+    d_pre,
+    /// The desk put on the visual (or taken off it).
+    d_visual,
+    /// The overlay prepared and erased, the sink, the lights apart.
+    d_overlay,
+    /// The tree panes' card shadows (`syncTreeShadows`).
+    d_shadows,
+    /// The blades' shadow layers.
+    d_blades,
+    /// The desk composed (or the memo hit) and uploaded.
+    d_compose,
+    /// The desk edge and the glow layers.
+    d_glow,
+    /// The rest of the paint after the glow.
+    d_rest,
+};
+
+pub var desk: Laps(DeskStep) = .{};
+
+pub fn deskMark() void {
+    desk.mark();
+}
+
+pub fn deskLap(step: DeskStep) void {
+    desk.lap(step);
+}
+
 pub fn paintBegin() void {
     paint.begin();
+    flat.begin();
+    desk.begin();
 }
 
 pub fn paintLap(step: PaintStep) void {
     paint.lap(step);
 }
 
+pub fn flatMark() void {
+    flat.mark();
+}
+
+pub fn flatLap(step: FlatStep) void {
+    flat.lap(step);
+}
+
 pub fn paintEnd() void {
     paint.end();
+    flat.end();
+    desk.end();
 }
 
 /// What a switch made the viewer panes do (T4636): the work a retained

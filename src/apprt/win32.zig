@@ -243,6 +243,7 @@ test {
     _ = @import("win32/switch_timing.zig");
     _ = @import("win32/handoff_profile.zig");
     _ = @import("win32/adopt_redraw.zig");
+    _ = @import("win32/tree_shadow_keep.zig");
     _ = @import("win32/provenance.zig");
     _ = @import("win32/restore_retry.zig");
     _ = @import("win32/resolve_defer.zig");

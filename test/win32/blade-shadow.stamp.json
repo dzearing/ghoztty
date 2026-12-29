@@ -1,17 +1,17 @@
 {
     "guard":  "blade-shadow",
     "script":  "test/win32/blade-shadow.ps1",
-    "generated":  "2026-12-27T19:49:56-08:00",
-    "commit":  "52d9fd3b0c",
+    "generated":  "2026-12-28T21:40:14-08:00",
+    "commit":  "28faa00367",
     "uncommitted":  [
-                        "src/apprt/win32/PaneDesk.zig",
+                        "src/apprt/win32/chrome_comp.zig",
                         "src/apprt/win32/window_desk_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/blade_shadow.zig":  "f86a1b8856b64aa638e06107fea9e3ffaf57741165c10f5055d41f36d281b666",
-                  "src/apprt/win32/chrome_comp.zig":  "13a8dc173ced38b610916aa27a259e42e6da24d09c57a259c572bcdfb88fdeca",
+                  "src/apprt/win32/chrome_comp.zig":  "d0f3ad685590725cfda383a3076e9cdd32bcc562e8b752701bca35ebf7ef6d41",
                   "src/apprt/win32/PaneDesk.zig":  "fe226f1b3998b367bb77bb335db96391d773c9c223312f00f70c6cf26f134075",
-                  "src/apprt/win32/window_desk_paint.zig":  "304fbe3531fa4b6911f9080e9c0206b1ee6ae239ed167e8d6dedf26171cf2333",
+                  "src/apprt/win32/window_desk_paint.zig":  "ad8f0b91614ee4e09b0193d730fd7f88a03520f496c1d1a10873968f6b342d8e",
                   "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",
                   "test/win32/blade-shadow.ps1":  "24aec3a03835aba41b00fddd5cf0857f8e2506d6743b763d9ca5a5ef1b0aea79"
               },

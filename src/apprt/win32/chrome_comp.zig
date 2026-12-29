@@ -241,7 +241,7 @@ const slot_dcomp_visual_set_interpolation = 11;
 const slot_dcomp_visual_set_border_mode = 12;
 const slot_dcomp_visual_set_clip = 13;
 const slot_dcomp_visual_set_clip_rect = 14;
-const slot_dcomp_visual_set_content = 15;
+pub const slot_dcomp_visual_set_content = 15;
 pub const slot_dcomp_visual_add_visual = 16;
 pub const slot_dcomp_visual_remove_visual = 17;
 // `AddVisual`'s insertAbove with NO reference visual reads backwards: TRUE

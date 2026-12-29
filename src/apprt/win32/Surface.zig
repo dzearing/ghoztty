@@ -19,6 +19,7 @@ const backdrop_pool = @import("backdrop_pool.zig");
 const kitty_key_bridge = @import("kitty_key_bridge.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const shadow_layer = @import("shadow_layer.zig");
+const tree_shadow_keep = @import("tree_shadow_keep.zig");
 const PaneDesk = @import("PaneDesk.zig");
 const sheet_workers = @import("sheet_workers.zig");
 const internal_os = @import("../../os/main.zig");
@@ -425,6 +426,8 @@ tree_shadow: chrome_comp.ShadowVis = .{},
 tree_shadow_key: ?shadow_layer.Key = null,
 tree_shadow_epoch: u32 = 0,
 tree_shadow_d: ?[2]f32 = null,
+/// Its picture kept over a park, for the adoption to hang again (T4658).
+tree_shadow_kept: tree_shadow_keep.Kept = .{},
 
 /// Sticky pane banner (T35): overlay strip above the terminal content,
 /// plus the raw markdown source (owned) so the editor can prefill it and
@@ -1649,6 +1652,7 @@ pub fn deinit(self: *Surface) void {
     // The renderer thread is joined and has retracted its handle; the
     // window's tree lets go of the visual here (T2553).
     self.dropTreeVisual();
+    self.tree_shadow_kept.release();
     // And of the drag's clip on the pane's own visual (T2933).
     self.drag_card_clip.deinit();
 
@@ -2581,7 +2585,10 @@ pub fn syncTreeShadow(
         if (std.meta.eql(same, key)) key = old;
     };
     const fresh = !h.shadowCurrent(&self.tree_shadow) or self.tree_shadow_key == null or !std.meta.eql(self.tree_shadow_key.?, key);
-    if (fresh) {
+    if (fresh and tree_shadow_keep.reuse(&self.tree_shadow_kept, h, &self.tree_shadow, key)) {
+        self.tree_shadow_key = key;
+        self.tree_shadow_epoch = h.epoch;
+    } else if (fresh) {
         var layer = (shadow_layer.renderKeyOver(alloc, key, style, null, desk) catch null) orelse {
             self.dropTreeShadow();
             return .off;

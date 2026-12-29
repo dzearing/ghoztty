@@ -10,6 +10,7 @@ const w32 = @import("win32.zig");
 const FrameClock = @import("FrameClock.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const chrome_host_handoff = @import("chrome_host_handoff.zig");
+const tree_shadow_keep = @import("tree_shadow_keep.zig");
 const pane_layer_fade = @import("pane_layer_fade.zig");
 const viewer_fade_park = @import("viewer_fade_park.zig");
 const window_lifecycle = @import("window_lifecycle.zig");
@@ -185,7 +186,12 @@ pub fn parkPaneHidden(_: void, view: *PaneView) void {
     // made it is still up (T4425): a surrender tears that host down next,
     // and a visual still held keeps the host's whole device alive - about
     // 6 MB of GPU memory a workspace switch. Adopting re-syncs a fresh one.
-    if (view.surface()) |sf| sf.dropTreeVisual();
+    // Its card's shadow picture stays, for that sync to hang again rather
+    // than render (T4658); the host outlives the switch since T4607.
+    if (view.surface()) |sf| {
+        tree_shadow_keep.park(sf);
+        sf.dropTreeVisual();
+    }
     if (view.viewer()) |vp| vp.parkCompPage();
 }
 
@@ -202,6 +208,10 @@ fn endWarmPark(_: void, view: *PaneView) void {
     // A viewer of a background tab is hidden and still awake: it gets the
     // sleep its park skipped.
     if (!vp.visible) vp.applySleep(false);
+}
+
+fn releaseKeptShadow(_: void, view: *PaneView) void {
+    if (view.surface()) |sf| sf.tree_shadow_kept.release();
 }
 
 fn sleepWarm(slept: *bool, view: *PaneView) void {
@@ -222,6 +232,8 @@ pub fn evictIfCold(self: *Window) void {
     if (self.app.workspaces.retains(self, viewer_warm_park.keep())) return;
     // Its desk picture goes too (T4640): only a retained workspace keeps one.
     self.pane_desk.deinit();
+    // And its cards' shadow pictures (T4658).
+    self.eachPane({}, releaseKeptShadow);
     var slept = false;
     self.eachPane(&slept, sleepWarm);
     if (!slept) return;
@@ -546,6 +558,8 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     });
     var paint_buf: [384]u8 = undefined;
     log.info("workspace hand-off paint {s}", .{prof.paint.format(&paint_buf)});
+    log.info("workspace hand-off flat {s}", .{prof.flat.format(&paint_buf)});
+    log.info("workspace hand-off desk {s}", .{prof.desk.format(&paint_buf)});
     if (self.chrome_host) |*h| {
         h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
         // The leaving workspace's panes, still whole over this one's, fade out

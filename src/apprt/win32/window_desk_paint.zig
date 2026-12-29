@@ -18,6 +18,7 @@ const PaneDesk = @import("PaneDesk.zig");
 const desk_palette = @import("desk_palette.zig");
 const commit_coherence = @import("commit_coherence.zig");
 const color_math = @import("color_math.zig");
+const prof = @import("handoff_profile.zig");
 
 const MAX_DRAG_NODES = Window.MAX_DRAG_NODES;
 const PaneSlot = Window.PaneSlot;
@@ -46,6 +47,8 @@ const winRect = Window.winRect;
 /// A visible pane's card is its whole slot, header and banner band included:
 /// on Mac those are inside the pane's card too.
 pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
+    prof.deskMark();
+    defer prof.deskLap(.d_rest);
     if (self.hwnd) |hw| resizeTrace("desk-enter", hw);
     // T2843: the prelude's steps on the QPC clock, under the stack trace.
     const pre_traced = stackTraceOn();
@@ -282,8 +285,10 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     // overlay would carry their pixels at GDI's zero alpha (T2541).
     const eligible = if (self.deskOpacity() != null) !over else (!over or self.overlayAvailable());
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[3]);
+    prof.deskLap(.d_pre);
     const on_visual = self.deskOnVisual(area, eligible);
     if (on_visual) self.clearUnderDesk(area);
+    prof.deskLap(.d_visual);
     self.over_desk = on_visual and over;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[4]);
     if (on_visual) self.overlayPrepare(desk_dc, area, hero_split, over);
@@ -346,6 +351,7 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     @memcpy(glow_cards[0..nc], cards[0..nc]);
     var whole = [_]bool{false} ** MAX_DRAG_NODES;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[6]);
+    prof.deskLap(.d_overlay);
     // A glass card's body is composed over the desk where it lies (T2833):
     // the plain gradient this paint lays, which `paint` below finds cached.
     const body_desk: ?shadow_layer.Desk = if (glass) blk: {
@@ -354,6 +360,7 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     } else null;
     self.syncTreeShadows(slots[0..n], cards[0..n], keep_off[0..nk], style, on_visual and !over and bar == null, glow_capable, lit_cards[0..n], whole[0..n], body_desk);
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[7]);
+    prof.deskLap(.d_shadows);
     // A card riding whole is its layer's (T2793): the desk composes without
     // it, so its memo holds while only such cards move. It stays in
     // `keep_off`, so every other layer still keeps off it, and in
@@ -390,8 +397,10 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         stackTrace("stack trace deskpre slots={d} bar={d} also={d} visual={d} overlay={d} lights={d} shadows={d} blades={d}", .{ pre[1] - pre[0], pre[2] - pre[1], pre[3] - pre[2], pre[4] - pre[3], pre[5] - pre[4], pre[6] - pre[5], pre[7] - pre[6], pre[8] - pre[7] });
     }
     if (self.hwnd) |hw| resizeTrace("desk-pre", hw);
+    prof.deskLap(.d_blades);
     self.pane_desk.paint(desk_dc, area.left, area.top, w, h, desk_cards[0..nd], desk_bands[0..nt], desk_style, self.desk_variant, lights[0..nl], self.busyHead(), bar, self.deskOpacity());
     if (self.hwnd) |hw| resizeTrace("desk-paint", hw);
+    prof.deskLap(.d_compose);
     if (on_visual) self.syncDeskEdge(area);
     if (glow_layers) self.syncGlowLayers(slots[0..n], glow_cards[0..nc], bands[0..nt], style, bar) else {
         if (glow_capable) for (self.glow_layers) |g| {
@@ -402,6 +411,7 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         self.dropGlowLayers();
     }
     if (self.hwnd) |hw| resizeTrace("desk-glow", hw);
+    prof.deskLap(.d_glow);
     if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&Window.moved_band_stamps.glow);
     // On the compositor the visual already lies under every pane.
     if (hero_split == null and self.deskOpacity() == null and !on_visual) self.paintDeskUnderPanes(slots[0..n], area, name_rects[0..nn]);
@@ -628,6 +638,7 @@ pub fn flatEligible(self: *Window) bool {
 /// compositor; the clears in between just follow it there.
 pub fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.HDC) void, bands: bool) bool {
     const host = if (self.chrome_host) |*h| h else return false;
+    prof.flatMark();
     // The caller's DC wants the pixels; the visual is left as it is.
     if (self.desk_printing or self.paneStyle() == .elevated) return false;
     if (!bands and !self.flat_live) return false;
@@ -643,10 +654,12 @@ pub fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.
     if (!self.flat_live and host.deskLive()) self.deskOffVisual();
     const fd = &self.flat_desk;
     if (!self.flat_live or !host.deskLive()) fd.valid = false;
+    prof.flatLap(.f_head);
     const dc = fd.ensure(ref, area.left, area.top, w, h) orelse {
         if (self.flat_live) self.deskOffVisual();
         return false;
     };
+    prof.flatLap(.f_ensure);
     const clip: chrome_comp.Rect = .{ .left = area.left, .top = @max(area.top, self.chromeHeight()), .right = area.right, .bottom = area.bottom };
     host.deskPlace(area.left, area.top, clip) catch {
         self.deskVisualFailed();
@@ -655,6 +668,7 @@ pub fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.
     host.deskPremultiplied(false);
     if (!self.flat_live) log.info("chrome flat desk on the desk visual: {d}x{d}", .{ w, h });
     self.flat_live = true;
+    prof.flatLap(.f_place);
     if (!fd.valid) {
         // New, moved, or back from GDI: every pixel of it, from scratch.
         const saved = w32.SaveDC(dc);
@@ -667,12 +681,14 @@ pub fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.
         self.paintFlatBands(dc);
         if (saved != 0) _ = w32.RestoreDC(dc, saved);
         _ = w32.GdiFlush();
+        prof.flatLap(.f_whole);
         host.deskUpload(fd.mirror.px, w, h, null) catch {
             self.deskVisualFailed();
             return false;
         };
         fd.synced();
         fd.valid = true;
+        prof.flatLap(.f_upload);
         if (bands) return true;
     }
     var box: w32.RECT = undefined;
@@ -696,6 +712,8 @@ pub fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.
         painter(self, dc);
     }
     _ = w32.GdiFlush();
+    prof.flatLap(.f_clip);
+    defer prof.flatLap(.f_diff);
     var buf: [64]chrome_comp.Rect = undefined;
     const rs = fd.changed(.{ .left = box.left - area.left, .top = box.top - area.top, .right = box.right - area.left, .bottom = box.bottom - area.top }, &buf);
     if (rs.len == 0 or host.flat_freeze) return true;
