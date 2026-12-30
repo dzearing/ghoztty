@@ -1,0 +1,19 @@
+{
+    "guard":  "viewer-image-back-repaint",
+    "script":  "test/win32/viewer-image-back-repaint.ps1",
+    "generated":  "2026-12-30T08:33:07-08:00",
+    "commit":  "3d221acfc5",
+    "uncommitted":  [
+                        "test/win32/viewer-image-back-repaint.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/viewer_pane_links.zig":  "439607307fb285f4225fd1e3bfade7822ea8d7590522da7bdd69a12ece50a202",
+                  "src/apprt/win32/ViewerNavBar.zig":  "10a9e2de884c9668877eb7bb530b97d8302f012fc10537a978a24e6dc5ed7880",
+                  "src/apprt/win32/ViewerPane.zig":  "76d44dbaa69924902e9f96356c081fbc52599ed55d7dd6fd6865c14905975ba3",
+                  "src/apprt/win32/window_pane_handoff.zig":  "ef79c4d9264d1422fad6db53e59bb6f9cea3fc55e03a042f4722f927db727bf0",
+                  "test/win32/viewer-image-back-repaint.ps1":  "df27236cdc2d1356121de365c4ff6642383c77cae63494864484948fb437aec3"
+              },
+    "code":  {
+                 "test/win32/viewer-image-back-repaint.ps1":  "code1:416ff0fe6b99db85f3d9a793a60e7707d4404ffc40627ae4e9d87b6e73620acb"
+             }
+}

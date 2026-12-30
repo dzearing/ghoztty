@@ -1049,6 +1049,19 @@ $GuardTable = @(
             'src\viewer\image.js'
         )
     },
+    # T4672: Back and Forward after a same-pane PNG, before and after a switch.
+    [pscustomobject]@{
+        Name   = 'viewer-image-back-repaint'
+        Script = 'test\win32\viewer-image-back-repaint.ps1'
+        Stamp  = 'test\win32\viewer-image-back-repaint.stamp.json'
+        Covers = @(
+            'test\win32\viewer-image-back-repaint.ps1',
+            'src\apprt\win32\ViewerNavBar.zig',
+            'src\apprt\win32\ViewerPane.zig',
+            'src\apprt\win32\viewer_pane_links.zig',
+            'src\apprt\win32\window_pane_handoff.zig'
+        )
+    },
     # A window.open() popup with no URL or a non-web scheme becomes its own
     # ghoztty window whose viewer pane IS the popup (T163).
     [pscustomobject]@{
