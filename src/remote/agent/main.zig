@@ -1454,7 +1454,7 @@ fn runStdio(alloc: Allocator, encoding: protocol.TransferEncoding) !void {
     defer store.deinit();
 
     var stdio = mux_mod.StdioStream.init(std.fs.File.stdin(), std.fs.File.stdout());
-    try serveOne(alloc, encoding, &store, spawner.spawner(), stdio.stream());
+    try serveOne(alloc, encoding, &store, spawner.spawner(), stdio.stream(), null);
 }
 
 // -----------------------------------------------------------------------------
@@ -1960,7 +1960,8 @@ const PipeConnWorker = struct {
 
     fn run(self: *PipeConnWorker) void {
         var ps = pipe_stream.PipeStream.init(self.handle);
-        serveOne(self.alloc, self.encoding, self.store, self.spawner, ps.serverStream()) catch |err| {
+        // Only this transport has the local-user DACL and rejects remote clients.
+        serveOne(self.alloc, self.encoding, self.store, self.spawner, ps.serverStream(), handoff.request) catch |err| {
             std.debug.print("ghoztty-agent: pipe connection error: {s}\n", .{@errorName(err)});
         };
         // serveOne's mux closed the pipe handle already (mux.close → ps.close).
@@ -2420,7 +2421,7 @@ const ConnWorker = struct {
 
     fn run(self: *ConnWorker) void {
         var ss = socket_stream.SocketStream.init(self.fd);
-        serveOne(self.alloc, self.encoding, self.store, self.spawner, ss.serverStream()) catch |err| {
+        serveOne(self.alloc, self.encoding, self.store, self.spawner, ss.serverStream(), null) catch |err| {
             std.debug.print("ghoztty-agent: connection error: {s}\n", .{@errorName(err)});
         };
         // serveOne's mux closed the socket fd already (mux.close → ss.close).
@@ -2483,6 +2484,7 @@ fn serveOne(
     store: *session.SessionStore,
     spawner: server.Spawner,
     transport: server.Stream,
+    handoff_request: ?*const fn () void,
 ) !void {
     var mux = try mux_mod.Mux.create(alloc, transport, encoding);
     defer mux.destroy();
@@ -2505,6 +2507,7 @@ fn serveOne(
             .build_version = agent_version,
             .proto_version = protoVersionOverride(alloc),
             .pty_flavor = ptyFlavorOverride(alloc),
+            .handoff_request = handoff_request,
         },
     );
     defer srv.destroy(alloc);
@@ -3352,7 +3355,7 @@ const RelayWorker = struct {
         };
         // serveOne's mux closes the data stream (dc.close) on EOF; `deinit` is the
         // final close + free of the WebSocket.
-        serveOne(self.alloc, self.encoding, self.store, self.spawner, dc.serverStream()) catch |err| {
+        serveOne(self.alloc, self.encoding, self.store, self.spawner, dc.serverStream(), null) catch |err| {
             std.debug.print("ghoztty-agent: relay session {s} error: {s}\n", .{ self.session_id, @errorName(err) });
         };
         dc.deinit();

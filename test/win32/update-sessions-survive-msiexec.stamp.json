@@ -1,16 +1,16 @@
 {
     "guard":  "update-sessions-survive-msiexec",
     "script":  "test/win32/update-sessions-survive.ps1",
-    "generated":  "2026-12-07T01:23:17-08:00",
-    "commit":  "c37d7e6061",
+    "generated":  "2026-12-29T20:39:56-08:00",
+    "commit":  "03c2d6ae34",
     "uncommitted":  [
-                        "src/apprt/win32/install_prepare.zig"
+                        "src/remote/agent/handoff.zig"
                     ],
     "files":  {
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
                   "src/apprt/win32/install_prepare.zig":  "fad9db779ea2b7d282c5d16b3312cf97e0bdcbcf277610ecc44725474e5c0a3a",
                   "src/apprt/win32/restore_pane_verdict.zig":  "40fc63088e691a370c9c8c7e840af2acff070a794ff4f7108509d4d9dfa32905",
-                  "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
+                  "src/remote/agent/handoff.zig":  "7eb49d5455c8a7af9ac0007959425f171e847bc99551dcfa7a7b21cbeb7c3887",
                   "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
                   "test/win32/lib/ThrowawayProduct.ps1":  "44251729c95f1c92ef33b4dff3b867356a29e4f64e2af6f849d1732cf4de2bae",
                   "test/win32/lib/UserInstallSentinel.ps1":  "e8e4fb160ba7370674c1b595c129a17200347056287c078e6074a04f5751c4b0",

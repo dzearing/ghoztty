@@ -1,13 +1,10 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-12-29T18:21:49-08:00",
-    "commit":  "cbb4087290",
+    "generated":  "2026-12-29T19:51:28-08:00",
+    "commit":  "03c2d6ae34",
     "uncommitted":  [
-                        "src/apprt/win32/app_restore_build.zig",
-                        "src/apprt/win32/viewer_pane_links.zig",
-                        "src/apprt/win32/ViewerPane.zig",
-                        "src/apprt/win32/window_pane_handoff.zig"
+                        "src/apprt/win32/app_agent_upgrade.zig"
                     ],
     "files":  {
                   "src/apprt/win32.zig":  "1f6bc06b94d2d086b97f14525f9bc1812df4979685d765e20de86575198ab0ad",
@@ -47,7 +44,7 @@
                   "src/apprt/win32/App.zig":  "c51a67ebc413e105d0a873439f69c1cfa410defca78a3189a716480cd5563df8",
                   "src/apprt/win32/app_actions.zig":  "142d04877b125ef5282bf88f667f39d1095574b9934b891aa86e93f1e1f645c4",
                   "src/apprt/win32/app_agent_recovery.zig":  "32421ed485283c2fe2f138072c682a1f758bff7b535c4447d214f7cf61f8405c",
-                  "src/apprt/win32/app_agent_upgrade.zig":  "418975ff868adad073333286d024e242fe9cd804d96f757327a2b56cdec131f5",
+                  "src/apprt/win32/app_agent_upgrade.zig":  "cc243d1e4f1d4c8f0c72e415aaab6767a8610f66e8891542962f4cc0bad67ae0",
                   "src/apprt/win32/app_launch.zig":  "aae0f67c0ee8a58b1ea4da74b0ae3f9acd7a0a5a66e67b26f056710e37527ce7",
                   "src/apprt/win32/app_layout_capture.zig":  "34e65557c50ea18aa2db45af84216b549aea0f9646468038548846a94a28b028",
                   "src/apprt/win32/app_layout_sync.zig":  "7599fe9be7a8f2f376b70c8e4a18fb1cc792493f34aff4bc43f7baf9dd0579a1",

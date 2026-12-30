@@ -4528,6 +4528,18 @@ $GuardTable = @(
         Covers = @(
             'test\win32\agent-handoff.ps1',
             'src\remote\agent\handoff.zig',
+            # T4646: F requires the app to wake the pipe supervisor: polling
+            # alone cannot pass. Cover both ends of that request.
+            'src\apprt\win32\app_agent_upgrade.zig',
+            'src\apprt\win32\sbs_layout.zig',
+            'src\apprt\win32\update_sbs.zig',
+            'src\remote\protocol.zig',
+            'src\remote\connection.zig',
+            'src\remote\connection_panes.zig',
+            'src\remote\agent\main.zig',
+            'src\remote\agent\server.zig',
+            'src\remote\agent\server_open_attach.zig',
+            'src\remote\agent\session.zig',
             'src\apprt\win32\agent_upgrade.zig',
             'src\remote\agent_build.zig'
         )

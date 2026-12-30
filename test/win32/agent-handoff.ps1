@@ -31,15 +31,17 @@
 #      is the same process afterwards, that no pane claims an interruption in
 #      its banner or its own scrollback, and that the panes keep their session
 #      ids.
-#   D. ROLLBACK. The same handoff with a successor that starts and dies at once.
-#      The ORIGINAL agent must still be serving and its pane must still work - the
-#      "never neither" property. (The stand-in is `ping.exe`: it answers
-#      `--version` with a parseable line and then refuses our arguments and exits,
-#      which is precisely the failure mode the rollback exists for.)
+#   D. ROLLBACK. First reject a non-agent, then deny the checkpoint after a
+#      genuine successor reaches READY. The ORIGINAL agent must still be
+#      serving and its pane must still work - the "never neither" property.
 #   E. LAZY DRAIN. With holder-backed spawning off, every live session is one the
 #      agent owns directly and CANNOT be carried across a process boundary. The
 #      handoff must WAIT - not proceed, not give up - and `+sessions --agent`
 #      must name the count that is holding it back.
+#   F. SIDE-BY-SIDE (T4646). A real older-stamped Debug agent stays at its
+#      original path. Only current.json changes and the GUI is relaunched.
+#      Polling is slower than the entire test, so only the new app asking
+#      for a check can get the successor serving in less than a minute.
 #
 # `-NegativeControl` inverts the seven handoff-specific arms (B1-B3, C1-C4) and
 # nothing else, so a run that scores this build as NOT handing off is available on
@@ -94,6 +96,7 @@ if (-not (Test-Path $AgentExe)) {
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null
 . (Join-Path $PSScriptRoot 'lib\PaneLiveness.ps1')
+. (Join-Path $PSScriptRoot 'lib\AgentLineage.ps1')
 
 $root = Join-Path $env:TEMP "ghoztty-agent-handoff-$PID"
 $tmp = Join-Path $root 'run'
@@ -349,6 +352,30 @@ function Start-AppAndWait([string]$title, [string]$paneName, [string]$stateTag, 
     return @{ App = $appPid; Agent = (Wait-NewAgent $before $timeoutSec) }
 }
 
+function New-StaleAgent {
+    # F needs a genuinely stale agent, not FORCE (which deliberately bypasses
+    # the comparison) or the app's bundled-stamp hook. Build BEFORE redirecting
+    # LOCALAPPDATA; always let Zig's cache check the twin against these sources.
+    $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $cache = $env:ZIG_GLOBAL_CACHE_DIR
+    Push-Location $repo
+    try {
+        $env:ZIG_GLOBAL_CACHE_DIR = Join-Path ([IO.Path]::GetPathRoot($repo)) 'zig-global-cache'
+        & zig build agent -Dapp-runtime=win32 -Doptimize=Debug "-Dagent-version=$staleStamp" --prefix $twin
+        if ($LASTEXITCODE -ne 0) { throw "older Debug agent build failed: $LASTEXITCODE" }
+    } finally {
+        Pop-Location
+        $env:ZIG_GLOBAL_CACHE_DIR = $cache
+    }
+}
+
+$staleStamp = '20200101-1111111111'
+$twin = Join-Path $root 'stale'
+$staleAgent = Join-Path $twin 'bin\ghoztty-agent.exe'
+New-StaleAgent
+Assert-GhozttyIsolatedAgent -Exe $staleAgent | Out-Null
+Assert-GhozttyIsolatedAgent -Exe $AgentExe | Out-Null
+
 try {
     New-Item -ItemType Directory -Force $tmp | Out-Null
     New-Item -ItemType Directory -Force $agentDir | Out-Null
@@ -358,9 +385,8 @@ try {
     $env:LOCALAPPDATA = Join-Path $root 'state-boot'
     New-Item -ItemType Directory -Force $env:LOCALAPPDATA | Out-Null
     # THE test fixture: the app spawns the RENAMED copy, so from inside that
-    # process "the newer build on disk" is the canonical name beside it. Both
-    # copies are of the binary under test, which is why the handoff has to be
-    # FORCED - one tree cannot produce two build stamps.
+    # process "the newer build on disk" is the canonical name beside it. A-E
+    # use identical copies and FORCE; only F uses an older-stamped twin.
     #
     # The canonical name is deliberately NOT created yet. A delivery lands while
     # the agent is already running, and the baseline below has to be measurable
@@ -603,12 +629,10 @@ try {
     Stop-MarkerPings
 
     # ========================================================================
-    Say "== D: rollback - a successor that dies leaves the ORIGINAL agent serving"
+    Say "== D: rejection and rollback leave the ORIGINAL agent serving"
     # ========================================================================
-    # The failure the whole choreography is built around. The stand-in answers
-    # `--version` (so the candidate looks real) and then refuses our arguments and
-    # exits at once (so READY never comes) - which is exactly what a broken newer
-    # build would do.
+    # A non-agent fails the endpoint probe. D6 below goes beyond that probe
+    # and exercises rollback with a successor that really can report READY.
     Stop-Everything
     $fixD = Set-AgentFixture
     Assert "D0 fixture: the agent images were reset once the previous arm's processes let go ($fixD)" ($fixD -eq '')
@@ -629,6 +653,33 @@ try {
         @((Get-TestAgents) | Where-Object { [int]$_.ProcessId -ne $agentPidD }).Count -eq 0)
     Assert 'D5 its pane still works - "neither agent" never happened' (
         Test-PaneLiveRetry $paneD 'D')
+
+    # Keep the roster readable but deny both overwriting it and replacing it
+    # by rename. Do not unlock until the predecessor answers fresh input: an
+    # eventual recovery after we let go is not proof of a safe rollback.
+    $stateD = Get-GhozttyAgentStateDir -Root $env:LOCALAPPDATA -Exe $Exe
+    $logD = Join-Path $stateD 'agent.log'
+    $rosterD = [IO.File]::Open((Join-Path $stateD 'sessions.json'), 'Open', 'Read', 'Read')
+    try {
+        $fixD3 = Set-CanonicalAgent $AgentExe
+        Assert "D6 fixture: a valid successor landed with the checkpoint locked ($fixD3)" ($fixD3 -eq '')
+        $deferred = $false
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            if ((Out-Text $logD) -match " $agentPidD .*handoff deferred: incomplete checkpoint") {
+                $deferred = $true
+                break
+            }
+            if (-not (Test-Alive $agentPidD)) { break }
+            Start-Sleep -Milliseconds 400
+        }
+        Assert 'D7 the predecessor explicitly deferred after a failed checkpoint' $deferred
+        Assert 'D8 the original manager still serves a responsive pane before unlock' (
+            $agentPidD -gt 0 -and (Test-PaneLiveRetry $paneD 'D8' 2) -and
+            (Get-AgentReport 'd8').agent_pid -eq $agentPidD)
+    } finally {
+        $rosterD.Dispose()
+    }
 
     # ========================================================================
     Say "== E: lazy drain - a session the agent owns directly holds it back"
@@ -661,6 +712,87 @@ try {
         @((Get-TestAgents) | Where-Object { [int]$_.ProcessId -ne $agentPidE }).Count -eq 0)
     Assert 'E7 the pane is untouched by the waiting' (
         Test-PaneLiveRetry $paneE 'E')
+    # ========================================================================
+    Say '== F: current.json switches while the old image stays put (T4646)'
+    # ========================================================================
+    Stop-Everything
+    $env:GHOZTTY_AGENT_PTY_HOLDER = $null
+    $env:GHOZTTY_AGENT_HANDOFF_FORCE = $null
+    $env:GHOZTTY_AGENT_HANDOFF_INTERVAL_MS = '300000'
+    $oldDir = Join-Path $agentDir 'app-1.58.1'
+    $newDir = Join-Path $agentDir 'app-1.60.11'
+    # F5 must reject a highest-folder scan: this later build is staged only.
+    $stagedDir = Join-Path $agentDir 'app-1.60.12'
+    New-Item -ItemType Directory -Force -Path $oldDir,$newDir,$stagedDir | Out-Null
+    Copy-Item -LiteralPath $AgentExe -Destination (Join-Path $stagedDir 'ghoztty-agent.exe') -ErrorAction Stop
+    $oldImage = Join-Path $oldDir 'ghoztty-agent.exe'
+    $newImage = Join-Path $newDir 'ghoztty-agent.exe'
+    Copy-Item -LiteralPath $staleAgent -Destination $oldImage -ErrorAction Stop
+    Copy-Item -LiteralPath $AgentExe -Destination $newImage -ErrorAction Stop
+    $pointer = Join-Path $agentDir 'current.json'
+    [IO.File]::WriteAllText($pointer, '{"version":"1.58.1"}')
+    $env:GHOSTTY_LOCAL_AGENT_BIN = $oldImage
+    $bootF = Start-AppAndWait 't4646-old' 't4646p' 'f' 60
+    $oldPid = [int]$bootF.Agent.ProcessId
+    Assert 'F1 a live pane is hosted by the original version' (
+        $oldPid -gt 0 -and $bootF.Agent.ExecutablePath -eq $oldImage -and
+        (Test-PaneLiveRetry 't4646p' 'F1' 2))
+    $beforeF = Alive-Rows (Wait-AliveCount 'f' 2)
+    $portFile = Join-Path (Get-GhozttyAgentStateDir -Root $env:LOCALAPPDATA -Exe $Exe) 'port.json'
+    $pipeF = (Out-Text $portFile | ConvertFrom-Json).pipe
+    $reportF = Get-AgentReport 'f'
+    Assert 'F2 both shells are on the stale manager; staging a newer directory was not activation' (
+        $beforeF.Count -ge 2 -and $pipeF -and $reportF.agent_pid -eq $oldPid -and
+        $reportF.running -eq $staleStamp -and $reportF.handoff -eq 'ready')
+
+    # Only the GUI goes away. A new GUI has to negotiate the check over the
+    # existing connection, not cold-start an agent or send it a path to run.
+    foreach ($app in (Get-TestApps)) {
+        if ($app.ProcessId -eq $bootF.App) { Stop-Process -Id $app.ProcessId -Force -ErrorAction Stop }
+    }
+    Wait-Process -Id $bootF.App -Timeout 10 -ErrorAction SilentlyContinue
+    Assert 'F3 predecessor still serves after GUI shutdown' ((Get-AgentReport 'f3').agent_pid -eq $oldPid)
+    [IO.File]::WriteAllText("$pointer.next", '{"version":"1.60.11"}')
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    [IO.File]::Replace("$pointer.next", $pointer, "$pointer.previous")
+    $env:GHOSTTY_LOCAL_AGENT_BIN = $newImage
+    $logF = Join-Path $tmp 'new-app.log'
+    # persistence: on - restore the live sessions across the version flip.
+    [void](Start-OnTestDesktop -Exe $Exe -Arguments @('--title=t4646-new') -StdErr $logF)
+    $switched = $false
+    while ($clock.Elapsed.TotalSeconds -lt 60) {
+        # Wait for the serving pid, NOT a transient --version probe.
+        $afterF = Get-AgentReport 'f4'
+        if ($afterF.agent_pid -gt 0 -and $afterF.agent_pid -ne $oldPid -and
+            $afterF.status -eq 'current' -and -not (Test-Alive $oldPid)) {
+            $switched = $clock.Elapsed.TotalSeconds -lt 60
+            break
+        }
+        Start-Sleep -Milliseconds 400
+    }
+    Assert "F4 within 60s the new manager serves ($oldPid -> $($afterF.agent_pid), $($clock.Elapsed))" $switched
+    if ($switched) {
+        $serving = @((Get-TestAgents) | Where-Object { $_.ProcessId -eq $afterF.agent_pid })
+        # A GUI recovery spawn also has the right path and can adopt holders.
+        # Require the predecessor's GO receipt for this exact serving process.
+        $handoffLog = Out-Text (Join-Path (Split-Path -Parent $portFile) 'agent.log')
+        Assert 'F5 same pipe, activated image and a new build via the original manager' (
+            $serving.Count -eq 1 -and $serving[0].ExecutablePath -eq $newImage -and
+            $serving[0].CommandLine -match '--handoff-successor=' -and
+            $handoffLog -match " $oldPid .*handoff: successor pid $($afterF.agent_pid) .* is taking over" -and
+            $afterF.running -and $afterF.running -ne $staleStamp -and $pipeF -and
+            (Out-Text $portFile | ConvertFrom-Json).pipe -eq $pipeF)
+        $liveF = Alive-Rows (Get-Sessions 'f5')
+        foreach ($old in $beforeF) {
+            $same = @($liveF | Where-Object { $_.id -eq $old.id -and $_.pid -eq $old.pid })
+            Assert "F6 session $($old.id) kept shell $($old.pid)" (
+                $old.id -and $same.Count -eq 1 -and (Test-Alive $old.pid))
+        }
+        Assert 'F7 restored pane answers fresh input' (Test-PaneLiveRetry 't4646p' 'F7' 3)
+        $textF = Out-Text $logF
+        Assert 'F8 app saw a stale manager without an overdue handoff' (
+            $textF -match 'agent upgrade check: stale' -and $textF -notmatch 'handoff overdue')
+    }
     Complete-TestBody  # T1039: the run reached the end of its body
 } finally {
     Stop-Everything

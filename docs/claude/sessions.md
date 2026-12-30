@@ -901,23 +901,29 @@ whose headline assertion is the SHELL PID being unchanged across a manager kill
 **Since T907 the agent replaces ITSELF** (`src/remote/agent/handoff.zig`), which
 is the payoff the three increments above were for: a newer `ghoztty-agent.exe`
 lands on disk and the running agent adopts it with nobody asked and no session
-closed. Five things here are contract:
+closed. The handoff contract:
 
-- **The agent decides, not the app.** A supervisor thread compares the binary at
-  its own image path with a trailing `.bak`/`.bak-*` stripped — every delivery
-  renames the running exe out of the way, so that IS the new build's path —
-  against its own stamp. The app's whole role is to STAND DOWN; it never asks for
-  a handoff and must never restart a handoff-capable agent for being stale. This
-  is deliberately not an app→agent request: the agent is the only side that knows
-  which sessions are holder-backed, and the handoff has to work with no app
-  running at all (T525's unattended refresh never touches the agent).
+- **The agent decides, not the app.** For flat installs the supervisor checks
+  the replacement beside the renamed image (`.bak`, `.bak-*`, `.old-<stamp>`).
+  A side-by-side update never renames that image. From `app-<v>` the supervisor
+  reads the install root's `current.json` and checks only the activated, strictly
+  newer sibling's `ghoztty-agent.exe` (T4646). A staged folder alone is not an
+  update. Both routes still check the build stamp and the live session mix.
+  The candidate's `--build-mode` must also report the same endpoint family:
+  a Debug agent must never take the release single-instance guard or vice versa.
+- **A local app can ask for a check, not a restart** (T4646). With both original
+  handoff capabilities and `agent_handoff_request` negotiated, `HANDOFF` (0x2e)
+  on the local control channel wakes the same supervisor. No path, version or
+  force option crosses the wire. There is no reply: the next connection reports
+  the actual running build. Polling remains independent of the app.
 - **READY gates everything, and the old agent gives up nothing before it.** The
   old agent spawns the successor (out of its job, `spawnEscapingJob`) with the
   SAME argv plus `--handoff-successor=<private pipe>` and `--force-replace`. The
   successor binds that pipe, sends `READY <pid> <stamp>`, and **takes no
   single-instance guard and binds nothing public until it is told `GO`**. Only on
-  READY does the old agent snapshot its rings, persist `sessions.json` (so the
-  successor's `ATTACH(ack)` offsets are exact) and `exit(0)` — process death is
+  READY does the old agent snapshot its rings, require a complete write of
+  `sessions.json` (the new agent needs every holder record to reattach), send
+  `GO` and `exit(0)` — process death is
   what releases the holders, so nothing is terminated. Any failure before GO
   terminates the successor and the ORIGINAL agent keeps serving: "neither agent"
   is unreachable by construction.
@@ -940,20 +946,24 @@ closed. Five things here are contract:
   but could not see the in-app updater's `.old-<stamp>` sideline, so on a box
   updated in-app the app stood down at every launch and the agent never moved.
   `Connection.peerHandsOffItself` now needs both strings; an agent with only the
-  first is the legacy generation (leave-alone + the waiting-update row). Behind
-  that, a stand-down is re-checked after `agent_upgrade.handoff_overdue_ms` (10
+  first is the legacy generation (leave-alone + the waiting-update row). On a
+  versioned Windows install the app also requires `agent_handoff_request`:
+  rename-only peers cannot follow a `current.json` flip. They get the waiting
+  row immediately, not a new opcode or an automatic reset of live sessions.
+  A stand-down is re-checked after `agent_upgrade.handoff_overdue_ms` (10
   min; `GHOZTTY_AGENT_HANDOFF_OVERDUE_MS` in debug builds), and the same build
   still running reads `Reason.stale_handoff_overdue`, which logs `handoff
   overdue` and puts the row up. Acceptance: arms Q and R of
   `test\win32\agent-upgrade.ps1`.
-- **The test seam is `GHOZTTY_AGENT_HANDOFF_FORCE=1`, debug builds only.** One
-  tree cannot produce two build stamps, so without it no acceptance script could
-  reach the handoff arm at all. It skips ONLY the staleness comparison — never
+- **The test seam is `GHOZTTY_AGENT_HANDOFF_FORCE=1`, debug builds only.** For
+  fixtures that use identical copies it skips ONLY the staleness comparison — never
   the drain gate — and is read once and then removed from the process environment
   block, so no successor can inherit it and hand off again forever. Kill switch:
   `GHOZTTY_AGENT_NO_HANDOFF`; poll interval: `GHOZTTY_AGENT_HANDOFF_INTERVAL_MS`.
   Acceptance: `test\win32\agent-handoff.ps1` (A–C the handoff and what survives
-  it, D the rollback, E the lazy drain).
+  it, D the rollback, E the lazy drain). F uses a second Debug build with an
+  older stamp, no force flag, and a five-minute poll interval. It must adopt the
+  activated version (not a newer staged folder) within a minute of the flip.
 
 Design + status: `docs/design/session-persistence.md`.
 

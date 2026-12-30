@@ -1628,6 +1628,8 @@ pub const SessionStore = struct {
     /// Null (the default) disables persistence entirely, so tests and any
     /// non-persistent serve path are byte-for-byte unchanged.
     meta_path: ?[]const u8 = null,
+    /// Don't let an older in-flight checkpoint overwrite a handoff snapshot.
+    meta_mutex: std.Thread.Mutex = .{},
 
     /// When set, `snapshotRings` flushes each dirty ALIVE session's output ring to
     /// `<rings_dir>/<session-id>.ring` (§5.4 reboot scrollback, T13). BORROWED —
@@ -3524,8 +3526,8 @@ pub const SessionStore = struct {
 
     /// Persist the current ALIVE + RELAUNCHABLE session set to `meta_path` (§5.4
     /// reboot floor, T12/T12b). No-op when `meta_path` is null (disabled — default).
-    /// Best-effort: any failure is logged and swallowed, never propagated — a
-    /// failed metadata write must never take down a live session.
+    /// Best-effort: retain the last complete roster on failure. Only an agent
+    /// about to hand off needs the result; a failed write never ends a session.
     ///
     /// Snapshot-then-IO discipline (mirrors the server's `handleGetCwd`): the
     /// alive set is copied into OWNED `session_meta.Record`s UNDER the store
@@ -3539,7 +3541,14 @@ pub const SessionStore = struct {
     /// recorded; a genuinely EXITED child has nothing to relaunch and is excluded (the
     /// file self-heals on the next open/close trigger, so child-exit does not call this).
     pub fn persistMeta(self: *SessionStore) void {
-        const path = self.meta_path orelse return;
+        _ = self.persistMetaForHandoff();
+    }
+
+    /// Handoff may proceed only with a complete roster the successor can read.
+    pub fn persistMetaForHandoff(self: *SessionStore) bool {
+        const path = self.meta_path orelse return false;
+        self.meta_mutex.lock();
+        defer self.meta_mutex.unlock();
         const alloc = self.table.alloc;
 
         // Phase 1: snapshot the persistable set into owned records under the lock.
@@ -3548,43 +3557,35 @@ pub const SessionStore = struct {
             for (recs.items) |r| freeMetaRecord(alloc, r);
             recs.deinit(alloc);
         }
-        self.mutex.lock();
-        var it = self.table.by_id.valueIterator();
-        while (it.next()) |sp| {
-            const s = sp.*;
-            // Persist ALIVE sessions and RELAUNCHABLE tombstones (§5.4 reboot floor,
-            // T12b: a session loaded from disk but not yet relaunched must survive a
-            // second restart — dropping it here would lose the intent). A genuinely
-            // EXITED child (`!alive and !relaunchable`) has nothing to relaunch and
-            // is excluded; the file self-heals on the next open/close.
-            if (!s.alive and !s.relaunchable) continue;
-            // A relaunchable tombstone is kept so the reboot floor survives a
-            // restart -- but only for a BOUNDED number of them. Materialize marks
-            // every loaded record relaunchable and this loop keeps every
-            // relaunchable record, so without this check a record can never leave
-            // the file: it is re-loaded and re-written forever, showing in the
-            // chooser as a permanent "Resume" row for a process that exited long
-            // ago, and the list grows with each restart. Past the allowance
-            // nothing has re-attached across two full agent lifetimes, so it is
-            // stale and the file finally self-heals.
-            if (!s.alive and s.unclaimed_restarts > session_meta.max_unclaimed_restarts) continue;
-            const rec = dupMetaRecord(alloc, s) catch continue; // best-effort per session
-            recs.append(alloc, rec) catch {
-                freeMetaRecord(alloc, rec); // not in the list → free here
-                continue;
-            };
+        {
+            self.mutex.lock();
+            defer self.mutex.unlock();
+            var it = self.table.by_id.valueIterator();
+            while (it.next()) |sp| {
+                const s = sp.*;
+                // Keep unclaimed reboot-floor tombstones for a bounded number
+                // of restarts; never age out a live session.
+                if (!s.alive and (!s.relaunchable or s.unclaimed_restarts > session_meta.max_unclaimed_restarts)) continue;
+                const rec = dupMetaRecord(alloc, s) catch return false;
+                recs.append(alloc, rec) catch {
+                    freeMetaRecord(alloc, rec);
+                    return false;
+                };
+            }
         }
-        self.mutex.unlock();
 
         // Phase 2: serialize + atomic write OUTSIDE the lock.
         const body = session_meta.serialize(alloc, recs.items) catch |err| {
             std.log.warn("session_meta: serialize failed: {s}", .{@errorName(err)});
-            return;
+            return false;
         };
         defer alloc.free(body);
+        if (body.len > session_meta.max_file_bytes) return false;
         session_meta.writeAtomic(alloc, path, body) catch |err| {
             std.log.warn("session_meta: write to {s} failed: {s}", .{ path, @errorName(err) });
+            return false;
         };
+        return true;
     }
 
     // --- Layout blobs (§5.4 cross-machine "Resume all", T18) ------------------
@@ -3803,7 +3804,7 @@ pub const SessionStore = struct {
 /// (every string duped). Used by `persistMeta` under the store lock so the
 /// snapshot survives the unlock + file write. On any allocation failure the
 /// partial dupes are freed (errdefer) and the error propagates to the caller,
-/// which skips that one session (best-effort).
+/// which abandons the snapshot rather than orphaning that session.
 fn dupMetaRecord(alloc: Allocator, s: *const Session) Allocator.Error!session_meta.Record {
     const id = try alloc.dupe(u8, s.idStr());
     errdefer alloc.free(id);

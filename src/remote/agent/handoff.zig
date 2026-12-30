@@ -39,12 +39,10 @@
 //!
 //! ## Who decides
 //!
-//! The agent does, on its own supervisor thread. The alternative — the app asks
-//! it to — was rejected: the agent is the only side that knows which sessions are
-//! holder-backed, it needs no new wire opcode to act on what it knows, and it
-//! must work with no app running at all (the unattended morning refresh, T525,
-//! deliberately never touches the agent). The app's half is only to STAND DOWN,
-//! which is what `capability.agent_handoff` negotiates.
+//! The agent does, on its own supervisor thread. A negotiated local HANDOFF
+//! request only wakes the same check that runs without an app (T4646). The
+//! agent chooses the binary from its own install and checks its live holders;
+//! the caller supplies neither a path nor permission to bypass the drain.
 //!
 //! ## Mixed generations drain lazily
 //!
@@ -66,6 +64,8 @@ const agent_lineage = @import("../agent_lineage.zig");
 const pipe_stream = @import("../pipe_stream.zig");
 const internal_os = @import("../../os/main.zig");
 const session = @import("session.zig");
+const update_sbs = @import("../../apprt/win32/update_sbs.zig");
+const layout = @import("../../apprt/win32/sbs_layout.zig");
 
 const is_windows = builtin.os.tag == .windows;
 const log = std.log.scoped(.agent_handoff);
@@ -115,7 +115,15 @@ pub fn disabledValue(v: []const u8) bool {
     return v.len > 0 and !std.mem.eql(u8, v, "0");
 }
 
-pub const default_interval_ms: u64 = 60 * std.time.ms_per_s;
+pub const default_interval_ms: u64 = 30 * std.time.ms_per_s;
+
+// One supervisor per process. Requests before startup or during a check
+// coalesce into one wake; only the supervisor ever runs a check.
+var wake: std.Thread.ResetEvent = .{};
+
+pub fn request() void {
+    if (is_windows) wake.set();
+}
 
 /// How long the old agent waits for the successor to answer at all. Generous:
 /// a cold-started exe on a loaded box, reading `sessions.json` on the way.
@@ -185,7 +193,41 @@ pub fn isGo(raw: []const u8) bool {
 // Which binary would we hand off TO (pure)
 // =============================================================================
 
-/// Strip the backup suffix every delivery leaves on the RUNNING agent's image.
+/// `--force-replace` must never cross the Debug/release boundary. Read
+/// the family, not the mode name: ReleaseSafe also uses debug endpoints.
+fn matchesEndpoints(output: []const u8, is_debug: bool) bool {
+    var lines = std.mem.tokenizeAny(u8, output, "\r\n");
+    if (!std.mem.eql(u8, lines.next() orelse return false, "ghoztty-agent")) return false;
+    var found = false;
+    while (lines.next()) |line| {
+        const prefix = "  - endpoints     : ";
+        if (!std.mem.startsWith(u8, line, prefix)) continue;
+        if (found or !std.mem.eql(u8, line[prefix.len..], if (is_debug) "debug" else "release")) return false;
+        found = true;
+    }
+    return found;
+}
+
+/// Unlike a launcher starting cold, a running agent must never guess a
+/// version by enumerating siblings: a complete folder may not be activated
+/// yet, or may have been rolled back. Compare versions as well as stamps
+/// because the latter do not order two builds from the same day.
+fn activatedPath(alloc: Allocator, buf: []u8, running: update_sbs.RunningFrom, bytes: []const u8) ?[]const u8 {
+    const version = layout.parseCurrent(alloc, bytes) orelse return null;
+    defer alloc.free(version);
+    if (layout.order(layout.parseVersion(version).?, layout.parseVersion(running.version).?) != .gt) return null;
+    return update_sbs.payloadImagePath(buf, running.root, version, "ghoztty-agent.exe") catch null;
+}
+
+fn activeSibling(alloc: Allocator, buf: []u8, running: update_sbs.RunningFrom) ?[]const u8 {
+    var dir = std.fs.cwd().openDir(running.root, .{}) catch return null;
+    defer dir.close();
+    const bytes = dir.readFileAlloc(alloc, layout.current_file, layout.max_current_bytes) catch return null;
+    defer alloc.free(bytes);
+    return activatedPath(alloc, buf, running, bytes);
+}
+
+/// Strip the backup suffix a flat install's delivery leaves on the RUNNING agent's image.
 ///
 /// A running exe cannot be deleted or overwritten on Windows, so
 /// `upgrade-ghoztty-windows.ps1` renames it out of the way
@@ -470,14 +512,14 @@ const win = struct {
         self_stamp: []const u8,
         interval_ms: u64,
         force: bool,
-        /// (size, mtime) of the candidate the last `--version` probe read, so a
-        /// steady box pays a `stat` per tick and nothing more.
+        /// Different version folders can have identical size and mtime.
         probed: ?Probed = null,
 
         const Probed = struct {
+            path: []u8,
             size: u64,
             mtime: i128,
-            stamp: ?[]u8,
+            stamp: []u8,
             /// Handoffs attempted against THIS exact file that rolled back.
             failures: usize = 0,
         };
@@ -518,25 +560,31 @@ const win = struct {
 
         fn run(self: *SupervisorImpl) void {
             while (true) {
-                std.Thread.sleep(self.interval_ms * std.time.ns_per_ms);
+                wake.timedWait(self.interval_ms *| std.time.ns_per_ms) catch {};
+                wake.reset();
                 self.tick();
             }
+        }
+
+        fn liveMix(self: *SupervisorImpl) session.SessionTable.LiveMix {
+            self.store.mutex.lock();
+            defer self.store.mutex.unlock();
+            return self.store.table.liveMix();
         }
 
         fn tick(self: *SupervisorImpl) void {
             const exe = internal_os.self_exe.productExePathAlloc(self.alloc) catch return;
             defer self.alloc.free(exe);
-            var leaf_buf: [std.fs.max_path_bytes]u8 = undefined;
-            const leaf = currentImageLeaf(&leaf_buf);
-            const candidate = candidateFor(exe, leaf, fileExists) orelse return;
+            const running = update_sbs.runningFrom(exe);
+            var buf_path: [std.fs.max_path_bytes]u8 = undefined;
+            const candidate = if (running) |sbs|
+                activeSibling(self.alloc, &buf_path, sbs) orelse return
+            else
+                candidateFor(exe, currentImageLeaf(&buf_path), fileExists) orelse return;
 
             const stamp = self.candidateStamp(candidate) orelse return;
 
-            const mix = blk: {
-                self.store.mutex.lock();
-                defer self.store.mutex.unlock();
-                break :blk self.store.table.liveMix();
-            };
+            const mix = self.liveMix();
 
             switch (decide(self.self_stamp, stamp, mix, self.force)) {
                 .none => return,
@@ -556,9 +604,7 @@ const win = struct {
                         );
                         return;
                     };
-                    // `perform` returns only on FAILURE — success exits the
-                    // process — so reaching the next line IS the rollback.
-                    self.perform(candidate, stamp);
+                    if (self.perform(candidate, stamp, running) == .deferred) return;
                     if (self.probed) |*p| {
                         p.failures += 1;
                         if (p.failures >= max_attempts_per_build) log.warn(
@@ -570,13 +616,14 @@ const win = struct {
             }
         }
 
-        /// The candidate's build stamp, cached against its (size, mtime) so an
-        /// unchanged file costs no process spawn.
+        /// Cache successful probes only. A sharing violation during an update
+        /// may clear without changing any of the file's metadata.
         fn candidateStamp(self: *SupervisorImpl, path: []const u8) ?[]const u8 {
             const st = std.fs.cwd().statFile(path) catch return null;
             if (self.probed) |p| {
-                if (p.size == st.size and p.mtime == st.mtime) return p.stamp;
-                if (p.stamp) |s| self.alloc.free(s);
+                if (p.size == st.size and p.mtime == st.mtime and std.mem.eql(u8, p.path, path)) return p.stamp;
+                self.alloc.free(p.path);
+                self.alloc.free(p.stamp);
                 self.probed = null;
             }
 
@@ -584,35 +631,61 @@ const win = struct {
                 .allocator = self.alloc,
                 .argv = &.{ path, "--version" },
                 .max_output_bytes = 4096,
-            }) catch {
-                self.probed = .{ .size = st.size, .mtime = st.mtime, .stamp = null };
-                return null;
-            };
+            }) catch return null;
             defer self.alloc.free(result.stdout);
             defer self.alloc.free(result.stderr);
 
-            const parsed = agent_build.parseVersionOutput(result.stdout);
-            const owned: ?[]u8 = if (parsed) |p| (self.alloc.dupe(u8, p) catch null) else null;
-            self.probed = .{ .size = st.size, .mtime = st.mtime, .stamp = owned };
+            const parsed = agent_build.parseVersionOutput(result.stdout) orelse return null;
+            const owned = self.alloc.dupe(u8, parsed) catch return null;
+            const key = self.alloc.dupe(u8, path) catch {
+                self.alloc.free(owned);
+                return null;
+            };
+            self.probed = .{ .path = key, .size = st.size, .mtime = st.mtime, .stamp = owned };
             return owned;
         }
 
-        /// The choreography. Returns only on FAILURE — a successful handoff exits
-        /// the process.
-        fn perform(self: *SupervisorImpl, candidate: []const u8, stamp: []const u8) void {
+        /// Success exits the process. A change in eligibility is not evidence
+        /// against the successor and must not consume its retry budget.
+        fn perform(
+            self: *SupervisorImpl,
+            candidate: []const u8,
+            stamp: []const u8,
+            running: ?update_sbs.RunningFrom,
+        ) enum { failed, deferred } {
             var arena_state = std.heap.ArenaAllocator.init(self.alloc);
             defer arena_state.deinit();
             const arena = arena_state.allocator();
 
+            // Pin the image across the family check and spawn: even a flat
+            // install must not swap the checked file out from under us. This
+            // gate also applies to Debug's forced same-stamp test path.
+            const path_w = windows.sliceToPrefixedFileW(null, candidate) catch return .deferred;
+            const image = windows.OpenFile(path_w.span(), .{
+                .access_mask = windows.SYNCHRONIZE | windows.GENERIC_READ,
+                .share_access = windows.FILE_SHARE_READ,
+                .creation = windows.FILE_OPEN,
+            }) catch return .deferred;
+            defer windows.CloseHandle(image);
+            const mode = std.process.Child.run(.{
+                .allocator = arena,
+                .argv = &.{ candidate, "--build-mode" },
+                .max_output_bytes = 4096,
+            }) catch return .deferred;
+            if (mode.term != .Exited or mode.term.Exited != 0 or !matchesEndpoints(mode.stdout, is_debug_build)) {
+                log.warn("handoff refused: successor endpoint family unknown or different", .{});
+                return .failed;
+            }
+
             var nonce: u64 = 0;
             std.crypto.random.bytes(std.mem.asBytes(&nonce));
-            const pipe = pipeName(arena, is_debug_build, nonce) catch return;
+            const pipe = pipeName(arena, is_debug_build, nonce) catch return .failed;
 
             const cmd = buildCommandLine(arena, candidate, pipe) catch |err| {
                 log.warn("handoff: could not build the successor command line: {}", .{err});
-                return;
+                return .failed;
             };
-            const cmd_w = std.unicode.utf8ToUtf16LeAllocZ(arena, cmd) catch return;
+            const cmd_w = std.unicode.utf8ToUtf16LeAllocZ(arena, cmd) catch return .failed;
 
             log.info("handoff: starting successor ({s} -> {s})", .{ self.self_stamp, stamp });
 
@@ -625,7 +698,7 @@ const win = struct {
                 "agent handoff",
             ) catch |err| {
                 log.warn("handoff aborted: could not spawn the successor: {}", .{err});
-                return;
+                return .failed;
             };
             windows.CloseHandle(spawned.pi.hThread);
             var keep_successor = false;
@@ -636,7 +709,7 @@ const win = struct {
 
             const handle = dialSuccessor(arena, pipe, spawned.pi.hProcess) catch |err| {
                 log.warn("handoff aborted: the successor never answered ({}); this agent keeps serving", .{err});
-                return;
+                return .failed;
             };
             var stream = pipe_stream.PipeStream.init(handle);
             const io = stream.serverStream();
@@ -645,11 +718,11 @@ const win = struct {
             var line_buf: [512]u8 = undefined;
             const line = readLine(handle, io, &line_buf, ready_timeout_ms) catch |err| {
                 log.warn("handoff aborted: no READY from the successor ({}); this agent keeps serving", .{err});
-                return;
+                return .failed;
             };
             const ready = parseReady(line) orelse {
                 log.warn("handoff aborted: the successor greeted with something else; this agent keeps serving", .{});
-                return;
+                return .failed;
             };
             // The process that answered must be the BINARY WE SPAWNED. The pipe
             // carries an owner-only DACL and a per-attempt nonce, so this is not
@@ -661,21 +734,35 @@ const win = struct {
                     "handoff aborted: the successor reports build {s}, but the binary we spawned reports {s}; this agent keeps serving",
                     .{ ready.stamp, stamp },
                 );
-                return;
+                return .failed;
             }
 
-            // The point of no return is one line away, so bring disk state up to
-            // date FIRST: the successor re-adopts each holder at the offset the
-            // ring SNAPSHOT ends at (T906), and `persistMeta` is what writes that
-            // watermark down. (The stretch between this snapshot and our exit is
-            // T911's known exposure — milliseconds here, and reported by the
-            // successor rather than silent.)
+            // We kept serving while the successor started. A new shell may
+            // have fallen back to a directly owned ConPTY in that time.
+            if (!self.liveMix().handoffSafe()) return .deferred;
+
+            // Never release the holders without a durable roster from which
+            // the successor can adopt them. A failed checkpoint can be retried.
             self.store.snapshotRings();
-            self.store.persistMeta();
+            if (!self.store.persistMetaForHandoff()) {
+                log.warn("handoff deferred: incomplete checkpoint", .{});
+                return .deferred;
+            }
+
+            // A rollback or another update may have landed during startup.
+            // Giving up now still leaves every session with its original owner.
+            if (running) |sbs| {
+                var buf: [std.fs.max_path_bytes]u8 = undefined;
+                const active = activeSibling(arena, &buf, sbs);
+                if (active == null or !std.mem.eql(u8, active.?, candidate)) {
+                    log.warn("handoff aborted: the successor is no longer the active version", .{});
+                    return .deferred;
+                }
+            }
 
             io.writeAll(go_line) catch |err| {
                 log.warn("handoff aborted: could not send GO ({}); this agent keeps serving", .{err});
-                return;
+                return .failed;
             };
 
             keep_successor = true;
@@ -947,6 +1034,48 @@ test "candidateFor: an image renamed WHILE RUNNING finds the build laid down at 
     const bak = "C:\\p\\ghoztty-agent.exe.bak";
     try testing.expectEqualStrings("C:\\p\\ghoztty-agent.exe", candidateFor(bak, "ghoztty-agent.exe.bak", Fake.yes).?);
     try testing.expectEqualStrings("C:\\p\\ghoztty-agent.exe", candidateFor(bak, null, Fake.yes).?);
+}
+
+test "T4646: a successor must report exactly one matching endpoint family" {
+    const debug = "ghoztty-agent\r\n  - build mode    : .ReleaseSafe\r\n  - endpoints     : debug\r\n";
+    const release = "ghoztty-agent\n  - build mode    : .ReleaseFast\n  - endpoints     : release\n";
+    try testing.expect(matchesEndpoints(debug, true));
+    try testing.expect(matchesEndpoints(release, false));
+    try testing.expect(!matchesEndpoints(debug, false));
+    try testing.expect(!matchesEndpoints(release, true));
+    for ([_][]const u8{
+        "",
+        "ghoztty-agent\n  - build mode    : .Debug\n",
+        "ghoztty-agent\n  - endpoints     : unknown\n",
+        "ghoztty-agent\n  - endpoints     : debug-extra\n",
+        debug ++ "  - endpoints     : release\n",
+        release ++ "  - endpoints     : debug\n",
+    }) |output| {
+        try testing.expect(!matchesEndpoints(output, true));
+        try testing.expect(!matchesEndpoints(output, false));
+    }
+}
+
+test "T4646: a pointer flip selects the newer sibling, not the launcher or previous build" {
+    const running = update_sbs.runningFrom("C:\\Install Root\\app-1.60.9\\ghoztty-agent.exe").?;
+    var buf: [256]u8 = undefined;
+    try testing.expectEqualStrings(
+        "C:\\Install Root\\app-1.60.10\\ghoztty-agent.exe",
+        activatedPath(testing.allocator, &buf, running, "{\"version\":\"1.60.10\",\"previous\":\"1.60.9\"}").?,
+    );
+}
+
+test "T4646: unchanged, rolled back, malformed and unsafe pointers never trigger handoff" {
+    const running = update_sbs.runningFrom("C:\\G\\app-1.60.10\\ghoztty-agent.exe").?;
+    var buf: [256]u8 = undefined;
+    for ([_][]const u8{
+        "{\"version\":\"1.60.10\"}",
+        "{\"version\":\"1.60.9\",\"previous\":\"1.60.11\"}",
+        "{\"version\":\"1.60.10-rc.1\"}",
+        "{\"version\":\"1.60.11.partial\"}",
+        "{\"version\":\"1.61/../other\"}",
+        "{",
+    }) |bytes| try testing.expect(activatedPath(testing.allocator, &buf, running, bytes) == null);
 }
 
 test "candidatePath: only a renamed image has a newer build beside it" {

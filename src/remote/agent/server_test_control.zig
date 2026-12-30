@@ -730,6 +730,101 @@ test "withdrawHandoff: a disabled supervisor is not advertised, whatever the ske
     }
 }
 
+test "T4646: a handoff needs a complete, readable roster, never a partial replacement" {
+    const alloc = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir = try tmp.dir.realpathAlloc(alloc, ".");
+    defer alloc.free(dir);
+    const path = try std.fs.path.join(alloc, &.{ dir, "sessions.json" });
+    defer alloc.free(path);
+    var clock: TestClock = .{};
+    var prng = std.Random.DefaultPrng.init(4646);
+    var a: FakeChild = .{ .alloc = alloc };
+    defer a.deinit();
+    var b: FakeChild = .{ .alloc = alloc };
+    defer b.deinit();
+    var store = session.SessionStore.init(alloc, prng.random(), &clock, TestClock.now, 1000);
+    defer store.deinit();
+    _ = try store.table.create(a.child(), 500, 24, 80, 1024, 100);
+    try testing.expect(!store.persistMetaForHandoff());
+    store.meta_path = path;
+    try testing.expect(store.persistMetaForHandoff());
+    const before = try tmp.dir.readFileAlloc(alloc, "sessions.json", 4096);
+    defer alloc.free(before);
+    const second = try store.table.create(b.child(), 501, 24, 80, 1024, 100);
+    // Fail the first id copy, list growth, second id copy, then serialization.
+    for (0..4) |index| {
+        var failing = std.testing.FailingAllocator.init(alloc, .{ .fail_index = index });
+        store.table.alloc = failing.allocator();
+        defer store.table.alloc = alloc;
+        try testing.expect(!store.persistMetaForHandoff());
+        const after = try tmp.dir.readFileAlloc(alloc, "sessions.json", 4096);
+        defer alloc.free(after);
+        try testing.expectEqualStrings(before, after);
+    }
+    // A write that would succeed but exceed the successor's read limit is unsafe too.
+    const meta = @import("session_meta.zig");
+    second.argv = try alloc.alloc(u8, meta.max_file_bytes);
+    @memset(second.argv.?, 'x');
+    try testing.expect(!store.persistMetaForHandoff());
+    const preserved = try tmp.dir.readFileAlloc(alloc, "sessions.json", 4096);
+    defer alloc.free(preserved);
+    try testing.expectEqualStrings(before, preserved);
+    second.setArgv("restored");
+    // A regular file where the parent directory should be forces a write failure.
+    const blocked = try std.fs.path.join(alloc, &.{ path, "blocked.json" });
+    defer alloc.free(blocked);
+    store.meta_path = blocked;
+    try testing.expect(!store.persistMetaForHandoff());
+    store.meta_path = path;
+    try testing.expect(store.persistMetaForHandoff());
+    var saved = (try @import("session_meta.zig").load(alloc, path)).?;
+    defer saved.deinit();
+    try testing.expectEqual(@as(usize, 2), saved.value.sessions.len);
+}
+
+test "T4646: HANDOFF is local, negotiated, suppressible and accepts no target" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const Wake = struct {
+        var count: usize = 0;
+        fn call() void {
+            count += 1;
+        }
+    };
+    Wake.count = 0;
+    var clock: TestClock = .{};
+    var sp: FakeSpawner = .{ .children = &.{} };
+    var prng = std.Random.DefaultPrng.init(4646);
+    var h = try Harness.init(testing.allocator, .raw, &clock, &sp, 4096, prng.random());
+    defer h.deinit();
+    const hello: protocol.Hello = .{ .transfer_encoding = .raw, .capabilities = &.{ protocol.capability.agent_handoff, protocol.capability.agent_handoff_rename, protocol.capability.agent_handoff_request } };
+    const frame: protocol.Frame = .{ .type = .handoff, .channel = protocol.control_channel, .seq = 1, .payload = "{}" };
+    // A relay connection can share the exact same store as a local pipe.
+    h.server.negotiated = try protocol.negotiate(h.server.local_hello, hello);
+    try testing.expect(!(try h.server.negotiated).agent_handoff_request);
+    h.server.handleControlFrame(frame);
+    defer Server.suppressCapabilities("");
+    defer Server.withdrawHandoff(false);
+    for (0..3) |i| {
+        Server.suppressCapabilities(if (i == 1) "agent_handoff_request" else "");
+        Server.withdrawHandoff(i == 2);
+        const local = try Server.create(testing.allocator, h.server.control, h.server.data, sp.spawner(), h.store, .{ .encoding = .raw, .handoff_request = Wake.call });
+        defer local.destroy(testing.allocator);
+        local.handleControlFrame(frame); // before HELLO
+        local.negotiated = try protocol.negotiate(local.local_hello, hello);
+        try testing.expectEqual(i == 0, (try local.negotiated).agent_handoff_request);
+        var invalid = frame;
+        invalid.channel = 42;
+        local.handleControlFrame(invalid);
+        invalid = frame;
+        invalid.payload = "{\"path\":\"untrusted\"}";
+        local.handleControlFrame(invalid);
+        local.handleControlFrame(frame);
+        try testing.expectEqual(@as(usize, 1), Wake.count);
+    }
+}
+
 test "withdrawHandoff: off, the seat's handoff promise is advertised as before (T1038 negative control)" {
     const alloc = testing.allocator;
     var clock: TestClock = .{};

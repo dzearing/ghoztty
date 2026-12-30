@@ -118,6 +118,17 @@ pub fn cpuUnitsCorrected(self: *Connection) bool {
     if (self.negotiated) |n| return n.cpu_units else |_| return false;
 }
 
+test "T4646: a rename-only agent cannot follow a side-by-side install" {
+    var n: protocol.Negotiated = .{ .proto_version = protocol.proto_version, .transfer_encoding = .raw, .agent_handoff = true, .agent_handoff_rename = true };
+    try std.testing.expect(handoffForImage(n, "C:/Ghoztty/ghoztty.exe"));
+    try std.testing.expect(!handoffForImage(n, "C:/Ghoztty/app-1.60.12/ghoztty.exe"));
+    try std.testing.expect(!handoffForImage(n, "C:/Ghoztty/app-1.60.12/ghoztty.com"));
+    n.agent_handoff_request = true;
+    try std.testing.expect(handoffForImage(n, "C:/Ghoztty/app-1.60.12/ghoztty.exe"));
+    n.agent_handoff_rename = false;
+    try std.testing.expect(!handoffForImage(n, "C:/Ghoztty/ghoztty.exe"));
+}
+
 /// True iff the peer advertised `capability.agent_handoff` — i.e. this agent
 /// replaces ITSELF with a newer on-disk build, carrying every holder-backed
 /// session across, so nothing here should restart it destructively for being
@@ -131,9 +142,31 @@ pub fn cpuUnitsCorrected(self: *Connection) bool {
 /// Since T3253 it takes BOTH `agent_handoff` and `agent_handoff_rename`.
 /// Every agent built between T907 and T3251 advertised the first and could
 /// not see an in-app update, so trusting it alone stood the app down at
-/// every launch over an agent that was never going to move.
+/// every launch over an agent that was never going to move. T4646: a
+/// rename-only peer still cannot see a switch between version folders.
 pub fn peerHandsOffItself(self: *Connection) bool {
-    if (self.negotiated) |n| return n.agent_handoff and n.agent_handoff_rename else |_| return false;
+    const n = self.negotiated catch return false;
+    if (@import("builtin").os.tag == .windows and n.agent_handoff and n.agent_handoff_rename and !n.agent_handoff_request) {
+        const image = @import("../os/self_exe.zig").productExePathAlloc(self.alloc) catch return false;
+        defer self.alloc.free(image);
+        return handoffForImage(n, image);
+    }
+    return handoffForImage(n, "");
+}
+
+fn handoffForImage(n: protocol.Negotiated, image: []const u8) bool {
+    if (!n.agent_handoff or !n.agent_handoff_rename) return false;
+    if (n.agent_handoff_request) return true;
+    const dir = std.fs.path.dirnameWindows(image) orelse return true;
+    return @import("../apprt/win32/sbs_layout.zig").appDirVersion(std.fs.path.basenameWindows(dir)) == null;
+}
+
+/// Queue only a wakeup. A rename-only agent may hand off on its own but
+/// would tear down the entire connection on seeing this unknown opcode.
+pub fn requestHandoff(self: *Connection) !void {
+    const n = self.negotiated catch return;
+    if (!n.agent_handoff or !n.agent_handoff_rename or !n.agent_handoff_request) return;
+    try self.writeControl(.handoff, protocol.control_channel, "{}");
 }
 
 /// True iff the peer negotiated `capability.sharing_reconcile` — i.e. the

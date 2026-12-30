@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-29T17:15:54-08:00",
-    "commit":  "cbb4087290",
+    "generated":  "2026-12-29T19:58:39-08:00",
+    "commit":  "03c2d6ae34",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/agent-handoff.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -27,7 +27,7 @@
                   "test/win32/agent-attach-refused.ps1":  "df7bced757ce78049ddb43322c52f39435d4acc35cc2acd43516faa7ba1e94dd",
                   "test/win32/agent-autostart.ps1":  "b8a48f7105cfb62727fca90f7405a45d6e25341087a4bfe9d8eea07cb7aa4254",
                   "test/win32/agent-first-answer.ps1":  "9c9f092829b9334f23e2bbd700cd98339d2946cce8757548fa9a32b5191e9a3d",
-                  "test/win32/agent-handoff.ps1":  "b87f82453b874a22cf45ad0ae579af5a2a3522ec0ca77010af2d7d448a10a079",
+                  "test/win32/agent-handoff.ps1":  "3b32838bb5afbd267d1553046ce0f0f280546f2e9e08a6f0a4223f7698f8c5a9",
                   "test/win32/agent-handoff-rename.ps1":  "e92bac83fcbde3a3ae3a134ee6227ebfabe1ecfe84b69027c9ed2439ade6d06e",
                   "test/win32/agent-instance-lineage.ps1":  "97c4b128791a30ffd7be840ba0e016a3e488ca08ba58163171ea72db463d5053",
                   "test/win32/agent-integrations.ps1":  "83a64caae3c160ac0b1224111f829b6e01ebec90dc610b808c75da8512215f89",

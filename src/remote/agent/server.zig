@@ -446,6 +446,8 @@ encoding: protocol.TransferEncoding,
 local_hello: protocol.Hello,
 clock: Clock,
 spawner: Spawner,
+/// Provided only for the local named pipe, never its shared-store relay.
+handoff_request: ?*const fn () void = null,
 
 /// DAEMON-scoped session registry (§7.1 survival). SHARED across connections —
 /// owned by the daemon (`main.zig`), NOT by this per-connection Server, so
@@ -626,7 +628,8 @@ pub fn withdrawHandoff(on: bool) void {
 /// ignored so `"a, b"` behaves like `"a,b"`.
 fn isSuppressed(name: []const u8) bool {
     if (handoff_withdrawn and (std.mem.eql(u8, name, protocol.capability.agent_handoff) or
-        std.mem.eql(u8, name, protocol.capability.agent_handoff_rename))) return true;
+        std.mem.eql(u8, name, protocol.capability.agent_handoff_rename) or
+        std.mem.eql(u8, name, protocol.capability.agent_handoff_request))) return true;
     if (suppress_len == 0) return false;
     var it = std.mem.splitScalar(u8, suppress_buf[0..suppress_len], ',');
     while (it.next()) |raw| {
@@ -687,7 +690,7 @@ const max_advertised_caps = 32;
 /// sees the in-app updater's `.old-<stamp>` sideline (T3251), which is what
 /// makes the promise true on a box that updates in-app.
 const handoff_caps: []const []const u8 = if (builtin.os.tag == .windows)
-    &.{ protocol.capability.agent_handoff, protocol.capability.agent_handoff_rename }
+    &.{ protocol.capability.agent_handoff, protocol.capability.agent_handoff_rename, protocol.capability.agent_handoff_request }
 else
     &.{};
 
@@ -765,6 +768,7 @@ pub const Options = struct {
     encoding: protocol.TransferEncoding,
     /// Capabilities the agent advertises in its HELLO.
     capabilities: []const []const u8 = default_capabilities,
+    handoff_request: ?*const fn () void = null,
     /// Per-session raw-output ring size (§7.1). Lowered in tests.
     ring_bytes: usize = session.default_ring_bytes,
     clock: ?Clock = null,
@@ -820,6 +824,7 @@ pub fn create(
         },
         .clock = opts.clock orelse Clock.real(),
         .spawner = spawner,
+        .handoff_request = opts.handoff_request,
         .store = store,
         .ring_bytes = opts.ring_bytes,
     };
@@ -829,6 +834,7 @@ pub fn create(
     var n: usize = 0;
     for (opts.capabilities) |c| {
         if (isSuppressed(c)) continue;
+        if (opts.handoff_request == null and std.mem.eql(u8, c, protocol.capability.agent_handoff_request)) continue;
         if (n == max_advertised_caps) break;
         self.advertised_caps[n] = c;
         n += 1;

@@ -1,13 +1,13 @@
 {
     "guard":  "agent-session-cap",
     "script":  "test/win32/agent-session-cap.ps1",
-    "generated":  "2026-12-10T10:25:01-08:00",
-    "commit":  "47de9ce1f3",
+    "generated":  "2026-12-29T20:29:10-08:00",
+    "commit":  "03c2d6ae34",
     "uncommitted":  [
                         "src/remote/agent/session.zig"
                     ],
     "files":  {
-                  "src/remote/agent/session.zig":  "bf375d556e3929671571d3def99128792084e81e2c246fb8d9c7726ef3877898",
+                  "src/remote/agent/session.zig":  "f6e176df1d214eb105e42bf2ce38d121693467d1efcceff380775af0103f4770",
                   "test/win32/agent-session-cap.ps1":  "d8affcd2199a9616597b1f67cbe8153d19d85935bad10904b75acc6100bad30c"
               },
     "code":  {

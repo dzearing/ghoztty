@@ -40,6 +40,13 @@ pub fn handleControlFrame(self: *Server, frame: protocol.Frame) void {
         .close_session => self.handleCloseSession(frame.channel, frame.payload),
         .get_cwd => self.handleGetCwd(frame.channel, frame.payload),
         .list_sessions => self.handleListSessions(frame.channel),
+        .handoff => {
+            const wake = self.handoff_request orelse return;
+            const n = self.negotiated catch return;
+            if (!n.agent_handoff or !n.agent_handoff_rename or !n.agent_handoff_request) return;
+            if (frame.channel != protocol.control_channel or !std.mem.eql(u8, frame.payload, "{}")) return;
+            wake(); // The supervisor alone chooses the candidate and checks the drain gate.
+        },
         .set_layout => self.handleSetLayout(frame.channel, frame.payload),
         .get_layouts => self.handleGetLayouts(frame.channel),
         .relaunch => self.handleRelaunch(frame.payload),

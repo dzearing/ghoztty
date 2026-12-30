@@ -45,6 +45,7 @@
 //! | v1 | `rpc` | JSON-RPC control plane (§9.5) | no in-pane RPC |
 //! | v1 | `tunnel` | port-forward tunneling (§8) | no tunnels |
 //! | v1 | `close_session` | `CLOSE_SESSION` 0x2c (kill by session id) | channel-scoped `close` only |
+//! | v1 | `agent_handoff_request` | `HANDOFF` 0x2e: local supervisor can follow version folders and wake on request | no request; trust rename-only handoff on flat installs only |
 //! | v1 | `grid_snapshot` | visible-screen repaint appended on ATTACH | ring-only replay |
 //! | v1 | `grid_scrollback` | that repaint carries scrollback; no raw ring replay | screen-only repaint + ring replay |
 //! | v1 | `session_cpu` | pushed per-session CPU 0x79-0x7b | chooser shows no meter |
@@ -209,6 +210,7 @@ pub const FrameType = enum(u8) {
 
     close_session = 0x2c, // C→A  {session_id}  end a session BY ID (session-scoped CLOSE)
     close_session_result = 0x2d, // A→C  {session_id, ok, found}  reply to CLOSE_SESSION
+    handoff = 0x2e, // C→A  {} on control, no reply; wake the local supervisor (T4646)
 
     rpc = 0x30, // C→A  JSON-RPC 2.0 request (§9.5)
     rpc_result = 0x31, // A→C  JSON-RPC 2.0 response / subscription notification
@@ -393,6 +395,7 @@ pub fn isRpcReply(t: FrameType) bool {
         .set_layout,
         .get_layouts,
         .close_session,
+        .handoff,
         .rpc,
         .rpc_result,
         .tunnel,
@@ -950,6 +953,10 @@ pub const capability = struct {
     /// never asks, and an older agent reads as not self-replacing.
     pub const agent_handoff_rename = "agent_handoff_rename";
 
+    /// The local named-pipe supervisor follows side-by-side installs and
+    /// accepts a wakeup, never a path or permission to skip its own checks.
+    pub const agent_handoff_request = "agent_handoff_request";
+
     /// **OPEN/ATTACH replies name the request they answer** (T3254). The client
     /// puts a `req_id` on each OPEN and ATTACH; the agent echoes it on whichever
     /// reply answers that request (`OPENED`/`OPEN_FAILED`/`ATTACHED`/
@@ -1244,6 +1251,7 @@ pub const Negotiated = struct {
     /// sideline, so its `agent_handoff` promise holds on a box updated that
     /// way. False against either older peer.
     agent_handoff_rename: bool = false,
+    agent_handoff_request: bool = false,
 
     /// True iff BOTH peers advertised `capability.reply_correlation` (T3254) —
     /// the agent echoes OPEN/ATTACH `req_id` on the replies, so the client can
@@ -1323,6 +1331,8 @@ pub fn negotiate(local: Hello, remote: Hello) ProtocolError!Negotiated {
             hasCapability(remote.capabilities, capability.holder_lost),
         .agent_handoff_rename = hasCapability(local.capabilities, capability.agent_handoff_rename) and
             hasCapability(remote.capabilities, capability.agent_handoff_rename),
+        .agent_handoff_request = hasCapability(local.capabilities, capability.agent_handoff_request) and
+            hasCapability(remote.capabilities, capability.agent_handoff_request),
         .reply_correlation = hasCapability(local.capabilities, capability.reply_correlation) and
             hasCapability(remote.capabilities, capability.reply_correlation),
         .session_taken = hasCapability(local.capabilities, capability.session_taken) and
@@ -3296,6 +3306,17 @@ test "negotiate: sharing_reconcile is the intersection, and an old agent reads f
         .{ .transfer_encoding = .raw },
         .{ .transfer_encoding = .raw },
     )).sharing_reconcile);
+}
+
+test "T4646: a HANDOFF request is safe only when both peers understand it" {
+    const old: Hello = .{ .transfer_encoding = .raw, .capabilities = &.{ capability.agent_handoff, capability.agent_handoff_rename } };
+    const new: Hello = .{ .transfer_encoding = .raw, .capabilities = &.{ capability.agent_handoff, capability.agent_handoff_rename, capability.agent_handoff_request } };
+    try testing.expect((try negotiate(new, new)).agent_handoff_request);
+    try testing.expect(!(try negotiate(new, old)).agent_handoff_request);
+    try testing.expect(!(try negotiate(old, new)).agent_handoff_request);
+    try testing.expectEqual(@as(u8, 0x2e), @intFromEnum(FrameType.handoff));
+    try testing.expect(!onDataLane(.handoff));
+    try testing.expect(!isRpcReply(.handoff));
 }
 
 test "negotiate: agent_handoff_rename is the intersection; a T907-era agent reads false (T3253)" {

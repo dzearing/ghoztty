@@ -413,12 +413,13 @@ pub fn refreshLocalAgentIfStale(self: *App, reason: []const u8) void {
 
     switch (decision.action) {
         .none => return,
-        // T907: the agent is replacing itself. Nothing to do — deliberately not
-        // even a re-dial, because there is nothing to re-dial YET: the successor
-        // takes over on the agent's own schedule, and the link drop when it does
-        // is what the existing in-place recovery is for. Touching the agent here
-        // is precisely the destructive act this arm exists to avoid.
+        // T4646: wake the supervisor, never restart the agent. Its own
+        // checks decide whether to proceed; the link drop still drives
+        // in-place recovery. Older peers keep polling without a request.
         .handoff_now => {
+            if (self.local_agent.sharedConnectionIfLive()) |conn| {
+                conn.requestHandoff() catch |err| log.warn("agent upgrade check: could not request handoff: {}", .{err});
+            }
             // ...but not on faith (T3253): come back after the bound and look
             // again. A kept promise reads as a different (or current) build by
             // then and ends the watch; an un-kept one reads overdue.

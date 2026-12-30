@@ -152,6 +152,7 @@ pub const peerSendsScrollbackOnAttach = panes_plane.peerSendsScrollbackOnAttach;
 pub const peerLabelsRepaints = panes_plane.peerLabelsRepaints;
 pub const cpuUnitsCorrected = panes_plane.cpuUnitsCorrected;
 pub const peerHandsOffItself = panes_plane.peerHandsOffItself;
+pub const requestHandoff = panes_plane.requestHandoff;
 pub const peerReconcilesSharing = panes_plane.peerReconcilesSharing;
 pub const closeSession = panes_plane.closeSession;
 pub const closeSessionNoWait = panes_plane.closeSessionNoWait;
@@ -710,6 +711,7 @@ pub const client_capabilities = [_][]const u8{
     // (T3253). An agent from before T3251 advertises `agent_handoff`
     // without this, and `peerHandsOffItself` then answers false.
     protocol.capability.agent_handoff_rename,
+    protocol.capability.agent_handoff_request,
     // We judge the "Share this machine" toggle by whether the agent
     // RECONCILES `sharing.json` (T546). Advertising it is what lets a modern
     // agent say it does; an older one never advertises it, the negotiated
