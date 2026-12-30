@@ -1105,3 +1105,12 @@ as the digest that showed them.
 - Measure a gap in a picture (drag between two edges in a zoomed image and read the distance in original image pixels)
 - A save waits for you to finish the form (when a local HTML file changes while you have edits in a form, offer Reload instead of wiping your entries)
 - A preview comes back when its server does (keep the last good local preview marked offline during a dev server restart and reopen it when the server answers again)
+
+## 2026-12-30
+
+- Show where the code went (pair a deleted block with its new location across files and highlight edits made during the move)
+- Read the whole function (expand a diff change to its enclosing function and collapse it again without leaving the review)
+- Make invisible edits legible (name differing tabs, trailing spaces and zero-width characters on otherwise identical diff lines, keeping the original text on copy)
+- Find broken local links (list and jump to missing relative links, images and heading anchors in markdown without opening external sites)
+- Read just the unchecked items (collect a markdown plan's open checkboxes by section, with a jump back to each item's instructions)
+- Keep the table headings in sight (pin the heading row and first column while scrolling a wide markdown table)
