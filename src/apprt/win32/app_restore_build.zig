@@ -643,6 +643,15 @@ pub fn restoreWindowWhole(
         window.selectTabIndex(active);
     }
     applyRestoreFrame(window, win.frame, win.frame_dpi, win.maximized, tr.reanchor);
+    // A parked workspace has no visible pane to pay the deferred start.
+    // Prepare only the tab the first switch will reveal (T4633); background
+    // tabs still wait for selection, and no pane needs to be shown here.
+    if (window.isParked() and window.tab_count != 0) {
+        var it = window.tab_trees[window.active_tab].iterator();
+        while (it.next()) |entry| {
+            if (entry.view.viewer()) |viewer| _ = viewer.payDeferredStart();
+        }
+    }
     // T1163: keep the saved focus stamp, so a launch nobody touches restores
     // in the same order next time; a window activated while being rebuilt
     // keeps that newer moment.

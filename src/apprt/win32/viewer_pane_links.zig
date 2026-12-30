@@ -93,6 +93,14 @@ const releasePendingToken = ViewerPane.releasePendingToken;
 // Link routing (T392, design row 5; Mac `decidePolicyFor` + `handleFileModeLink`)
 // -------------------------------------------------------------------------
 
+/// A page loading before the user visits its workspace may navigate, but
+/// cannot use a script to focus another pane, open a popup or close itself.
+pub fn suppressParkedAction(self: *ViewerPane, action: []const u8) bool {
+    if (self.pane_view == null or !self.parent_window.isParked()) return false;
+    log.debug("viewer pane {s}: ignored parked page {s} (T4633)", .{ self.paneId(), action });
+    return true;
+}
+
 /// `ICoreWebView2NavigationStartingEventHandler`: a top-level navigation is
 /// about to happen, and file mode gets to say no.
 pub const NavigationStartingHandler = com.CallbackOwning(
@@ -141,7 +149,7 @@ pub fn onNavigationStarting(
     // navigation through would be a dead click rather than a passthrough.
     if (class == .ghoztty_command) {
         _ = a.setCancel(true);
-        self.focusLinkTarget(uri);
+        if (!suppressParkedAction(self, "focus")) self.focusLinkTarget(uri);
         return com.S_OK;
     }
 
@@ -340,6 +348,7 @@ pub fn shellOpen(self: *ViewerPane, alloc: Allocator, target: []const u8) void {
 /// still the one the click happened in, and the menu itself is posted a message
 /// hop later (`WM_APP_VIEWER_LINK_MENU`) because it is modal.
 pub fn armLinkMenu(self: *ViewerPane, alloc: Allocator, href: []const u8) void {
+    if (suppressParkedAction(self, "link menu")) return;
     var kind: banner_link.Kind = .web;
     var target: ?[]u8 = null;
     switch (content.linkMenuTarget(href)) {
@@ -419,6 +428,7 @@ pub fn showLinkMenu(self: *ViewerPane, alloc: Allocator) void {
     const target = self.link_menu_target orelse return;
     self.link_menu_target = null;
     defer alloc.free(target);
+    if (suppressParkedAction(self, "link menu")) return;
 
     const kind = self.link_menu_kind;
     // The test seam the routed-click path already uses: a lane must never pop a
@@ -595,4 +605,45 @@ test "T1802: a reveal selects the file, or opens the folder it was in" {
     const want_dir = try std.fmt.allocPrint(alloc, "reveal-folder:{s}", .{root});
     defer alloc.free(want_dir);
     try testing.expectEqualStrings(want_dir, sink.entries.items[1]);
+}
+
+test "T4633: parked viewer neither arms nor shows a page link menu" {
+    const alloc = testing.allocator;
+    var sink: ViewerPane.LinkSink = .{ .alloc = alloc };
+    defer sink.deinit();
+    ViewerPane.link_sink = &sink;
+    defer ViewerPane.link_sink = null;
+
+    var app: @import("App.zig") = undefined;
+    app.workspaces = .{};
+    defer app.workspaces.deinit(alloc);
+    var window: Window = undefined;
+    window.app = &app;
+    window.hwnd = null;
+    try app.workspaces.admit(alloc, &window, true);
+    var view: PaneView = undefined;
+    var pane: ViewerPane = .{};
+    pane.parent_window = &window;
+    pane.pane_view = &view;
+
+    // Arm on the visible workspace, then park before the queued menu is handled.
+    app.workspaces.active = &window;
+    pane.armLinkMenu(alloc, "https://queued.invalid");
+    try testing.expect(pane.link_menu_target != null);
+    app.workspaces.active = null;
+    pane.showLinkMenu(alloc);
+    try testing.expectEqual(@as(usize, 0), sink.entries.items.len);
+    try testing.expect(pane.link_menu_target == null);
+
+    // A parked page calling the bridge directly cannot queue another menu.
+    pane.armLinkMenu(alloc, "https://parked.invalid");
+    try testing.expect(pane.link_menu_target == null);
+    try testing.expectEqual(@as(usize, 0), sink.entries.items.len);
+
+    // The same methods still work once the workspace is no longer parked.
+    app.workspaces.active = &window;
+    pane.armLinkMenu(alloc, "https://visible.invalid");
+    pane.showLinkMenu(alloc);
+    try testing.expectEqual(@as(usize, 1), sink.entries.items.len);
+    try testing.expectEqualStrings("menu-web:https://visible.invalid", sink.entries.items[0]);
 }

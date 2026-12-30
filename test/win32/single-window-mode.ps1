@@ -1637,6 +1637,44 @@ try {
     [void](Set-TestWindowPos -Window ([IntPtr]$shared) -X 120 -Y 90)
     [void](Set-TestWindowSize -Window ([IntPtr]$shared) -Width 900 -Height 560)
     Start-Sleep -Milliseconds 600
+    # Arm this page only between launches. Its focus request on load must
+    # not pull the parked h3 onto the screen while h2 owns the keyboard.
+    if (-not $ExePath) {
+        $probeI = Join-Path $work 't4633-focus.html'
+        [System.IO.File]::WriteAllText($probeI, '<title>Inert</title>')
+        $probeSplit = Invoke-GhozttyIpc -Action 'split' -Arguments @("--target=$h1", '--name=swm-h1-probe', "--view=$probeI")
+        Assert ($probeSplit -and $probeSplit.success) 'I/T4633: first workspace holds a local HTML focus probe'
+    }
+    # T4633: give h3 a real, composition-hosted viewer BEFORE saving it parked.
+    # A new viewer made only after restore would not test the restore path.
+    $docI = Join-Path $work 't4633-restored-viewer.md'
+    [System.IO.File]::WriteAllText($docI, "# Restored viewer T4633`n`nPage ready before first switch.`n")
+    [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-h3'))
+    $viewerI = Invoke-GhozttyIpc -Action 'split' -Arguments @('--target=swm-h3', '--name=swm-h3-view', "--view=$docI")
+    Assert ($viewerI -and $viewerI.success) 'I/T4633: swm-h3 has a real viewer before it is saved parked'
+    $hwndReason = '(GHOZTTY_VIEWER_COMP opts this viewer out|a screen reader is running|no composition host on this window|runtime has no ICoreWebView2Environment3); the page is a child window'
+    $deadline = (Get-Date).AddSeconds(20)
+    do {
+        $h3Views = @(Window-Leaves (List-Row (List-Windows) 'swm-h3') | Where-Object { $_.type -eq 'viewer' -and $_.name -eq 'swm-h3-view' })
+        $hostedI = $false
+        $fallbackI = $false
+        if ($h3Views.Count -eq 1 -and -not $ExePath) {
+            $prefixI = 'viewer pane ' + [regex]::Escape([string]$h3Views[0].id) + ': '
+            $setupLines = @(Get-Content $errlog -ErrorAction SilentlyContinue)
+            $hostedI = @($setupLines -match ($prefixI + 'page hosted in the window.s composition tree')).Count -gt 0
+            $fallbackI = @($setupLines -match ($prefixI + $hwndReason)).Count -gt 0
+        }
+        if ($h3Views.Count -eq 1 -and ($hostedI -or $fallbackI -or $ExePath)) { break }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    $viewerIdI = if ($h3Views.Count -eq 1) { [string]$h3Views[0].id } else { '' }
+    Assert ($viewerIdI -match '^[0-9a-fA-F-]{36}$') "I/T4633: the viewer has a stable pane id ($viewerIdI)"
+    if (-not $ExePath) {
+        Assert ($hostedI -or $fallbackI) "I/T4633: viewer has a known hosting route before parking (composed=$hostedI supported HWND=$fallbackI)"
+    } else {
+        Write-Host 'SKIP  I/T4633: -ExePath runs leave the composition-host log unredirected'
+        $script:skipped++
+    }
     # The switch the relaunch must remember: swm-h2, never activated as a
     # window of its own, goes on show.
     $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-h2')
@@ -1668,6 +1706,9 @@ try {
     # show.
     Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
     Kill-RepoInstances
+    if (-not $ExePath) {
+        [System.IO.File]::WriteAllText($probeI, '<script>location.href="ghoztty://focus/swm-h3-view"</script>')
+    }
     $app = Start-App 'launch I2 (single, restore)' -Persist
     if (-not $app) { exit 1 }
     $deadline = (Get-Date).AddSeconds(30)
@@ -1681,6 +1722,86 @@ try {
     Assert ($ws -and [int]$ws.data.windows_with_hwnd -eq 1) "I2: they share ONE window (windows_with_hwnd=$($ws.data.windows_with_hwnd))"
     $parked = @($ws.data.workspaces | Where-Object { $_.parked })
     Assert ($parked.Count -eq 2) "I2: the other two are parked ($($parked.Count))"
+    # T4633: this is h3's FIRST show since relaunch. Check the real restored
+    # pane by its stable id, not just the existence of a generic browser log.
+    $restoredViews = @(Window-Leaves (List-Row (List-Windows) 'swm-h3') | Where-Object { $_.type -eq 'viewer' -and $_.name -eq 'swm-h3-view' })
+    Assert ($restoredViews.Count -eq 1 -and [string]$restoredViews[0].id -eq $viewerIdI -and [string]$restoredViews[0].url -match 't4633-restored-viewer.md') "I2/T4633: the parked workspace restored its original viewer ($viewerIdI; found $($restoredViews.Count))"
+    $beforeShow = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    $beforeRow = Ws-Row $beforeShow 'swm-h3'
+    Assert ($beforeRow -and $beforeRow.parked -and [int64]$beforeRow.hwnd -eq 0 -and [string]$beforeShow.data.active -eq 'swm-h2') "I2/T4633: preparing the viewer has not surfaced swm-h3 (active='$($beforeShow.data.active)', parked=$($beforeRow.parked))"
+    if (-not $ExePath) {
+        $idPattern = [regex]::Escape($viewerIdI)
+        $h2Window = [IntPtr]([int64](Ws-Row $beforeShow 'swm-h2').hwnd)
+        $focusBefore = [int64](Get-TestFocusedWindow -Window $h2Window)
+        $deadline = (Get-Date).AddSeconds(12)
+        do {
+            $preShowLines = @(Get-Content $errlog -ErrorAction SilentlyContinue)
+            $started = @($preShowLines | Where-Object { $_ -match "viewer pane ${idPattern}: starting web view" }).Count
+            $rendered = @($preShowLines | Where-Object { $_ -match "viewer pane ${idPattern}: file rendered bytes=[1-9]" }).Count
+            $ignoredFocus = @($preShowLines -match 'viewer pane [0-9a-f-]{36}: ignored parked page focus \(T4633\)').Count
+            if ($started -gt 0 -and $rendered -gt 0 -and $ignoredFocus -gt 0) { break }
+            Start-Sleep -Milliseconds 250
+        } while ((Get-Date) -lt $deadline)
+        $beforeShow = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $beforeRow = Ws-Row $beforeShow 'swm-h3'
+        Assert ($started -gt 0 -and $rendered -gt 0 -and $beforeRow -and $beforeRow.parked -and [string]$beforeShow.data.active -eq 'swm-h2') "I2/T4633: restored viewer started and rendered its file while parked, without surfacing (start=$started rendered=$rendered active='$($beforeShow.data.active)')"
+        $focusAfter = [int64](Get-TestFocusedWindow -Window $h2Window)
+        $h2Panes = @(Get-TestChildWindows -Window $h2Window -Class 'GhozttyTerminal' | Where-Object Visible | ForEach-Object { [int64]$_.Hwnd })
+        $keptFocus = ($h2Panes -contains $focusAfter) -and (($h2Panes -notcontains $focusBefore) -or $focusAfter -eq $focusBefore)
+        Assert ($ignoredFocus -gt 0 -and $keptFocus -and [string]$beforeShow.data.active -eq 'swm-h2') "I2/T4633: restored HTML attempted focus but the front terminal kept the keyboard (ignored=$ignoredFocus focus=$focusBefore->$focusAfter terminal=$h2Panes)"
+        $hwndI = $fallbackI -and -not $hostedI -and @($preShowLines -match ("viewer pane ${idPattern}: " + $hwndReason)).Count -gt 0
+        $switchMark = $preShowLines.Count
+        $shownI = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-h3')
+        $shownRow = Ws-Row $shownI 'swm-h3'
+        Assert ($shownI -and $shownI.success -and [string]$shownI.data.active -eq 'swm-h3' -and $shownRow -and -not $shownRow.parked -and [int64]$shownRow.hwnd -ne 0) 'I2/T4633: first show actually adopted the parked workspace'
+        # A skip is logged by h2 BEFORE surrender, a start by h3 before
+        # adoption. Only a subsequent end completes THIS fade. Keep reading
+        # past it if the page or band has yet to arrive (the original bug).
+        $noHostI = $hwndI -and @($preShowLines -match "viewer pane ${idPattern}: no composition host on this window;").Count -gt 0
+        $deadline = (Get-Date).AddSeconds(5)
+        do {
+            $switchLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $switchMark)
+            $adoptAt = -1
+            $leftI = $fadeStartedI = $fadeSkippedI = $fadeEndedI = $false
+            for ($i = 0; $i -lt $switchLines.Count; $i++) {
+                $lineI = $switchLines[$i]
+                if (-not $leftI -and $lineI -match 'workspace pane cross-fade skipped why=no-tree') { $fadeSkippedI = $true }
+                if ($lineI -match 'workspace surrendered the window name=swm-h2\b') { $leftI = $true }
+                if ($leftI -and $adoptAt -lt 0 -and $lineI -match 'workspace pane cross-fade started') { $fadeStartedI = $true }
+                if ($leftI -and $adoptAt -lt 0 -and $lineI -match 'workspace adopted the window name=swm-h3\b') { $adoptAt = $i }
+                if ($adoptAt -ge 0 -and $lineI -match 'workspace pane cross-fade ended why=done') { $fadeEndedI = $true }
+            }
+            $fadeDoneI = if ($fadeStartedI) { $fadeEndedI } else { $fadeSkippedI -or $anim -eq 0 -or $noHostI }
+            $attachedI = $hwndI -or (@($switchLines -match "viewer pane ${idPattern}: page hosted in the window").Count -gt 0 -and @($switchLines -match "viewer pane ${idPattern}: address band visual up").Count -gt 0)
+            if ($adoptAt -ge 0 -and $fadeDoneI -and $attachedI) { break }
+            Start-Sleep -Milliseconds 50
+        } while ((Get-Date) -lt $deadline)
+        Assert ($fadeDoneI -and $attachedI) "I2/T4633: first switch settled (started=$fadeStartedI ended=$fadeEndedI skipped=$fadeSkippedI animations=$anim noHost=$noHostI page+band or HWND=$attachedI)"
+        $beforeCommit = if ($adoptAt -ge 0) { @($switchLines | Select-Object -First $adoptAt) } else { @() }
+        $pageInCommit = @($beforeCommit | Where-Object { $_ -match "viewer pane ${idPattern}: page hosted in the window" }).Count
+        $bandInCommit = @($beforeCommit | Where-Object { $_ -match "viewer pane ${idPattern}: address band visual up" }).Count
+        $containerInCommit = @($beforeCommit | Where-Object { $_ -match 'viewer page container adopted into the window tree' }).Count
+        $afterSwitch = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $shownRow = Ws-Row $afterSwitch 'swm-h3'
+        Assert ($adoptAt -ge 0) 'I2/T4633: first hand-off has a commit receipt'
+        if ($hwndI) {
+            Write-Host 'SKIP  I2/T4633: supported HWND hosting before and after restore; no composition visuals to attach'
+            $script:skipped++
+        } else {
+            Assert ($pageInCommit -gt 0 -and $bandInCommit -gt 0 -and $containerInCommit -gt 0 -and $shownRow -and [int]$shownRow.viewer_tree_current -eq 1 -and [int]$shownRow.viewer_band_live -eq 1) "I2/T4633: first show committed the restored page, container and address together (before commit: page=$pageInCommit band=$bandInCommit container=$containerInCommit; live=$($shownRow.viewer_tree_current)/$($shownRow.viewer_band_live))"
+        }
+        $lateI = @()
+        if ($adoptAt -ge 0) {
+            $lateI = @($switchLines | Select-Object -Skip ($adoptAt + 1) | Where-Object {
+                $_ -match 'viewer page container adopted into the window tree' -or $_ -match "viewer pane ${idPattern}: (page hosted in the window|address band visual up)"
+            })
+        }
+        Assert ($adoptAt -ge 0 -and $lateI.Count -eq 0) "I2/T4633: FIRST restored-viewer switch has zero page/container/address attaches after the held commit (adopt=$adoptAt late=$($lateI.Count): $($lateI -join ' | '))"
+        [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-h2'))
+    } else {
+        Write-Host 'SKIP  I2/T4633: -ExePath runs leave the app log unredirected'
+        $script:skipped++
+    }
     Start-Sleep -Milliseconds 800
     $tops = @(Visible-Tops)
     Assert ($tops.Count -eq 1) "I2: one window on screen ($($tops.Count))"
@@ -1695,6 +1816,7 @@ try {
     Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
     Kill-RepoInstances
     [System.IO.File]::WriteAllText($cfgFile, "macos-window-mode = separate`n")
+    if (-not $ExePath) { [System.IO.File]::WriteAllText($probeI, '<title>Inert</title>') }
     $app = Start-App 'launch I3 (separate, restore)' -Persist
     if (-not $app) { exit 1 }
     $deadline = (Get-Date).AddSeconds(30)

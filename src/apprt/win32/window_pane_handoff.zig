@@ -203,6 +203,8 @@ fn markWarm(_: void, view: *PaneView) void {
 /// its viewers' hides are ordinary hides from here, trimmed and suspended.
 fn endWarmPark(_: void, view: *PaneView) void {
     const vp = view.viewer() orelse return;
+    // A parked page has no top-level to forward WM_SETTINGCHANGE (T4633).
+    vp.recheckHosting();
     if (!vp.warm_park) return;
     vp.warm_park = false;
     // A viewer of a background tab is hidden and still awake: it gets the
@@ -599,6 +601,9 @@ pub fn promoteToOwnWindow(self: *Window) !void {
     self.updateTabBarVisibility();
     _ = w32.ShowWindow(hwnd, if (self.start_maximized) w32.SW_MAXIMIZE else w32.SW_SHOW);
     self.showTabIndex(self.active_tab, true);
+    // Promotion skips adoptWindow. Hang the parked viewers in this new
+    // host too, including those prepared before their first show (T4633).
+    self.resyncPaneTree();
     self.eachPane({}, endWarmPark);
     self.syncPaneSidebar();
     self.updateWindowTitle();

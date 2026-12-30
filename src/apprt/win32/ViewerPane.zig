@@ -1190,17 +1190,9 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
     }
     self.deinitRest(alloc);
 }
-
-/// Everything that belongs to ONE web view: the token its callbacks hold,
-/// the controller, the composition page, and every subscription made on it.
-/// `deinit` runs it on the way out; a re-host (T4099) runs it and then
-/// `start`s a fresh web view in the same pane, whose nav bar, find card,
-/// table of contents, file and history all stay.
+/// Retire one controller and its callback token before another can start.
 fn releaseWebView(self: *ViewerPane, alloc: Allocator) void {
-    // Drop out of any in-flight callback FIRST: a controller that completes
-    // after this point must find a dead token, not a half-freed pane. The
-    // token itself outlives this call — every handler that borrowed it holds a
-    // reference — so a late EVENT reads a null pane rather than freed memory.
+    // In-flight callbacks keep their token alive but can no longer reach this pane.
     if (self.pending) |p| {
         p.pane = null;
         p.release();
@@ -1208,6 +1200,13 @@ fn releaseWebView(self: *ViewerPane, alloc: Allocator) void {
     }
     // A page held in a leaving layer lets go first (T4624).
     viewer_fade_park.release(self);
+    if (self.hwnd) |h| {
+        _ = w32.KillTimer(h, suspend_timer_id);
+        _ = w32.KillTimer(h, hang_timer_id);
+    }
+    self.sleep_gate = .{};
+    self.hang_watch = .{};
+    self.self_nav_pending = 0;
     if (self.controller) |c| {
         // `Close` is what tears down the browser-side view; releasing without
         // it leaks a renderer process for the life of the app.
@@ -1270,7 +1269,6 @@ fn releaseWebView(self: *ViewerPane, alloc: Allocator) void {
         self.history_handler = null;
     }
 }
-
 /// The rest of `deinit`: the pane's own chrome and state, after its web view.
 fn deinitRest(self: *ViewerPane, alloc: Allocator) void {
     self.clearHeadings(alloc);
@@ -2587,6 +2585,7 @@ fn onNewWindowRequested(
     // A pane that is already gone does not get to open windows or browser tabs:
     // the token outlives it precisely so this check can be made.
     const self = p.pane orelse return com.S_OK;
+    if (pane_links.suppressParkedAction(self, "popup")) return com.S_OK;
 
     // The URI, as UTF-8, for the decision and for the window that may follow.
     //
@@ -2761,6 +2760,7 @@ fn onWindowCloseRequested(
     _ = sender;
     _ = args; // the event carries nothing at all
     const self = p.pane orelse return com.S_OK;
+    if (pane_links.suppressParkedAction(self, "close")) return com.S_OK;
     const hwnd = self.hwnd orelse return com.S_OK;
     // Posted, never done here: closing the pane destroys this very controller,
     // and the browser process is synchronously blocked inside this call.
@@ -5700,7 +5700,7 @@ pub fn startDeferred(self: *const ViewerPane) bool {
 /// Run the `start` that `startWhenShown` held, once.
 /// True when this call started the web view (its first load is then still to
 /// come, and reads the file as it stands).
-fn payDeferredStart(self: *ViewerPane) bool {
+pub fn payDeferredStart(self: *ViewerPane) bool {
     const d = self.deferred_start orelse return false;
     self.deferred_start = null;
     if (self.state != .idle or self.hwnd == null) return false;
@@ -5792,25 +5792,9 @@ fn onEnvironmentReady(ctx: *anyopaque, result: webview2.Host.Result) void {
             // T4077: the page as a visual in the window's tree, when asked
             // for and possible; anything short of that is the HWND page.
             if (self.startCompController(p, env, hwnd)) return;
-            const handler = ControllerCompletedHandler.create(p.alloc, p) catch {
-                self.fail(.environment_unavailable);
-                p.release();
-                return;
-            };
-            // Our own reference on the handler; the runtime takes its own if
-            // it keeps it. Releasing here can free it outright when the call
-            // below fails before AddRef-ing, which is the point.
-            defer handler.release();
-
-            self.state = .creating;
-            const hr = env.createController(hwnd, @ptrCast(handler));
-            if (com.failed(hr)) {
-                log.warn("CreateCoreWebView2Controller hr=0x{X:0>8}", .{@as(u32, @bitCast(hr))});
-                self.fail(.create_call_failed);
-                // The handler will never be invoked, so the hop's reference
-                // ends here rather than in the callback.
-                p.release();
-            }
+            // startHwndController takes its own hop reference.
+            defer p.release();
+            self.startHwndController(p);
         },
     }
 }
@@ -5878,7 +5862,10 @@ fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2
     log.debug("viewer pane {s}: hosting={s} screen_reader=false uia_clients={}", .{ self.paneId(), @tagName(hosting), viewer_uia_host.uiaClientsListening() });
     // A bare test pane has no window, so no tree.
     if (self.pane_view == null) return false;
-    if (self.parent_window.chrome_host == null) {
+    // A parked workspace will adopt the shared host. Check its capability
+    // only: never put a hidden page in the visible workspace's tree (T4633).
+    const win = self.parent_window.sharedWindowWhileParked() orelse self.parent_window;
+    if (win.chrome_host == null) {
         log.info("viewer pane {s}: no composition host on this window; the page is a child window", .{self.paneId()});
         return false;
     }
@@ -5932,7 +5919,12 @@ fn onCompControllerCompleted(
     // Borrowed for the duration of Invoke; we are keeping it.
     c.addRef();
     self.comp_controller = c;
-    if (!self.attachCompPage()) {
+    // Restore may finish creating the controller before the first switch.
+    // Navigate now, but leave the visual to the switch's held unpark. If
+    // the switch won the race we already have a host and attach normally.
+    if (self.parent_window.isParked()) {
+        self.comp_parked = true;
+    } else if (!self.attachCompPage()) {
         ctl.close();
         ctl.release();
         c.release();
@@ -6381,8 +6373,11 @@ pub fn parkCompPage(self: *ViewerPane) void {
 pub fn unparkCompPage(self: *ViewerPane) void {
     viewer_fade_park.release(self);
     if (!self.comp_parked) return;
+    // This can be the very first bind. Give it the same HWND fallback as
+    // creation, but retire the already-subscribed controller first.
+    if (!self.attachCompPage()) return self.rebuildController(null);
     self.comp_parked = false;
-    if (self.attachCompPage()) self.placeCompPage();
+    self.placeCompPage();
 }
 
 var page_gdiflush_state: ?bool = null;
@@ -6886,6 +6881,7 @@ fn dropCompPage(self: *ViewerPane) void {
         self.comp_controller = null;
     }
     self.comp_tracking = false;
+    self.comp_parked = false;
     const vis = self.comp_visual orelse return;
     self.comp_visual = null;
     commit_coherence.forget(@intFromPtr(vis));
@@ -6989,7 +6985,7 @@ fn adoptController(self: *ViewerPane, c: *iface.ICoreWebView2Controller) void {
     }
 
     self.syncBounds();
-    _ = c.setVisible(self.visible);
+    _ = c.setVisible(self.visible or self.render_hidden);
     self.applyColorScheme();
     // Before the first document, so a page on glass never flashes white.
     self.applyGlass();
@@ -7017,7 +7013,7 @@ fn adoptController(self: *ViewerPane, c: *iface.ICoreWebView2Controller) void {
     // And the link policy (T392) — before the navigation like everything
     // else, though its first decision is the template load it allows.
     self.subscribeNavigationStarting();
-    if (self.focused) _ = c.moveFocus(.programmatic);
+    if (self.focused and self.visible) _ = c.moveFocus(.programmatic);
 
     // Last, so the page starts loading into a view that is already the right
     // size, scale and scheme — a navigation that begins before the bounds are
@@ -7040,6 +7036,13 @@ fn adoptController(self: *ViewerPane, c: *iface.ICoreWebView2Controller) void {
         }
     } else {
         self.applyNavigation();
+    }
+
+    // A controller born hidden missed the trim and delayed suspend (T4633).
+    if (!self.visible and !self.render_hidden and !self.warm_park) self.applySleep(false);
+    // A screen reader may have changed while creation was in flight.
+    if (self.hosting) |chosen| {
+        if (!self.rehost_pending and viewer_comp.needsRehost(chosen, currentHosting(viewer_comp.enabled()))) self.postRehost();
     }
 
     // Stop painting the empty background: from here the controller owns the
@@ -7850,9 +7853,8 @@ fn currentHosting(knob: bool) viewer_comp.Hosting {
 ///
 /// Asked on every setting change rather than only `SPI_SETSCREENREADER`:
 /// the read is one `SystemParametersInfoW`, and a missed wparam would leave
-/// a silent page. A pane still being created keeps the choice it was made
-/// with; a hidden one (a background tab) is rebuilt like any other, so it is
-/// right when shown.
+/// a silent page. A pane still being created checks again in `adoptController`;
+/// hidden pages are rebuilt too, so they are right when shown.
 pub fn recheckHosting(self: *ViewerPane) void {
     const chosen = self.hosting orelse return;
     if (self.state != .ready or self.rehost_pending) return;
@@ -7908,13 +7910,13 @@ fn onRehostScrollRead(p: *Pending, result: com.HRESULT, value: ?[*:0]const u16) 
     var buf: [128]u8 = undefined;
     const text = if (com.failed(result)) "" else scriptResult(&buf, value);
     self.rehost_scroll = viewer_comp.parseScroll(text);
-    // Not here: tearing the web view down under its own `Invoke`.
-    const hwnd = self.hwnd orelse {
-        self.rehost_pending = false;
-        return com.S_OK;
-    };
-    if (w32.PostMessageW(hwnd, WM_APP_VIEWER_REHOST, 0, 0) == 0) self.rehost_pending = false;
+    self.postRehost();
     return com.S_OK;
+}
+
+/// Never tear down a controller under its own `Invoke`.
+fn postRehost(self: *ViewerPane) void {
+    self.rehost_pending = if (self.hwnd) |h| w32.PostMessageW(h, WM_APP_VIEWER_REHOST, 0, 0) != 0 else false;
 }
 
 /// Rebuild the web view on the hosting `choose` gives now (T4099): note the
@@ -7934,6 +7936,11 @@ fn rehost(self: *ViewerPane) void {
         log.info("viewer pane {s}: hosting is {s} again; no re-host (T4099)", .{ self.paneId(), @tagName(chosen) });
         return;
     }
+    self.rebuildController(now);
+}
+
+/// A null choice forces HWND after a failed composition attach (T4633).
+fn rebuildController(self: *ViewerPane, choice: ?viewer_comp.Hosting) void {
     const host = self.webview_host orelse return;
     const p = self.pending orelse return;
     const alloc = p.alloc;
@@ -7945,13 +7952,20 @@ fn rehost(self: *ViewerPane) void {
     }
     const s = self.rehost_scroll orelse viewer_comp.Scroll{};
     log.info("viewer pane {s}: re-hosting as {s} url={s} scroll={d},{d} (T4099)", .{
-        self.paneId(), @tagName(now), self.rehost_url orelse "-", s.x, s.y,
+        self.paneId(), if (choice) |now| @tagName(now) else "window_fallback", self.rehost_url orelse "-", s.x, s.y,
     });
     self.releaseWebView(alloc);
     self.state = .idle;
     self.page_loaded = false;
     self.failure = null;
-    self.start(alloc, host);
+    self.rehost_pending = false;
+    if (choice != null) return self.start(alloc, host);
+    // The old token is detached. One new pane ref; startHwndController
+    // adds the callback ref, dropping it on a refused create.
+    const fresh = alloc.create(Pending) catch return self.fail(.environment_unavailable);
+    fresh.* = .{ .pane = self, .refs = 1, .alloc = alloc };
+    self.pending = fresh;
+    self.startHwndController(fresh);
 }
 
 /// The address the web view is showing (`get_Source`), owned. Null for
@@ -14863,6 +14877,15 @@ test "T3147: a viewer page that is only slow is left alone, not reloaded or clos
     try testing.expectEqual(State.ready, pane.state);
 }
 
+test "T4633: retiring a web view clears controller-scoped hang and navigation claims" {
+    var pane: ViewerPane = .{};
+    try testing.expect(pane.hang_watch.reported());
+    pane.self_nav_pending = 2;
+    pane.releaseWebView(testing.allocator);
+    try testing.expect(!pane.hang_watch.armed);
+    try testing.expectEqual(@as(u8, 0), pane.self_nav_pending);
+    try testing.expect(pane.hang_watch.reported()); // a replacement may watch its own page
+}
 /// Keep the page's main thread busy for `ms` (T3147).
 fn testHangPage(pane: *ViewerPane, ms: u32) !void {
     var buf: [160]u8 = undefined;

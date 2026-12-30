@@ -1,19 +1,15 @@
 {
     "guard":  "viewer-activation-focus",
     "script":  "test/win32/viewer-activation-focus.ps1",
-    "generated":  "2026-12-29T13:29:10-08:00",
-    "commit":  "8ceb5dff9b",
+    "generated":  "2026-12-29T18:11:04-08:00",
+    "commit":  "cbb4087290",
     "uncommitted":  [
-                        "src/apprt/win32/app_lifecycle.zig",
-                        "src/apprt/win32/app_run.zig",
-                        "src/apprt/win32/window_active.zig",
-                        "src/apprt/win32/window_wndproc.zig",
-                        "test/win32/viewer-activation-focus.ps1"
+                        "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/app_lifecycle.zig":  "f1262f280a5e53e9525380bdea4abaffd515d3752b40e7f101121e3a442e89c1",
                   "src/apprt/win32/app_run.zig":  "087f7012729a9036659b6feb10b4245aaa6f895c3435ab3783bdda6a0c78999c",
-                  "src/apprt/win32/ViewerPane.zig":  "5b8083f9013f850591096c8d71374017049981d9dee61f02fd71c181ce7c2fce",
+                  "src/apprt/win32/ViewerPane.zig":  "76d44dbaa69924902e9f96356c081fbc52599ed55d7dd6fd6865c14905975ba3",
                   "src/apprt/win32/window_active.zig":  "3b5566d5c40a0a09d1b3c44c0dbc09c4e6fde3f7d6455e46da7e51123874b2f7",
                   "src/apprt/win32/window_split_actions.zig":  "2eb27de29ec546e4bbf3601fa508a79774e8a1e63db51b047176a2afa291bc25",
                   "src/apprt/win32/window_wndproc.zig":  "8ea3c0073b62f3b2f07d90606a8c3919961049eb2ebc2e4bce03d64bbac6f719",
