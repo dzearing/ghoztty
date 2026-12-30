@@ -321,7 +321,10 @@ pub fn presentWorkspace(self: *App, window: *Window, activate: bool) void {
         // Mac `prepareParkedContent`), so its terminals have the grid they
         // will have on show; the pass leaves every pane held (T3192) - its
         // fresh surfaces start out drawing, and nobody can see them.
-        .stay_parked => window.layoutSplits(),
+        .stay_parked => {
+            window.layoutSplits();
+            PaneSidebar.refreshScopes(self.windows.items, null);
+        },
         .show => _ = self.showWorkspace(window),
     }
 }

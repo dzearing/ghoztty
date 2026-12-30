@@ -7202,6 +7202,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\window_mode.zig',
             'src\apprt\win32\workspace_host.zig',
+            'src\apprt\win32\app_workspace.zig',
+            'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\ipc_workspaces.zig',
             'test\win32\single-window-mode.ps1',
             # T3486: the workspace test and new_tab/goto_tab routing (isWorkspace, newTab, gotoTab) live here.

@@ -662,8 +662,14 @@ pub fn setTitleOverrideBy(self: *Window, title: ?[]const u8, setter: window_titl
     // `updateWindowTitleOverride`); the local layout above skips it.
     if (self.relay_manifest_id) |*id|
         self.app.relay_manifest.setTitle(id, self.title_override, self.title_set_by_user);
-    // The pin is the window's name on every all-windows list (T1829).
-    self.syncPaneSidebar();
+    // --title is applied after presentation; a scripted pin on a parked
+    // workspace has no sidebar of its own. User renames keep the old path:
+    // their drag handler borrows group keys until it saves the new order.
+    if (setter == .script and self.isParked()) {
+        PaneSidebar.refreshScopes(self.app.windows.items, null);
+    } else {
+        self.syncPaneSidebar();
+    }
 }
 
 /// Called when a pane's title changes. Updates the stored tab title

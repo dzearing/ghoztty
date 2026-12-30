@@ -1,8 +1,8 @@
 {
     "guard":  "pane-sidebar-icon-align",
     "script":  "test/win32/pane-sidebar-icon-align.ps1",
-    "generated":  "2026-12-28T10:11:36-08:00",
-    "commit":  "936b8f92aa",
+    "generated":  "2026-12-30T10:04:36-08:00",
+    "commit":  "427b516a3b",
     "uncommitted":  [
                         "src/apprt/win32/sidebar_refresh.zig"
                     ],
@@ -20,7 +20,7 @@
                   "src/apprt/win32/sidebar_paint_heads.zig":  "8fcc27fc6b3e16a46754d7dfd0ef59b2ca544a1d56b5fc92cedc11cd68205b3f",
                   "src/apprt/win32/sidebar_paint_rows.zig":  "281294859487021520fc878d9443775fdaeb40df10a506acadc1199b2555ab3c",
                   "src/apprt/win32/sidebar_paint_tiles.zig":  "6f82bd4d45c87f6003366d3ac7d94c429fcfd3f5a68bb197860e474a704a472c",
-                  "src/apprt/win32/sidebar_refresh.zig":  "6fc7205529b0b8bfa02e4f43db09bcd7c0cfa2410d96994b2ee7381a10ee8f79",
+                  "src/apprt/win32/sidebar_refresh.zig":  "f45b11173caa3ed705b598e56d5b2f4c7e05aaab33cb04b6a37e806082b99cb9",
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",

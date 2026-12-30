@@ -1924,8 +1924,8 @@ try {
             return -1
         }
         function K-Sidebar { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyPaneSidebar' | Where-Object { $_.Visible }) | Select-Object -First 1 }
-        function K-Click($sb, [int]$x, [int]$y) {
-            return Send-TestMouse -Window ([IntPtr]$shared) -Target ([IntPtr]$sb.Hwnd) -X ($sb.Left + $x) -Y ($sb.Top + $y) -Action click
+        function K-Click($sb, [int]$x, [int]$y, [string]$action = 'click') {
+            return Send-TestMouse -Window ([IntPtr]$shared) -Target ([IntPtr]$sb.Hwnd) -X ($sb.Left + $x) -Y ($sb.Top + $y) -Action $action
         }
         function K-Point([string]$line, [string]$field) {
             if ($line -match (" $field=(-?\d+),(-?\d+)")) { return @{ X = [int]$Matches[1]; Y = [int]$Matches[2] } }
@@ -2095,7 +2095,65 @@ try {
         $mark = Log-Count
         if ($sb4 -and $tg) { [void](K-Click $sb4 $tg.X $tg.Y) }
         Assert ([bool](K-Last $mark ($anyRx + 'expanded'))) 'K7: setup: expanded again'
-        foreach ($n in 4..7) { [void](Invoke-GhozttyIpc -Action 'new-window' -Arguments @("--target=swm-j$n", "--title=SWM-J-$n")) }
+        # K7a (T4655): let the toggle finish before opening the fourth
+        # workspace. Only read the log until the new group appears: K7's
+        # resize below would refresh a stale list and hide a missed update.
+        Assert ([bool](K-Last $mark 'parked workspaces laid out why=sidebar-column .*expanded=true')) 'K7a: the sidebar expansion settled before the open'
+        function K-WindowHeads([int]$from, [string]$rosterRx) {
+            $afterRoster = K-After $from $rosterRx
+            if ($afterRoster -lt 0) { return , @() }
+            $outline = K-Last $afterRoster ($outlineRx + 'expanded')
+            return , @((K-Heads $outline) | Where-Object { $_.Kind -eq 'W' })
+        }
+        # Open once with a title and once without: a title change alone
+        # must not be what makes a new workspace join the list.
+        foreach ($n in 4..5) {
+            $openArgs = @("--target=swm-j$n")
+            $rosterRx = "pane sidebar all-windows groups=$n .* windows=$n "
+            if ($n -eq 4) { $openArgs += '--title=SWM-J-4'; $rosterRx += '.*SWM-J-4' }
+            $mark = Log-Count
+            $opened = Invoke-GhozttyIpc -Action 'new-window' -Arguments $openArgs
+            $roster = K-Last $mark $rosterRx
+            $windowHeads = K-WindowHeads $mark $rosterRx
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+            $joined = Ws-Row $ws "swm-j$n"
+            Assert ($opened -and $opened.success -and $joined -and $joined.parked -and $ws.data.active -eq 'swm-jb') "K7a: swm-j$n opened parked, leaving SWM-J-B on show (active='$($ws.data.active)')"
+            Assert ([bool]$roster) "K7a: the expanded list shows swm-j$n without a click or resize ($roster)"
+            Assert ($windowHeads.Count -eq $n) "K7a: the new outline has $n window headers ($($windowHeads.Count))"
+        }
+
+        # K7b (T4655): hold B's header while SWM-J-6 sorts into its slot.
+        # Releasing on the same pixels must not activate the new occupant.
+        $sbHeld = K-Sidebar
+        $oldIndex = K-Group $roster 'SWM-J-B'
+        $held = $windowHeads | Where-Object { $_.Group -eq $oldIndex } | Select-Object -First 1
+        $down = $sbHeld -and $held -and (K-Click $sbHeld $held.X $held.Y down)
+        Assert $down "K7b: pressed SWM-J-B's header (g$oldIndex)"
+        $mark = Log-Count
+        $opened = Invoke-GhozttyIpc -Action 'new-window' -Arguments @('--target=swm-j6', '--title=SWM-J-6')
+        $sixRx = 'pane sidebar all-windows groups=6 .* windows=6 .*SWM-J-6'
+        $six = K-Last $mark $sixRx
+        $newIndex = K-Group $six 'SWM-J-6'
+        $sixHeads = K-WindowHeads $mark $sixRx
+        $replacement = $sixHeads | Where-Object { $_.Group -eq $newIndex } | Select-Object -First 1
+        Assert ($opened -and $opened.success -and $oldIndex -ge 0 -and $newIndex -eq $oldIndex) "K7b: SWM-J-6 took B's group index while held (g$oldIndex -> g$newIndex; $six)"
+        Assert ($held -and $replacement -and $held.X -eq $replacement.X -and $held.Y -eq $replacement.Y) 'K7b: SWM-J-6 now occupies the pressed header point'
+        Assert ($down -and (K-Click $sbHeld $held.X $held.Y up)) 'K7b: released at the original point'
+        $sw = K-Last $mark 'workspace switch from the sidebar name=' 1500
+        $active = Active-Name
+        Assert ($down -and -not $sw -and $active -eq 'swm-jb') "K7b: release did not switch workspaces (active='$active'; $sw)"
+
+        # Positive control: a fresh press and release at that very point
+        # does switch. Put B back on show for the scroll check below.
+        $mark = Log-Count
+        Assert ($down -and (K-Click $sbHeld $held.X $held.Y down) -and (K-Click $sbHeld $held.X $held.Y up)) 'K7b: fresh press and release delivered'
+        $sw = K-Last $mark 'workspace switch from the sidebar name='
+        $ws = Wait-Ws { param($s) $s -and $s.data.active -eq 'swm-j6' }
+        Assert ($sw -match 'name=swm-j6' -and $ws.data.active -eq 'swm-j6') "K7b: a fresh press switched to SWM-J-6 ($sw)"
+        [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-jb'))
+        $ws = Wait-Ws { param($s) $s -and $s.data.active -eq 'swm-jb' }
+        Assert ($ws.data.active -eq 'swm-jb') 'K7b: SWM-J-B back on show'
+        [void](Invoke-GhozttyIpc -Action 'new-window' -Arguments @('--target=swm-j7', '--title=SWM-J-7'))
         $ws = Wait-Ws { param($s) $s -and @($s.data.workspaces).Count -eq 7 }
         $mark = Log-Count
         [void](Set-TestWindowSize -Window ([IntPtr]$shared) -Width (K-Px 1100) -Height (K-Px 420))

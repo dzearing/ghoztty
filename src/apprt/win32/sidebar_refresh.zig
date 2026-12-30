@@ -863,6 +863,25 @@ pub fn refreshAll(self: *PaneSidebar) void {
     if (sig == self.signature) return;
     self.signature = sig;
 
+    // A press holds an index into the old outline. If membership or order
+    // moved, its release must not act on the window now at that index.
+    if (self.drag == null and self.item_drag == null) switch (self.pressed) {
+        .head, .head_fold, .head_close, .head_add, .head_rename, .item, .item_button, .item_close, .item_rename => {
+            var identities_changed = np != self.groups.items.len;
+            if (!identities_changed) for (placed[0..np], 0..) |p, gi| {
+                const r = refs[p.index];
+                const g = &self.groups.items[gi];
+                const pkey = if (p.project) |pr| projectKey(pr) else ungrouped_key;
+                if (g.key != tabKey(r.window, r.tab) or g.project_key != pkey) {
+                    identities_changed = true;
+                    break;
+                }
+            };
+            if (identities_changed) self.pressed = .none;
+        },
+        else => {},
+    };
+
     self.clearAll();
     // Beside a group, the lone windows go under an Ungrouped header (T2524,
     // Mac 7bee055c9): its count is theirs - the ones listed, a search's
