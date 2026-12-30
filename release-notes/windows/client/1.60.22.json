@@ -1,0 +1,9 @@
+{
+  "version": "1.60.22",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Prepare restored viewers before the first workspace switch." }
+      ] }
+  ]
+}
