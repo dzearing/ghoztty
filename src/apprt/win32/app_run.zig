@@ -873,18 +873,6 @@ pub fn terminate(self: *App) void {
     // T1684: same shape — gpa-owned dupes of session ids.
     self.restore_claims.deinit(alloc);
 
-    // T109: the last restored leaf's decoded screen. Every surface that
-    // borrowed it is long gone by now (they dupe what they keep).
-    if (self.restore_snapshot_scratch) |s| {
-        alloc.free(s);
-        self.restore_snapshot_scratch = null;
-    }
-    // T3755: the last restored leaf's shell argv (Surface.init dupes it).
-    if (self.restore_shell_scratch) |*s| {
-        s.deinit();
-        self.restore_shell_scratch = null;
-    }
-
     if (self.bg_brush) |brush| {
         _ = w32.DeleteObject(@ptrCast(brush));
         self.bg_brush = null;

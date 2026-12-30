@@ -839,7 +839,8 @@ pub fn rebuildTabLeavesInPlace(
         if (!agent_recovery.rebuildsLeaf(if (lf.isViewer()) .viewer else .terminal)) continue;
 
         var ov = self.restoreAttachOverride(lf, tr, attach);
-        const fresh = window.replaceTabLeaf(tab_index, live, .{ .terminal = &ov }) catch |err| {
+        defer ov.deinit();
+        const fresh = window.replaceTabLeaf(tab_index, live, .{ .terminal = &ov.value }) catch |err| {
             log.warn(
                 "in-place recovery: tab {d} leaf {d} failed err={}",
                 .{ tab_index, ci, err },
@@ -882,14 +883,17 @@ pub fn rebuildTabRootInPlace(
     attach: ?*const std.StringHashMap(void),
 ) !usize {
     const first_leaf = restoreFirstLeaf(tab.nodes, 0) orelse return error.CorruptLayout;
-    var ov = self.restoreAttachOverride(first_leaf, tr, attach);
     // Rebuild the root as the KIND it was. A viewer rides no agent connection,
     // so recovery has nothing to re-bind for it — but the tab still has to come
     // back holding a viewer, not a terminal wearing its slot (T90h).
-    const root = try window.replaceTabRoot(tab_index, if (first_leaf.isViewer())
-        .{ .viewer = restoreViewerOpen(first_leaf) }
-    else
-        .{ .terminal = &ov });
+    const root = blk: {
+        var ov = self.restoreAttachOverride(first_leaf, tr, attach);
+        defer ov.deinit();
+        break :blk try window.replaceTabRoot(tab_index, if (first_leaf.isViewer())
+            .{ .viewer = restoreViewerOpen(first_leaf) }
+        else
+            .{ .terminal = &ov.value });
+    };
 
     // Everything below the root is the ordinary restore walk. `restoreTab`
     // would re-apply color/hero/title too, but those live on the WINDOW and

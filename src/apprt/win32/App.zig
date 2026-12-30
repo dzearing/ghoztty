@@ -386,9 +386,6 @@ pub const anyRestoreWindowHeld = app_restore_deferred.anyRestoreWindowHeld;
 const app_restore_build = @import("app_restore_build.zig");
 pub const restoreAttachOverride = app_restore_build.restoreAttachOverride;
 pub const restoreOpenWorkingDirectory = app_restore_build.restoreOpenWorkingDirectory;
-pub const restoreShellOverrides = app_restore_build.restoreShellOverrides;
-pub const Snapshot = app_restore_build.Snapshot;
-pub const decodeLeafSnapshot = app_restore_build.decodeLeafSnapshot;
 pub const restoreViewerOpen = app_restore_build.restoreViewerOpen;
 pub const restoreFirstLeaf = app_restore_build.restoreFirstLeaf;
 pub const restoreParksBehindShown = app_restore_build.restoreParksBehindShown;
@@ -1040,19 +1037,6 @@ restore_claims: SessionClaims = .{},
 /// recovery) means the peer's store is not the one we tracked, so the map is
 /// dropped and the whole topology re-pushed rather than assumed present.
 pushed_layouts_conn: ?*remote_connection.Connection = null,
-
-/// Decode scratch for the WP-D3 screen snapshot of the leaf currently being
-/// restored (T109). ONE buffer, not one per leaf: `restoreAttachOverride` hands
-/// out a borrowed slice that `Surface.init` consumes synchronously (the surface
-/// is constructed before the next leaf's override is built), so the next call
-/// can free it and reuse the slot. That keeps the peak cost at a single pane's
-/// screen no matter how many windows a restore rebuilds. Freed in `deinit`.
-restore_snapshot_scratch: ?[]u8 = null,
-
-/// Scratch for the shell argv of the restored leaf currently being built
-/// (T3755, `restoreShellOverrides`): the same one-slot contract as
-/// `restore_snapshot_scratch` above, reset by each call. Freed in `deinit`.
-restore_shell_scratch: ?std.heap.ArenaAllocator = null,
 
 /// Identity of the last session-layout body this process wrote to disk (T922),
 /// so a refresh tick that decides to capture can still skip the write when the

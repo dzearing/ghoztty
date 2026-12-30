@@ -685,8 +685,8 @@ remote_session_id: ?[]const u8 = null,
 /// WP-D3 fast re-attach (T109): the decoded screen repaint to paint on ATTACH
 /// and the absolute stream offset it reflects. Same borrow contract as
 /// `remote_working_directory` — valid for `core_surface.init` only, cleared
-/// right after — because the App's decode scratch is reused by the NEXT leaf
-/// this restore builds. Null/0 ⇒ full-ring replay.
+/// right after — because the restore override owns the decoded screen
+/// only through construction (T4667). Null/0 ⇒ full-ring replay.
 remote_restore_snapshot: ?[]const u8 = null,
 remote_restore_offset: u64 = 0,
 
@@ -1561,9 +1561,8 @@ fn initOnce(
     self.remote_working_directory = null;
     self.remote_shell = null;
     self.remote_command_argv = null;
-    // T109: same rule, and here it is not merely tidy — the App reuses one
-    // decode scratch buffer per restored leaf, so a pointer left behind would
-    // name the NEXT pane's screen.
+    // T109: the backend has copied the screen. Don't retain a pointer into
+    // the restore override that expires when the pane has been built.
     self.remote_restore_snapshot = null;
     self.remote_restore_offset = 0;
 

@@ -589,6 +589,46 @@ pub fn forgetWorkspace(self: *App, window: *Window) void {
     self.workspaces.didLoadWindow(next);
 }
 
+test "T4667: local override accepts only the currently owned connection" {
+    var agent = LocalAgent.init(std.testing.allocator);
+    defer agent.deinit();
+    // Only pointer identity is used; neither fixture is read as a connection.
+    // Clear the synthetic shared entry before agent.deinit (no fake teardown).
+    const current = try std.testing.allocator.create(remote_connection.Connection);
+    defer std.testing.allocator.destroy(current);
+    const retired = try std.testing.allocator.create(remote_connection.Connection);
+    defer std.testing.allocator.destroy(retired);
+    var dialed: tcp_dial.Dialed = undefined;
+    dialed.conn = current;
+    agent.shared = dialed;
+    defer agent.shared = null;
+    agent.resolving = true; // A second resolve would not dial or spawn.
+
+    try std.testing.expect((try windowLocalConnection(&agent, .{ .connection = current, .local_agent = true })) == current);
+    try std.testing.expectError(error.StaleLocalAgentConnection, windowLocalConnection(&agent, .{ .connection = retired, .local_agent = true }));
+    try std.testing.expect((try windowLocalConnection(&agent, .{ .connection = retired, .local_agent = false })) == null);
+    agent.shared = null;
+    try std.testing.expectError(error.StaleLocalAgentConnection, windowLocalConnection(&agent, .{ .connection = current, .local_agent = true }));
+    try std.testing.expect((try windowLocalConnection(&agent, null)) == null);
+}
+
+fn windowLocalConnection(agent: *LocalAgent, first: ?Surface.Overrides.Remote) error{StaleLocalAgentConnection}!?*remote_connection.Connection {
+    // The first pane already selected its transport. Resolving again can
+    // synchronously rebuild other windows during handoff (T1473), leaving
+    // this window and its first pane on different connections (T4667).
+    if (first) |r| {
+        if (!r.local_agent) return null;
+        // Identity, not health: a temporarily disconnected shared link still
+        // belongs to recovery. A replaced/retired link must never be recorded
+        // on a new window, nor swapped for a freshly resolved one.
+        if (agent.shared) |shared| {
+            if (shared.conn == r.connection) return r.connection;
+        }
+        return error.StaleLocalAgentConnection;
+    }
+    return agent.sharedConnection();
+}
+
 /// The same, STOPPING before the first tab: a tracked, empty window waiting for
 /// a pane to be put in it.
 ///
@@ -630,17 +670,14 @@ pub fn createEmptyWindow(self: *App, opts: Window.InitOptions) !*Window {
     // IPC `+new-window` path) has `local_agent = true` and does NOT count as
     // remote here — the window still needs `local_agent_conn` set so its later
     // tabs/splits inherit the same agent via `buildRemoteInherit`.
-    const is_remote = if (opts.surface_overrides) |ov|
-        (ov.remote != null and !ov.remote.?.local_agent)
-    else
-        false;
-    if (!is_remote and self.config.@"session-persistence") {
-        window.local_agent_conn = self.local_agent.sharedConnection();
+    if (self.config.@"session-persistence") {
+        const first = if (opts.surface_overrides) |ov| ov.remote else null;
+        window.local_agent_conn = try windowLocalConnection(&self.local_agent, first);
         // T1693: no connection because the agent FAILED to start (this resolve,
         // or one in the cooldown before it) - the window's shells will not
         // survive a restart, and its first pane says so instead of passing for
         // a persisted one. Every other reason for null gets nothing here.
-        if (window.local_agent_conn == null) {
+        if (first == null and window.local_agent_conn == null) {
             if (self.local_agent.failedStartCause()) |f| {
                 window.pending_persistence_notice =
                     persistence_notice.bannerFor(persistence_notice.causeFromTag(@tagName(f)));

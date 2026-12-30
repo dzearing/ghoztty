@@ -206,6 +206,41 @@ test "T752 a restored leaf that OPENs a fresh shell opens where the pane was" {
     );
 }
 
+test "T4667 nested recovery leaves the pending window's screen alive until Surface.init" {
+    var tracked = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    const core = try std.testing.allocator.create(CoreApp);
+    defer std.testing.allocator.destroy(core);
+    core.alloc = tracked.allocator();
+    const app = try std.testing.allocator.create(App);
+    defer std.testing.allocator.destroy(app);
+    app.core_app = core;
+    app.restore_claims = .{};
+    // Overrides only forward the connection; nothing dials or attaches here.
+    const conn = try std.testing.allocator.create(remote_connection.Connection);
+    defer std.testing.allocator.destroy(conn);
+    const tr = RestoreTransport.local(conn);
+
+    var outer = app.restoreAttachOverride(.{
+        .session_id = "a",
+        .screen_snapshot = "b3V0ZXI=",
+        .screen_snapshot_offset = 42,
+    }, tr, null);
+    defer outer.deinit();
+    {
+        var inner = app.restoreAttachOverride(.{
+            .session_id = "b",
+            .screen_snapshot = "aW5uZXI=",
+            .screen_snapshot_offset = 17,
+        }, tr, null);
+        defer inner.deinit();
+        try std.testing.expectEqualStrings("inner", inner.value.remote.?.restore_snapshot.?);
+        // Catch the premature free before reading from a potentially dead slice.
+        try std.testing.expectEqual(@as(usize, 0), tracked.deallocations);
+    }
+    try std.testing.expectEqualStrings("outer", outer.value.remote.?.restore_snapshot.?);
+    try std.testing.expectEqual(@as(u64, 42), outer.value.remote.?.restore_offset);
+}
+
 test "restoreViewerOpen carries the recorded pane id across the restore (T591)" {
     // The defect this fixes: the open carried location/home/origin but not the
     // identity, so `Window.createViewerPane` kept the id it had just generated
@@ -231,6 +266,17 @@ test "restoreViewerOpen carries the recorded pane id across the restore (T591)" 
     try std.testing.expectEqualStrings("about:blank", idless.location);
 }
 
+/// `createWindow` can synchronously recover an agent and build other leaves
+/// before the first `Surface.init` copies its inputs (T4667). Keep the decoded
+/// screen and shell argv with each pending override, not in a shared App slot.
+const RestoreOverride = struct {
+    scratch: std.heap.ArenaAllocator,
+    value: Surface.Overrides,
+
+    pub fn deinit(self: *RestoreOverride) void {
+        self.scratch.deinit();
+    }
+};
 
 /// The ATTACH override for one restored leaf: ride the local agent, and set
 /// `session_id` iff the session is attachable — alive (same-PID re-attach) or a
@@ -239,6 +285,18 @@ test "restoreViewerOpen carries the recorded pane id across the restore (T591)" 
 /// fresh agent-backed pane.
 pub fn restoreAttachOverride(
     self: *App,
+    leaf: session_layout.Leaf,
+    tr: RestoreTransport,
+    attach: ?*const std.StringHashMap(void),
+) RestoreOverride {
+    var scratch = std.heap.ArenaAllocator.init(self.core_app.alloc);
+    const value = buildOverride(self, scratch.allocator(), leaf, tr, attach);
+    return .{ .scratch = scratch, .value = value };
+}
+
+fn buildOverride(
+    self: *App,
+    arena: Allocator,
     leaf: session_layout.Leaf,
     tr: RestoreTransport,
     attach: ?*const std.StringHashMap(void),
@@ -253,7 +311,7 @@ pub fn restoreAttachOverride(
     //
     // T3755: and on the shell it was opened on, when it recorded one.
     const conn = tr.conn orelse {
-        if (self.restoreShellOverrides(leaf, null, leaf.pane_id)) |ov| return ov;
+        if (restoreShellOverrides(arena, leaf, null, leaf.pane_id)) |ov| return ov;
         return .{
             .pane_id = leaf.pane_id,
             .working_directory = leaf.working_directory,
@@ -285,12 +343,12 @@ pub fn restoreAttachOverride(
     // A leaf whose session is gone OPENs a fresh shell, and painting the dead
     // session's last screen over it would be a lie about what the pane is —
     // exactly the case `termio.Remote` refuses on the relaunch path.
-    const snap: ?Snapshot = if (sid != null) self.decodeLeafSnapshot(leaf) else null;
+    const snap: ?Snapshot = if (sid != null) decodeLeafSnapshot(arena, leaf) else null;
     // T3755: a pane that has to OPEN a fresh shell opens the one it was on - a
     // WSL distro at its own Linux folder - not the default. One that re-attaches
     // keeps the shell it already has and only goes on remembering its name.
     const fresh_shell: ?Surface.Overrides = if (sid == null)
-        self.restoreShellOverrides(leaf, conn, null)
+        restoreShellOverrides(arena, leaf, conn, null)
     else
         null;
     const fresh_remote: ?Surface.Overrides.Remote = if (fresh_shell) |f| f.remote else null;
@@ -359,24 +417,14 @@ pub fn restoreOpenWorkingDirectory(
 /// --cd <the pane's recorded Linux folder, else ~>`, a Windows shell opens in
 /// its recorded Windows folder. `conn` is the restore's local agent, or null
 /// for a plain ConPTY pane.
-///
-/// The strings live in `restore_shell_scratch`, which the NEXT call resets: the
-/// same one-slot contract as `restore_snapshot_scratch`, because every caller
-/// hands the override to the `Surface.init` that consumes it before building the
-/// next leaf's.
-pub fn restoreShellOverrides(
-    self: *App,
+fn restoreShellOverrides(
+    arena: Allocator,
     leaf: session_layout.Leaf,
     conn: ?*remote_connection.Connection,
     pane_id: ?[]const u8,
 ) ?Surface.Overrides {
     const spec = leaf.shell orelse return null;
     if (spec.len == 0 or leaf.isViewer()) return null;
-    if (self.restore_shell_scratch == null)
-        self.restore_shell_scratch = std.heap.ArenaAllocator.init(self.core_app.alloc);
-    const scratch = &self.restore_shell_scratch.?;
-    _ = scratch.reset(.retain_capacity);
-    const arena = scratch.allocator();
     const cwd = restart_shell.restoredCwd(spec, leaf.working_directory);
     // A WSL pane's folder is a Linux one, for `wsl --cd`; a Windows shell's is
     // the process cwd (T3754 split the two).
@@ -397,12 +445,10 @@ pub fn restoreShellOverrides(
     return ov;
 }
 
-/// A decoded WP-D3 pair, pointing into the App's single decode scratch.
-pub const Snapshot = struct { data: []const u8, offset: u64 };
+const Snapshot = struct { data: []const u8, offset: u64 };
 
-/// Decode one leaf's recorded screen snapshot into the App's scratch buffer
-/// (T109), replacing whatever the previous restored leaf left there. Null for a
-/// leaf that recorded none, recorded only half the pair, or whose base64 does
+/// Decode one leaf's recorded screen into its override arena (T109).
+/// Null for a leaf that recorded none, recorded only half the pair, or whose base64 does
 /// not decode — every one of which just means "restore this pane the pre-T109
 /// way", never an error: the snapshot is a speed/fidelity win layered on a
 /// restore that already works without it.
@@ -410,26 +456,22 @@ pub const Snapshot = struct { data: []const u8, offset: u64 };
 /// The two fields travel together on purpose. An offset with no screen would
 /// have the agent skip everything at or below it with nothing painted in its
 /// place — a pane blank above the gap — so a missing half voids the pair.
-pub fn decodeLeafSnapshot(self: *App, leaf: session_layout.Leaf) ?Snapshot {
+fn decodeLeafSnapshot(arena: Allocator, leaf: session_layout.Leaf) ?Snapshot {
     const encoded = leaf.screen_snapshot orelse return null;
     const offset = leaf.screen_snapshot_offset orelse return null;
     if (encoded.len == 0 or offset == 0) return null;
 
-    const gpa = self.core_app.alloc;
     const decoder = std.base64.standard.Decoder;
     const len = decoder.calcSizeForSlice(encoded) catch |err| {
         log.warn("session-restore: snapshot length invalid err={}", .{err});
         return null;
     };
     if (len == 0) return null;
-    const buf = gpa.alloc(u8, len) catch return null;
+    const buf = arena.alloc(u8, len) catch return null;
     decoder.decode(buf, encoded) catch |err| {
         log.warn("session-restore: snapshot decode failed err={}", .{err});
-        gpa.free(buf);
         return null;
     };
-    if (self.restore_snapshot_scratch) |old| gpa.free(old);
-    self.restore_snapshot_scratch = buf;
     return .{ .data = buf, .offset = offset };
 }
 
@@ -569,8 +611,8 @@ pub fn restoreWindowWhole(
     // `+new-window --view` path makes.
     const first_viewer = first_leaf.isViewer();
     var ov0 = self.restoreAttachOverride(first_leaf, tr, attach);
-    const window = self.createWindow(.{
-        .surface_overrides = if (first_viewer) null else &ov0,
+    const creation = self.createWindow(.{
+        .surface_overrides = if (first_viewer) null else &ov0.value,
         .viewer_open = if (first_viewer) restoreViewerOpen(first_leaf) else null,
         // A local restore re-adopts its persisted target (a held one falls back
         // to a fresh name in `Window.init`); a cross-machine one mints fresh,
@@ -591,7 +633,9 @@ pub fn restoreWindowWhole(
         else
             null,
         .background = background,
-    }) catch |err| {
+    });
+    ov0.deinit();
+    const window = creation catch |err| {
         // Ownership transfers to the window, so a window that was never created
         // leaves the dial to us — the same contract `openDialedWindow` keeps,
         // for the same reason: the caller must never have to guess.
@@ -620,7 +664,8 @@ pub fn restoreWindowWhole(
             _ = try window.addViewerTab(restoreViewerOpen(lf));
         } else {
             var ov = self.restoreAttachOverride(lf, tr, attach);
-            window.pending_surface_overrides = &ov;
+            defer ov.deinit();
+            window.pending_surface_overrides = &ov.value;
             _ = window.addTab() catch |err| {
                 window.pending_surface_overrides = null;
                 return err;
@@ -786,7 +831,8 @@ pub fn restoreBuildSubtree(
         ) orelse return error.CorruptLayout
     else pane: {
         var ov = self.restoreAttachOverride(right_leaf, tr, attach);
-        window.pending_surface_overrides = &ov;
+        defer ov.deinit();
+        window.pending_surface_overrides = &ov.value;
         const new_surface = window.newSplitAt(anchor, dir, @floatCast(sp.ratio)) catch |err| {
             window.pending_surface_overrides = null;
             return err;
