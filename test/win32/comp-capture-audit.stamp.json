@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-30T10:14:13-08:00",
-    "commit":  "427b516a3b",
+    "generated":  "2026-12-30T12:45:44-08:00",
+    "commit":  "1f5e81e4b6",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/gl-device-lost.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -216,7 +216,7 @@
                   "test/win32/gate-negatives.ps1":  "2c5d212f669fc1188d078209b9a4a06a2ab3c57dcc4540feb163c62b127b187b",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
-                  "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787",
+                  "test/win32/gl-device-lost.ps1":  "3bc642b9b489fb8aaddb596f93d3b5dd5119559041cf1c9a77530b3d1cfa5bd2",
                   "test/win32/go-loop-guard.ps1":  "905cd1a832e4eca9da794f01ab1a5ad825c7a08889c71c5ab5bdadfd22ef3cee",
                   "test/win32/go-loop-health-bg-wait.ps1":  "266f6dd84e1374ab5e72bab5b4985b1484a55be90157d589e72e85191edbf48f",
                   "test/win32/go-loop-resume.ps1":  "6295cd2d72a24a6150d414e1c831c6a9581868d66ae6e17fa821a27d08696b78",

@@ -1,14 +1,14 @@
 {
     "guard":  "window-color",
     "script":  "test/win32/window-color.ps1",
-    "generated":  "2026-12-25T02:06:28-08:00",
-    "commit":  "d6e4f6b6aa",
+    "generated":  "2026-12-30T12:41:24-08:00",
+    "commit":  "1f5e81e4b6",
     "uncommitted":  [
-                        "test/win32/window-color.ps1"
+                        "src/apprt/win32/IpcHandlers.zig"
                     ],
     "files":  {
                   "src/apprt/win32/context_menu.zig":  "2a9069fde73deebf347d630af273e6336caf13b6608b358d38c1bd311af326bc",
-                  "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
+                  "src/apprt/win32/IpcHandlers.zig":  "f85a4672a8cd6ea7f6471aef9fc554c0205254ed2ca5be97121bd2db42a2feb5",
                   "test/win32/window-color.ps1":  "e088308bd9bccad51e543025c43bb334f0e9d3bdfd2fbefdc04e1443307b302e"
               },
     "code":  {

@@ -1086,6 +1086,7 @@ fn markLost(self: *OpenGL, why: []const u8, report: bool, loss: gl_robust.ResetS
     self.device.settled = false;
     self.device.settle_logged = false;
     self.device.loss = loss;
+    gl_robust.reportLoss(loss);
     self.device.probation_until_ms = null;
 
     // Everything below names objects in the dead context. They are dropped,
@@ -1193,6 +1194,7 @@ pub fn rebuildFault(self: *OpenGL) ?[]const u8 {
         self.device.fault_discards += 1;
         self.device.probation_until_ms = null;
         self.device.loss = .unknown;
+        gl_robust.reportLoss(.unknown);
         self.device.lost_at_ms = std.time.milliTimestamp();
         self.device.settled = false;
         self.device.settle_logged = false;
@@ -1241,6 +1243,7 @@ pub fn rebuildContext(self: *OpenGL) !void {
         const now = std.time.milliTimestamp();
         const waited = now - self.device.lost_at_ms;
         const status = self.deadContextStatus(waited);
+        gl_robust.pollReset(status);
         switch (gl_robust.settle(self.device.loss, status, waited)) {
             .wait => {
                 if (!self.device.settle_logged) {
@@ -1264,6 +1267,13 @@ pub fn rebuildContext(self: *OpenGL) !void {
                 );
             },
         }
+    }
+
+    // Another pane may have reported a reset later than this pane. Leave the
+    // dead context intact and spend no attempt until the shared guard settles.
+    if (gl_robust.recovering()) {
+        self.device.next_attempt_ms = std.time.milliTimestamp() + gl_robust.reset_settle_poll_ms;
+        return error.WaitingForDeviceReset;
     }
 
     const attempt = self.device.attempts;
@@ -1852,6 +1862,9 @@ pub fn releaseHiddenTargetsNow(self: *const OpenGL) bool {
     if (comptime apprt.runtime == apprt.gtk) return !self.device.lost;
     if (comptime apprt.runtime != apprt.win32) return false;
     if (self.device.lost) return false;
+    if (comptime apprt.runtime == apprt.win32) {
+        if (gl_robust.recovering()) return false;
+    }
     return self.rt_surface.windowHidden();
 }
 
@@ -1868,6 +1881,9 @@ pub fn releaseHiddenTargetsNow(self: *const OpenGL) bool {
 pub fn releaseIdleTargetsNow(self: *const OpenGL) bool {
     if (comptime apprt.runtime != apprt.win32 and apprt.runtime != apprt.gtk) return false;
     if (self.device.lost) return false;
+    if (comptime apprt.runtime == apprt.win32) {
+        if (gl_robust.recovering()) return false;
+    }
     return idleReleaseEnabled();
 }
 

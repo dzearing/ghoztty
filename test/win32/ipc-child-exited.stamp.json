@@ -1,13 +1,13 @@
 {
     "guard":  "ipc-child-exited",
     "script":  "test/win32/ipc-child-exited.ps1",
-    "generated":  "2026-12-29T21:40:22-08:00",
-    "commit":  "c674066c7d",
+    "generated":  "2026-12-30T12:42:00-08:00",
+    "commit":  "1f5e81e4b6",
     "uncommitted":  [
                         "src/apprt/win32/Surface.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/Surface.zig":  "98ff00916181a5386a3c6acd073342265c39200e0f801f24683ce320b1ab8abf",
+                  "src/apprt/win32/Surface.zig":  "6731501628accd4c98d38137a0b44d5764fa3af3ce9f879ca21f48baef6d5450",
                   "src/termio/Remote.zig":  "15220d67875b324d38981bca4136a31ab0edee4860d685a095a01d2b8ee5760a",
                   "test/win32/ipc-child-exited.ps1":  "37c461a426f0954a7e6e821cc0c7c99a1932d5c4e919aa502e995a38ee630aae"
               },

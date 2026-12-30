@@ -145,6 +145,76 @@ pub fn settle(loss: ResetStatus, status: ResetStatus, waited_ms: i64) Settle {
     return .rebuild;
 }
 
+/// Process-wide WGL quarantine after a reported reset. All timestamps are
+/// monotonic milliseconds. A poll from a dead context can extend the floor,
+/// but never beyond the first report's cap; .none cannot start or shorten it.
+/// The lock protects the episode across renderer and presenter threads.
+pub const RecoveryGuard = struct {
+    lock: std.Thread.Mutex = .{},
+    start_ms: ?i64 = null,
+    until_ms: i64 = 0,
+
+    pub fn report(self: *RecoveryGuard, status: ResetStatus, now: i64) void {
+        if (!status.lost()) return;
+        self.lock.lock();
+        defer self.lock.unlock();
+        if (self.start_ms == null or now >= self.until_ms) {
+            // A fresh report after the prior quarantine ended is a NEW reset,
+            // even if the prior episode's ten-second cap has not passed.
+            self.start_ms = now;
+            self.until_ms = now + reset_settle_floor_ms;
+        } else {
+            self.until_ms = @max(self.until_ms, @min(now + reset_settle_floor_ms, self.start_ms.? + reset_settle_cap_ms));
+        }
+    }
+
+    pub fn poll(self: *RecoveryGuard, status: ResetStatus, now: i64) void {
+        if (!status.lost()) return;
+        self.lock.lock();
+        defer self.lock.unlock();
+        if (self.start_ms) |start| {
+            if (now < start + reset_settle_cap_ms) {
+                self.until_ms = @max(self.until_ms, @min(now + reset_settle_poll_ms * 2, start + reset_settle_cap_ms));
+            }
+        }
+    }
+
+    pub fn blocked(self: *RecoveryGuard, now: i64) bool {
+        self.lock.lock();
+        defer self.lock.unlock();
+        return now < self.until_ms;
+    }
+};
+
+var process_recovery: RecoveryGuard = .{};
+const recovery_clock = struct {
+    var once = std.once(init);
+    var origin: std.time.Instant = undefined;
+    fn init() void {
+        origin = std.time.Instant.now() catch unreachable;
+    }
+    fn nowMs() i64 {
+        once.call();
+        const now = std.time.Instant.now() catch unreachable;
+        return @intCast(now.since(origin) / std.time.ns_per_ms);
+    }
+};
+
+pub fn reportLoss(status: ResetStatus) void {
+    if (comptime builtin.os.tag != .windows) return;
+    process_recovery.report(status, recovery_clock.nowMs());
+}
+
+pub fn pollReset(status: ResetStatus) void {
+    if (comptime builtin.os.tag != .windows) return;
+    process_recovery.poll(status, recovery_clock.nowMs());
+}
+
+pub fn recovering() bool {
+    if (comptime builtin.os.tag != .windows) return false;
+    return process_recovery.blocked(recovery_clock.nowMs());
+}
+
 /// Whether a GL debug message says the driver cannot back the context it just
 /// handed out (T4040) - the messages that preceded the 2026-12-02 crash, in
 /// the order it logged them:
@@ -230,13 +300,29 @@ pub const Created = struct {
 /// does not the plain one IS the answer.
 pub fn createContext(hdc: HDC) ?Created {
     if (comptime builtin.os.tag != .windows) return null;
+    if (recovering()) return null;
 
     const api = gl_loader.active();
     const plain = api.createContext(hdc) orelse return null;
+    // Another pane may publish loss while the plain context is created.
+    if (recovering()) {
+        _ = api.deleteContext(plain);
+        return null;
+    }
 
     if (api.makeCurrent(hdc, plain) == 0) {
-        // Cannot probe; the plain context is still perfectly usable.
+        // Cannot probe; the plain context is still perfectly usable unless
+        // another pane reported a reset during creation.
+        if (recovering()) {
+            _ = api.deleteContext(plain);
+            return null;
+        }
         return .{ .hglrc = plain, .robust = false };
+    }
+    if (recovering()) {
+        _ = api.makeCurrent(null, null);
+        _ = api.deleteContext(plain);
+        return null;
     }
 
     const robust = robust: {
@@ -281,14 +367,17 @@ const plain_attribs = [_]i32{0};
 /// answers null, and the caller presents the old way.
 pub fn createSharedContext(hdc: HDC, share: Created) ?Created {
     if (comptime builtin.os.tag != .windows) return null;
+    if (recovering()) return null;
 
     const api = gl_loader.active();
     // The entry point is only reachable with SOME context current; a
     // throwaway plain one on the same DC is enough.
     const probe = api.createContext(hdc) orelse return null;
     defer _ = api.deleteContext(probe);
+    if (recovering()) return null;
     if (api.makeCurrent(hdc, probe) == 0) return null;
     defer _ = api.makeCurrent(null, null);
+    if (recovering()) return null;
 
     const create_proc = api.proc("wglCreateContextAttribsARB") orelse return null;
     const create: CreateContextAttribsFn = @ptrCast(create_proc);
@@ -406,6 +495,79 @@ test "retryDelayMs: immediate first, then backs off to a ceiling it keeps" {
         try testing.expect(d >= prev);
         prev = d;
     }
+}
+
+test "recovery guard: loss extends process-wide floor, never from none" {
+    var guard: RecoveryGuard = .{};
+    try std.testing.expect(!guard.blocked(100));
+    guard.report(.none, 100);
+    try std.testing.expect(!guard.blocked(101));
+    guard.report(.guilty, 100);
+    try std.testing.expect(guard.blocked(100 + reset_settle_floor_ms - 1));
+    try std.testing.expect(!guard.blocked(100 + reset_settle_floor_ms));
+    guard.report(.innocent, 200);
+    try std.testing.expect(guard.blocked(200 + reset_settle_floor_ms - 1));
+}
+
+test "recovery guard: still resetting extends to cap, never forever" {
+    var guard: RecoveryGuard = .{};
+    guard.report(.guilty, 100);
+    guard.poll(.guilty, 100 + reset_settle_floor_ms + 100);
+    try std.testing.expect(guard.blocked(100 + reset_settle_floor_ms + 200));
+    guard.poll(.guilty, 100 + reset_settle_cap_ms - 1);
+    try std.testing.expect(!guard.blocked(100 + reset_settle_cap_ms));
+    guard.poll(.guilty, 100 + reset_settle_cap_ms + 1);
+    try std.testing.expect(!guard.blocked(100 + reset_settle_cap_ms + 2));
+}
+
+test "recovery guard: concurrent reports cannot shorten, expired reports start fresh" {
+    var guard: RecoveryGuard = .{};
+    guard.report(.unknown, 100);
+    guard.report(.guilty, 300);
+    guard.poll(.none, 200);
+    try std.testing.expect(guard.blocked(300 + reset_settle_floor_ms - 1));
+    guard.report(.guilty, 300 + reset_settle_cap_ms + 1);
+    try std.testing.expect(guard.blocked(300 + reset_settle_cap_ms + 1));
+}
+
+test "recovery guard: an independent loss after expiry gets its own floor and cap" {
+    var guard: RecoveryGuard = .{};
+    guard.report(.guilty, 100);
+    try std.testing.expect(!guard.blocked(4_100));
+    // The old episode's cap has not elapsed, but the old guard expired.
+    guard.report(.innocent, 9_000);
+    try std.testing.expect(guard.blocked(12_999));
+    guard.poll(.guilty, 13_000);
+    try std.testing.expect(guard.blocked(13_100));
+    try std.testing.expect(!guard.blocked(19_000));
+}
+
+test "recovery guard: simultaneous publishers share one bounded episode" {
+    var guard: RecoveryGuard = .{};
+    guard.report(.guilty, 100);
+    const Worker = struct {
+        fn run(g: *RecoveryGuard) void {
+            for (0..100) |_| {
+                g.report(.innocent, 200);
+                g.poll(.guilty, 300);
+                _ = g.blocked(400);
+            }
+        }
+    };
+    var threads: [4]std.Thread = undefined;
+    var spawned: usize = 0;
+    {
+        // Join partial successes only when spawn itself fails; the normal
+        // assertions below must not try to join already-joined threads.
+        errdefer for (threads[0..spawned]) |thread| thread.join();
+        for (&threads) |*thread| {
+            thread.* = try std.Thread.spawn(.{}, Worker.run, .{&guard});
+            spawned += 1;
+        }
+    }
+    for (threads[0..spawned]) |thread| thread.join();
+    try std.testing.expect(guard.blocked(200 + reset_settle_floor_ms - 1));
+    try std.testing.expect(!guard.blocked(100 + reset_settle_cap_ms));
 }
 
 test "shouldLogAttempt: early attempts, then sparse" {

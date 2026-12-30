@@ -238,6 +238,10 @@ pub fn newWindowFromSidebar(self: *App, parent: *Window, title: ?[]const u8) voi
 /// Create, track, and populate a new Window (with its first tab). Shared by
 /// the .new_window action and the IPC server.
 pub fn createWindow(self: *App, opts: Window.InitOptions) !*Window {
+    // Refuse before allocating a window or registering its IPC target: a new
+    // terminal cannot probe WGL while another pane's device is resetting.
+    if (opts.viewer_open == null and @import("../../renderer/gl_robust.zig").recovering())
+        return error.GraphicsDeviceRecovering;
     const window = try self.createEmptyWindow(opts);
     errdefer {
         self.forgetWorkspace(window);

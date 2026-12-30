@@ -344,6 +344,7 @@ pub fn buildRemoteInherit(self: *Window, parent: ?*Surface) ?RemoteInherit {
 /// Add a new tab surface to this window. The surface is created,
 /// initialized, and inserted at the position dictated by config.
 pub fn addTab(self: *Window) !*Surface {
+    if (@import("../../renderer/gl_robust.zig").recovering()) return error.GraphicsDeviceRecovering;
     if (self.closing) return error.WindowClosing;
     if (self.tab_count >= MAX_TABS) return error.TooManyTabs;
     self.cancelTabRename();

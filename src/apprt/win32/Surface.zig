@@ -1058,6 +1058,7 @@ fn initOnce(
     parent: *Window,
     context: apprt.surface.NewSurfaceContext,
 ) !void {
+    if (gl_robust.recovering()) return error.GraphicsDeviceRecovering;
     self.* = .{
         .app = app,
         .parent_window = parent,
@@ -1205,7 +1206,7 @@ fn initOnce(
     // graphics driver reset or swap is something the renderer can detect and
     // rebuild from instead of something that takes the process down (T1690).
     const created = shared orelse gl_robust.createContext(@ptrCast(self.hdc.?)) orelse
-        return error.Win32Error;
+        return if (gl_robust.recovering()) error.GraphicsDeviceRecovering else error.Win32Error;
     self.hglrc = @ptrCast(created.hglrc);
     if (self.hglrc == null) return error.Win32Error;
     log.info("GL context created robust={}", .{created.robust});

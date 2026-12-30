@@ -133,6 +133,15 @@ function Wait-Log($path, $pattern, $timeoutMs) {
     return $false
 }
 
+function Wait-LogCount($path, $pattern, $count, $timeoutMs) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt $timeoutMs) {
+        if ([regex]::Matches((Read-Text $path), $pattern).Count -ge $count) { return $true }
+        Start-Sleep -Milliseconds 200
+    }
+    return $false
+}
+
 # The pane's rendered glass, retried: right after a rebuild there is no
 # presented frame yet, and the capture answers "no frame" until there is.
 function Wait-Capture($target) {
@@ -165,9 +174,25 @@ function Start-Arm($name, $tint) {
         '--macos-pane-glass=false',
         "--title=t1690-$name") -StdErr $err
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 30000
-    & $Exe +new-window "--target=lost$name" "--color=$tint" | Out-Null
-    $win = Wait-Win "lost$name"
-    return [pscustomobject]@{ App = $app; Err = $err; Top = $top; Win = $win; Target = "lost$name" }
+    $beforeTarget = [regex]::Matches((Read-Text $err), 'graphics device rebuilt after').Count
+    $reply = (& $Exe +new-window "--target=lost$name" "--color=$tint" 2>&1 |
+        ForEach-Object { $_.ToString() } | Out-String)
+    # Only a known recovery refusal is retryable; an unrelated failure must
+    # remain visible as a failed arm, not be papered over by waiting.
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $rebuilt = 0
+    while ($reply -match 'graphics device recovering; retry the window after the reset settles' -and
+        $sw.ElapsedMilliseconds -lt 45000) {
+        $remaining = [Math]::Max(1, 45000 - [int]$sw.ElapsedMilliseconds)
+        if (-not (Wait-LogCount $err 'graphics device rebuilt after|window presenter rebuilt its context after' ($rebuilt + 1) $remaining)) { break }
+        $rebuilt = [regex]::Matches((Read-Text $err), 'graphics device rebuilt after|window presenter rebuilt its context after').Count
+        $beforeTarget = [regex]::Matches((Read-Text $err), 'graphics device rebuilt after').Count
+        $reply = (& $Exe +new-window "--target=lost$name" "--color=$tint" 2>&1 |
+            ForEach-Object { $_.ToString() } | Out-String)
+    }
+    $win = if ($reply -notmatch 'graphics device recovering; retry the window after the reset settles' -and
+        $reply -notmatch 'failed') { Wait-Win "lost$name" } else { $null }
+    return [pscustomobject]@{ App = $app; Err = $err; Top = $top; Win = $win; Target = "lost$name"; Reply = $reply.Trim(); RebuildsBeforeTarget = $beforeTarget }
 }
 
 # Whether hex color $hex (rrggbb) is within 8 per channel of (R, G, B).
@@ -285,7 +310,8 @@ try {
     $textB = Read-Text $b.Err
     $failedB = ([regex]::Matches($textB, 'graphics device rebuild attempt \d+ failed')).Count
     Assert "B2 the failed attempts were retried, not abandoned ($failedB failure lines)" ($failedB -ge 3)
-    Assert "B3 and the fourth attempt rebuilt it" $rebuiltB
+    if (-not $rebuiltB) { Write-Host "  B recovery trace: $([regex]::Matches($textB, 'graphics device (?:lost|rebuild attempt|rebuilt after)[^\r\n]+').Value -join ' | ')" }
+    Assert "B3 and the fourth attempt rebuilt it (observed: $([regex]::Matches($textB, 'graphics device rebuilt after [^\r\n]+').Value -join '; '))" $rebuiltB
     Assert "B4 the app stayed up throughout" ($b.App.Process -and -not $b.App.Process.HasExited)
 
     $shotB = Wait-Capture $b.Target
@@ -347,16 +373,29 @@ try {
         ($iWait -ge 0 -and $iSettle -gt $iWait -and $iFirstRebuild -gt $iSettle)
     Assert "F5 the out-of-memory rebuild was discarded, not drawn into" `
         ($textF -match 'the rebuilt graphics device is not usable yet \(GL_OUT_OF_MEMORY \(simulated\)\); discarding it and retrying')
-    Assert "F6 and the retry rebuilt it" $rebuiltF
+    if (-not $rebuiltF) { Write-Host "  F recovery trace: $([regex]::Matches($textF, 'graphics device (?:lost|rebuild attempt|rebuilt after|reset completed)[^\r\n]+').Value -join ' | ')" }
+    Assert "F6 and the retry rebuilt it (observed: $([regex]::Matches($textF, 'graphics device rebuilt after [^\r\n]+').Value -join '; '))" $rebuiltF
     Assert "F7 the app stayed up throughout" ($f.App.Process -and -not $f.App.Process.HasExited)
+    $fTargetRebuilt = Wait-LogCount $f.Err 'graphics device rebuilt after' ([Math]::Max(2, $f.RebuildsBeforeTarget + 1)) 30000
     & $Exe +send-keys "--target=$($f.Target)" 'echo rebuilt-t2891' Enter 2>$null | Out-Null
-    $shotF = Wait-Capture $f.Target
-    Assert "F8 the pane draws again ($(Get-LastPaneCaptureError))" ($null -ne $shotF)
+    $shotF = if ($fTargetRebuilt) { Wait-Capture $f.Target } else { $null }
+    Assert "F8 the target pane rebuilt and draws again ($(Get-LastPaneCaptureError))" `
+        ($fTargetRebuilt -and $null -ne $shotF)
     if ($shotF) {
+        # The first capture can be the pane's untinted startup frame while
+        # the brand-new context is still publishing its first full draw.
         $domF = Get-TestPaneDominantColor -Shot $shotF
+        Close-TestPaneCapture $shotF
+        for ($t = 0; $t -lt 8 -and -not (Test-PaneColorNear -Color $domF -R 0x40 -G 0x60 -B 0x20); $t++) {
+            Start-Sleep -Milliseconds 250
+            $shotF = Get-TestPaneCapture -Target $f.Target
+            if ($shotF) {
+                $domF = Get-TestPaneDominantColor -Shot $shotF
+                Close-TestPaneCapture $shotF
+            }
+        }
         Assert "F9 with its own tint #406020 (dominant $domF)" `
             (Test-PaneColorNear -Color $domF -R 0x40 -G 0x60 -B 0x20)
-        Close-TestPaneCapture $shotF
     }
     # The arm has two panes (the launch window and the target), and each
     # loses its own device: one wait line per lost pane, not one per 100ms poll.
@@ -366,6 +405,46 @@ try {
         ($lostF -gt 0 -and $waitsF -eq $lostF)
     Remove-Item env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS -ErrorAction SilentlyContinue
     Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_OOM -ErrorAction SilentlyContinue
+
+    # ========================================================================
+    "== H: a new window cannot probe WGL while another pane's reset settles (T4676)"
+    # The driver reports guilty in a different window. A fresh window must
+    # refuse promptly rather than probing WGL or blocking the UI for four seconds.
+    $env:GHOZTTY_GL_SIMULATE_RESET_AFTER = '3'
+    $env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS = '1500'
+    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
+    $hDir = Join-Path $root 'h'
+    New-Item -ItemType Directory -Force $hDir | Out-Null
+    $env:LOCALAPPDATA = $hDir
+    $hErr = Join-Path $hDir 'stderr.txt'
+    $hApp = Start-OnTestDesktop -Exe $Exe -Arguments @(
+        '--config-default-files=false', '--session-persistence=false',
+        '--macos-pane-glass=false', '--title=t4676-h') -StdErr $hErr
+    $hTop = Wait-TestWindow -ProcessId $hApp.Pid -Class 'GhozttyWindow' -TimeoutMs 30000
+    Assert 'H0 the loss was published before opening the next window' `
+        (Wait-Log $hErr 'graphics device lost \(simulated' 20000)
+    $hClock = [System.Diagnostics.Stopwatch]::StartNew()
+    $refusal = (& $Exe +new-window '--target=lostHnew' 2>&1 | ForEach-Object { $_.ToString() } | Out-String)
+    $hClock.Stop()
+    Assert 'H1 the new window is refused promptly with a retryable recovery message' `
+        ($hClock.ElapsedMilliseconds -lt 2500 -and $refusal -match 'graphics device recovering; retry the window after the reset settles')
+    Assert 'H2 the refused target has no orphaned window or name' ($null -eq (Get-Win 'lostHnew'))
+    $responsive = [System.Diagnostics.Stopwatch]::StartNew()
+    $listed = (& $Exe +list --json 2>$null | Out-String)
+    $responsive.Stop()
+    try { $treeH = $listed | ConvertFrom-Json } catch { $treeH = $null }
+    $validWindows = @(if ($null -ne $treeH) { $treeH.data.windows | Where-Object { $null -ne $_.tabs -and @($_.tabs).Count -gt 0 } })
+    Assert 'H3 an existing window remains in the responsive parsed listing' `
+        ($hTop -ne [IntPtr]::Zero -and $validWindows.Count -eq 1 -and
+            $responsive.ElapsedMilliseconds -lt 2500 -and -not $hApp.Process.HasExited)
+    $hRebuilt = Wait-LogCount $hErr 'graphics device rebuilt after' 1 30000
+    $retry = if ($hRebuilt) {
+        (& $Exe +new-window '--target=lostHnew' 2>&1 | ForEach-Object { $_.ToString() } | Out-String)
+    } else { 'no observed rebuild before retry deadline' }
+    $reopened = if ($hRebuilt) { Wait-Win 'lostHnew' } else { $null }
+    Assert "H4 the same name succeeds after observed recovery (reply: $($retry.Trim()))" `
+        ($hRebuilt -and $retry -notmatch 'graphics device recovering|failed' -and $null -ne $reopened)
+    Remove-Item env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS -ErrorAction SilentlyContinue
 
     # ========================================================================
     "== G: a reset that reads complete at once still waits; a late driver fault discards the context (T4040)"
@@ -402,9 +481,11 @@ try {
         ($iFirst -ge 0 -and $iFault -gt $iFirst -and $iWaitAgain -gt $iFault)
     Assert "G6 and the context was rebuilt again" $rebuiltG
     Assert "G7 the app stayed up throughout" ($g.App.Process -and -not $g.App.Process.HasExited)
+    $gTargetRebuilt = Wait-LogCount $g.Err 'graphics device rebuilt after' ([Math]::Max(3, $g.RebuildsBeforeTarget + 1)) 40000
     & $Exe +send-keys "--target=$($g.Target)" 'echo rebuilt-t4040' Enter 2>$null | Out-Null
-    $shotG = Wait-Capture $g.Target
-    Assert "G8 the pane draws again ($(Get-LastPaneCaptureError))" ($null -ne $shotG)
+    $shotG = if ($gTargetRebuilt) { Wait-Capture $g.Target } else { $null }
+    Assert "G8 the target pane rebuilt and draws again ($(Get-LastPaneCaptureError))" `
+        ($gTargetRebuilt -and $null -ne $shotG)
     if ($shotG) {
         $domG = Get-TestPaneDominantColor -Shot $shotG
         Assert "G9 with its own tint #604020 (dominant $domG)" `
@@ -433,7 +514,7 @@ try {
     Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_FAILURES -ErrorAction SilentlyContinue
     Remove-Item env:GHOZTTY_GL_SIMULATE_PRESENTER_RESET_AFTER -ErrorAction SilentlyContinue
     $d = Start-Arm 'd' '#204080'
-    Assert "D0 the arm's window came up" ($d.Top -ne [IntPtr]::Zero -and $null -ne $d.Win)
+    Assert "D0 the arm's window came up (reply: $($d.Reply))" ($d.Top -ne [IntPtr]::Zero -and $null -ne $d.Win)
     Test-PresenterRebuild -Arm $d -Label 'D' -LostLine 'window presenter: graphics device lost \(reported by a pane renderer\)' `
         -PaneLostLine 'graphics device lost \(simulated' -R 0x20 -G 0x40 -B 0x80
 
@@ -472,4 +553,4 @@ if ($script:failures -eq 0) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'gl-device-lost' -MinPass 74
+Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'gl-device-lost' -MinPass 79

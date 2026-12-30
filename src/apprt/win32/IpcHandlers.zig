@@ -754,7 +754,10 @@ pub fn openWindow(
         .background = !args.focus,
     }) catch |err| {
         log.warn("IPC new-window failed err={}", .{err});
-        return .{ .failed = "failed to create window" };
+        return .{ .failed = if (err == error.GraphicsDeviceRecovering)
+            "graphics device recovering; retry the window after the reset settles"
+        else
+            "failed to create window" };
     };
 
     // T1612: answer once the first pane's agent session is bound, so the

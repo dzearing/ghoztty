@@ -995,6 +995,7 @@ const Device = struct {
         if (self.lost) return;
         self.lost = true;
         self.loss = loss;
+        gl_robust.reportLoss(loss);
         self.attempts = 0;
         self.next_ms = null;
         self.lost_at_ms = std.time.milliTimestamp();
@@ -1166,6 +1167,7 @@ fn rebuild(self: *WindowPresenter, hdc: w32.HDC, live: *?Live, dev: *Device) voi
             const get = l.gl.resetStatus orelse break :status .none;
             break :status gl_robust.ResetStatus.fromGl(get());
         };
+        gl_robust.pollReset(status);
         switch (gl_robust.settle(dev.loss, status, waited)) {
             .wait => {
                 if (!dev.settle_logged) {
@@ -1184,8 +1186,14 @@ fn rebuild(self: *WindowPresenter, hdc: w32.HDC, live: *?Live, dev: *Device) voi
         }
     }
 
+    // A different window may still be resetting after this one settled.
+    // Poll without deleting the dead context or counting a failed attempt.
+    if (gl_robust.recovering()) {
+        dev.next_ms = std.time.milliTimestamp() + gl_robust.reset_settle_poll_ms;
+        return;
+    }
+
     _ = api.makeCurrent(null, null);
-    // Its names (the read framebuffer) are dropped with it.
     if (live.*) |l| _ = api.deleteContext(l.created.hglrc);
     live.* = null;
     self.context = null;
