@@ -1,0 +1,20 @@
+{
+    "guard":  "switch-exposure",
+    "script":  "test/win32/switch-exposure.ps1",
+    "generated":  "2026-12-30T14:00:27-08:00",
+    "commit":  "6cb183fcac",
+    "uncommitted":  [
+                        "test/win32/lib/SwitchExposure.ps1",
+                        "test/win32/switch-exposure.ps1"
+                    ],
+    "files":  {
+                  "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
+                  "test/win32/lib/SwitchExposure.ps1":  "6aecff61bbf2ce0f4e99997f14aaa30a8cd698a651e2e6359e0c9a3ae8321e95",
+                  "test/win32/switch-exposure.ps1":  "4a1a50efab890208f9bb2b277b0c693633d25969f4ce71fc5c7cc3e63b079dec"
+              },
+    "code":  {
+                 "test/win32/lib/FrameCapture.ps1":  "code1:dfb232802301a82c2524ddd5958e7de157fe3f93cba2fc89fe55e707f65d97b2",
+                 "test/win32/lib/SwitchExposure.ps1":  "code1:5e6b17ee5f62e71f0d785b3ddb34bab7eb51cb7a06055f5d2327026357bcdafd",
+                 "test/win32/switch-exposure.ps1":  "code1:6551072f74d99622c2d4cc69a3ab125d975ae6134862a3f69f577bf0e609e012"
+             }
+}

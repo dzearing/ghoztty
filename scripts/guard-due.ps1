@@ -7210,6 +7210,18 @@ $GuardTable = @(
             'src\apprt\win32\window_titles.zig'
         )
     },
+    # T4675: synthetic controls for the offline switch film scorer. This does
+    # not start a capture or certify the pixels displayed by the application.
+    [pscustomobject]@{
+        Name   = 'switch-exposure'
+        Script = 'test\win32\switch-exposure.ps1'
+        Stamp  = 'test\win32\switch-exposure.stamp.json'
+        Covers = @(
+            'test\win32\lib\FrameCapture.ps1',
+            'test\win32\lib\SwitchExposure.ps1',
+            'test\win32\switch-exposure.ps1'
+        )
+    },
     # What a single-window switch costs from a real sidebar click (T4643).
     # `switch-timing.ps1` is the only harness that clicks the all-windows list
     # round four workspaces and reads the hand-off and click-to-present timing

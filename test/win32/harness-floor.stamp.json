@@ -1,10 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-30T13:37:27-08:00",
-    "commit":  "1f5e81e4b6",
+    "generated":  "2026-12-30T14:34:24-08:00",
+    "commit":  "6cb183fcac",
     "uncommitted":  [
-                        "test/win32/gl-device-lost.ps1"
+                        "test/win32/lib/SwitchExposure.ps1",
+                        "test/win32/switch-exposure.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -386,6 +387,7 @@
                   "test/win32/lib/SkipAudit.ps1":  "74d79e19797e8aa1aa66043e3af367f5bb058e7c57196c26a0c8ccf30f020fef",
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
+                  "test/win32/lib/SwitchExposure.ps1":  "6aecff61bbf2ce0f4e99997f14aaa30a8cd698a651e2e6359e0c9a3ae8321e95",
                   "test/win32/lib/TestClient.ps1":  "2540c6af1c32c497f17c0e4fe04fc49480072ef7b54d464b12d0bd252897a3c5",
                   "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
                   "test/win32/lib/TestReachAudit.ps1":  "1cea2a2a4dd2d796a8ecc05877b2769421979d9d83b05111748b9044f3a0e452",
@@ -655,6 +657,7 @@
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
                   "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
+                  "test/win32/switch-exposure.ps1":  "4a1a50efab890208f9bb2b277b0c693633d25969f4ce71fc5c7cc3e63b079dec",
                   "test/win32/switch-timing.ps1":  "6d20002bc33ad042506d52ba619175a39534fdf3f48afb5fd2b077e919c2a6f8",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",
