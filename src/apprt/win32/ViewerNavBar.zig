@@ -1741,7 +1741,11 @@ fn wndProc(
             const id: u16 = @intCast(wparam & 0xFFFF);
             if (id == edit_id and code == w32.EN_KILLFOCUS) self.endEdit();
             if (id == edit_id and code == w32.EN_SETFOCUS) {
-                // However focus arrived, the control is what is on screen now.
+                // The native EDIT is a child of the bar, not the page: neither
+                // the host's WM_SETFOCUS nor WebView2 GotFocus sees this route.
+                // Update the owning pane without moving keyboard focus away
+                // from the EDIT or disturbing its address selection.
+                self.pane.becomeActivePane();
                 self.beginEdit();
                 // A KEYBOARD arrival (tab, palette command) should select all,
                 // and a click arrival is handled by noteClickDown/Up. The

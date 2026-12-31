@@ -4000,6 +4000,7 @@ $GuardTable = @(
             'src\apprt\win32\app_run.zig',
             'src\apprt\win32\window_wndproc.zig',
             'src\apprt\win32\ViewerPane.zig',
+            'src\apprt\win32\ViewerNavBar.zig',
             'src\apprt\win32\window_split_actions.zig'
         )
     },

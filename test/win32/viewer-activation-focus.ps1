@@ -202,6 +202,56 @@ try {
         (Get-TestWindowClass -Window ([IntPtr][int64](Get-TestFocusedWindow -Window $top))) -eq 'GhozttyTerminal' }) 'reverse: model and keyboard focus both return to terminal'
     Assert (Press-AtActualFocus $top 'v') 'reverse: typed at actual terminal keyboard focus'
     Assert (Wait-For { ((& $exe +read "--name=$termName" --lines=20 2>$null | Out-String) -match 'T4657[^\r\n]*v') }) 'reverse: terminal +read receives post-click key'
+    # T4662: the native address field is a separate focus route from the HTML
+    # input. The EDIT must retain both keyboard focus and its full selection
+    # while +list moves its selected-pane bit off the terminal sibling.
+    $nav = @(Get-TestChildWindows -Window ([IntPtr][int64]$hostPane.Hwnd) -Class 'GhozttyViewerNav' | Where-Object Visible)[0]
+    $edit = if ($nav) { @(Get-TestChildWindows -Window ([IntPtr][int64]$nav.Hwnd) -Class 'Edit')[0] } else { $null }
+    if (-not $edit) { Write-TestAssertedNothing -Reason 'viewer native address EDIT is missing' }
+    $navX = $nav.Left + [int]($nav.Width / 2)
+    $navY = $nav.Top + [int]($nav.Height / 2)
+    function AddressSelection {
+        $packed = [int64](Invoke-TestMessage -Window ([IntPtr][int64]$edit.Hwnd) -Message 0x00B0)
+        return @(($packed -band 0xffff), (($packed -shr 16) -band 0xffff))
+    }
+    foreach ($deactivated in @($true, $false)) {
+        $mode = if ($deactivated) { 'deactivated' } else { 'already active' }
+        Assert (Click $top $term $termX $termY) "address $mode`: terminal setup click"
+        Assert (Wait-For { (FocusedName) -eq $termName }) "address $mode`: terminal selected before address click"
+        $clicked = if ($deactivated) { Click-AwayAndBack $top $nav $navX $navY } else { Click $top $nav $navX $navY }
+        Assert $clicked "address $mode`: native field clicked without clicking page"
+        Assert (Wait-For { [int64](Get-TestFocusedWindow -Window $top) -eq [int64]$edit.Hwnd }) "address $mode`: EDIT owns actual keyboard focus"
+        $selText = [string](Get-TestControlText -Control ([IntPtr][int64]$edit.Hwnd))
+        $sel = @(AddressSelection)
+        Assert ($selText.Length -gt 0 -and $sel[0] -eq 0 -and $sel[1] -eq $selText.Length) "address $mode`: full address remains selected ($($sel[0])..$($sel[1]) of $($selText.Length))"
+        Assert (Wait-For { (FocusedName) -eq 'view' }) "address $mode`: +list selects viewer while EDIT has focus"
+        $pageBeforeType = [string](@(State | Where-Object name -eq 'view')[0].title)
+        Assert ($pageBeforeType -match '^typed=qz;focus=') "address $mode`: HTML input has nonempty typed=qz receipt before EDIT typing"
+        Assert (Press-AtActualFocus $top 'q') "address $mode`: type q at actual EDIT focus"
+        Assert (Wait-For { (Get-TestControlText -Control ([IntPtr][int64]$edit.Hwnd)) -eq 'q' }) "address $mode`: selection replaced in EDIT"
+        $pageAfterType = [string](@(State | Where-Object name -eq 'view')[0].title)
+        Assert ($pageAfterType -match '^typed=qz;focus=' -and $pageAfterType -eq $pageBeforeType) "address $mode`: HTML input kept its nonempty receipt without q"
+        $terminalAfterType = (& $exe +read "--name=$termName" --lines=20 2>$null | Out-String)
+        Assert ($terminalAfterType -match 'T4657[^\r\n]*v' -and $terminalAfterType -notmatch 'T4657[^\r\n]*vq') "address $mode`: terminal kept T4657v without q"
+        Assert (Send-TestKeys -Window $top -Target ([IntPtr][int64]$edit.Hwnd) -Key Escape) "address $mode`: Escape at EDIT"
+        Assert (Wait-For { (Get-TestControlText -Control ([IntPtr][int64]$edit.Hwnd)) -eq $selText }) "address $mode`: Escape restored the address"
+        Assert ((FocusedName) -eq 'view') "address $mode`: Escape leaves viewer selected"
+        Assert (Click $top $term $termX $termY) "address $mode`: reverse terminal click"
+        Assert (Wait-For { (FocusedName) -eq $termName -and
+            (Get-TestWindowClass -Window ([IntPtr][int64](Get-TestFocusedWindow -Window $top))) -eq 'GhozttyTerminal' }) "address $mode`: terminal model and keyboard focus restored"
+    }
+    # Keyboard route from viewer content: Ctrl+L must also select the pane
+    # without stealing focus back from the EDIT it opened.
+    Assert (Click $top $hostPane $cx $cy) 'address keyboard: viewer content clicked'
+    Assert (Wait-For { (FocusedName) -eq 'view' }) 'address keyboard: viewer selected before Ctrl+L'
+    $contentFocus = [IntPtr][int64](Get-TestFocusedWindow -Window $top)
+    Assert (Send-TestViewerChord -Window $top -Target $contentFocus -Modifiers @('ctrl') -Key L) 'address keyboard: Ctrl+L delivered to viewer'
+    Assert (Wait-For { [int64](Get-TestFocusedWindow -Window $top) -eq [int64]$edit.Hwnd }) 'address keyboard: Ctrl+L focused EDIT'
+    $keyboardSel = @(AddressSelection)
+    $keyboardText = [string](Get-TestControlText -Control ([IntPtr][int64]$edit.Hwnd))
+    Assert ($keyboardText.Length -gt 0 -and $keyboardSel[0] -eq 0 -and $keyboardSel[1] -eq $keyboardText.Length -and (FocusedName) -eq 'view') 'address keyboard: selection and viewer model survive Ctrl+L'
+    Assert (Click $top $term $termX $termY) 'address keyboard: return to terminal'
+    Assert (Wait-For { (FocusedName) -eq $termName }) 'address keyboard: terminal selected again'
     # Header is drawn in the top-level client's band immediately above the
     # viewer host. Aim at the label third, not the close or maximize buttons.
     $dpi = [int](Get-TestWindowDpi -Window $top)

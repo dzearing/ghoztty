@@ -1,16 +1,14 @@
 {
     "guard":  "viewer-split-width",
     "script":  "test/win32/viewer-split-width.ps1",
-    "generated":  "2026-12-30T20:00:55-08:00",
-    "commit":  "63390eced1",
+    "generated":  "2026-12-30T23:26:56-08:00",
+    "commit":  "c09c099ce4",
     "uncommitted":  [
-                        "src/apprt/win32/window_pane_handoff.zig",
-                        "src/apprt/win32/window_stack_slide.zig",
-                        "test/win32/viewer-split-width.ps1"
+                        "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_comp.zig":  "84e8bd99677be616ffce01efebecfd3af8dfadbd81e797d342d82ddc0147b621",
-                  "src/apprt/win32/ViewerPane.zig":  "76d44dbaa69924902e9f96356c081fbc52599ed55d7dd6fd6865c14905975ba3",
+                  "src/apprt/win32/ViewerPane.zig":  "9d373729b60bb5d1ae2542a81c067ef0f4c9dcba4634f3857dcc9a2fcf060866",
                   "src/apprt/win32/window_hero.zig":  "15029727d308b6d93925bb9a791dd9a9a389727001ce913dcacbca856f97b8ac",
                   "src/apprt/win32/window_layout.zig":  "a202ff814ba377c56039922abc055b2a04933573ccae2058beded43a28408f82",
                   "src/apprt/win32/window_pane_handoff.zig":  "bf8300eb075421a75a9d4ad6b85870d070a38130e8ed9c6b1fe83a6346e1ab90",

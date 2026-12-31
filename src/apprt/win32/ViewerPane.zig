@@ -7174,8 +7174,8 @@ fn onGotFocus(
 
 /// Make this pane its tab's active pane: relabel the tab after it (T92) and
 /// move the unfocused-split dim onto the pane the user left (T74). Shared by
-/// the host's `WM_SETFOCUS` and WebView2's `GotFocus` (T1809), because a click
-/// into the page reaches only the second. Idempotent.
+/// host WM_SETFOCUS, WebView2 GotFocus (T1809) and address EDIT focus (T4662).
+/// Idempotent.
 ///
 /// `heroOnPaneFocused` is deliberately NOT here: hero excludes viewers (T90g).
 ///
@@ -7190,7 +7190,7 @@ fn onGotFocus(
 /// it the active pane pointed every window-targeted verb (`+set-banner
 /// --target=<window>`) at a pane nobody can see. The pane's own tab, not the
 /// active one, for the reason App.zig's terminal arm gives (T249).
-fn becomeActivePane(self: *ViewerPane) void {
+pub fn becomeActivePane(self: *ViewerPane) void {
     const pv = self.pane_view orelse return;
     const win = self.parent_window;
     if (win.closing) return;

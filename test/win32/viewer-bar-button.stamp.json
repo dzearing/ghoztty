@@ -1,17 +1,17 @@
 {
     "guard":  "viewer-bar-button",
     "script":  "test/win32/viewer-bar-button.ps1",
-    "generated":  "2026-12-23T01:05:45-08:00",
-    "commit":  "2fa9d32562",
+    "generated":  "2026-12-30T23:31:28-08:00",
+    "commit":  "c09c099ce4",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_button_paint.zig"
+                        "src/apprt/win32/ViewerNavBar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_button.zig":  "e84172de1816580da44683206f2469736f4199bf9db94408cde64947a3562dff",
                   "src/apprt/win32/chrome_button_paint.zig":  "fcab8fe43350bb31979443a617c04e29e14038ea8a8a6ce95669f89791b99e22",
                   "src/apprt/win32/viewer_find.zig":  "2d1018fde968a349c12070c0c51b34590cd495f70b7000cc639e2627a118efc0",
                   "src/apprt/win32/ViewerFindBar.zig":  "85e94e4893f15d514f09d9972cb486c40165132568abdc3a501a432d21b5817c",
-                  "src/apprt/win32/ViewerNavBar.zig":  "10a9e2de884c9668877eb7bb530b97d8302f012fc10537a978a24e6dc5ed7880",
+                  "src/apprt/win32/ViewerNavBar.zig":  "265f327cbc372f1c60eb40bda699f5625a9e2cda0883abbe4c744690c7eec0a8",
                   "test/win32/lib/HoverCapture.ps1":  "fdb63098ca016597beab9d7dcf5214b0623e4c9190cd42af9735e7c34ed86ded",
                   "test/win32/viewer-bar-button.ps1":  "833409c25beb71be202d9847671dd3916ac570d4b62d299c99e24875a06e18a5"
               },

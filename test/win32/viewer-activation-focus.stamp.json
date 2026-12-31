@@ -1,21 +1,24 @@
 {
     "guard":  "viewer-activation-focus",
     "script":  "test/win32/viewer-activation-focus.ps1",
-    "generated":  "2026-12-29T21:49:20-08:00",
-    "commit":  "c674066c7d",
+    "generated":  "2026-12-30T23:13:28-08:00",
+    "commit":  "c09c099ce4",
     "uncommitted":  [
-                        "src/apprt/win32/app_run.zig"
+                        "src/apprt/win32/ViewerNavBar.zig",
+                        "src/apprt/win32/ViewerPane.zig",
+                        "test/win32/viewer-activation-focus.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/app_lifecycle.zig":  "f1262f280a5e53e9525380bdea4abaffd515d3752b40e7f101121e3a442e89c1",
                   "src/apprt/win32/app_run.zig":  "bdbf1620ec265309407b3c699da2fd6fd6d7161b7421fa91526e505a8d568f98",
-                  "src/apprt/win32/ViewerPane.zig":  "76d44dbaa69924902e9f96356c081fbc52599ed55d7dd6fd6865c14905975ba3",
+                  "src/apprt/win32/ViewerNavBar.zig":  "265f327cbc372f1c60eb40bda699f5625a9e2cda0883abbe4c744690c7eec0a8",
+                  "src/apprt/win32/ViewerPane.zig":  "9d373729b60bb5d1ae2542a81c067ef0f4c9dcba4634f3857dcc9a2fcf060866",
                   "src/apprt/win32/window_active.zig":  "3b5566d5c40a0a09d1b3c44c0dbc09c4e6fde3f7d6455e46da7e51123874b2f7",
                   "src/apprt/win32/window_split_actions.zig":  "2eb27de29ec546e4bbf3601fa508a79774e8a1e63db51b047176a2afa291bc25",
                   "src/apprt/win32/window_wndproc.zig":  "8ea3c0073b62f3b2f07d90606a8c3919961049eb2ebc2e4bce03d64bbac6f719",
-                  "test/win32/viewer-activation-focus.ps1":  "bd8a10180f46b503146b980b49f7b07d24a115185045b8dd45b6305a4d2514b1"
+                  "test/win32/viewer-activation-focus.ps1":  "5deb7afec039dc9685f410ff2ccd1f165de9ab7d05fbad250c29712aa55ed7a0"
               },
     "code":  {
-                 "test/win32/viewer-activation-focus.ps1":  "code1:58275c9cf649d23d426039f5a6c587ba37d2aeb8afc491bce0358f9584575e98"
+                 "test/win32/viewer-activation-focus.ps1":  "code1:92220d909aa8a4aa78706a8247e9fc0a4192a182769e7ef4db9b6da34e295fdf"
              }
 }
