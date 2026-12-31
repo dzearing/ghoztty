@@ -39,6 +39,13 @@
 # and the box is not the user's (T4182): a missed bar then is a SKIP naming
 # the display. -NegativeControl sets both bars to 1 us and MUST go red.
 #
+# T4690 regression: after each timed terminal, split and viewer switch, the
+# shared window must retain one visible sidebar with the same HWND. A cut-path
+# run must finish every switch without duplicating that sidebar or crashing.
+# Post-switch assertions happen after the timing sample and fade settle.
+# -PaneCut -Switches 12 launches only the Debug app with the cut seam and
+# stamps switch-timing-cut; the 20-switch default stays uncut and stamps only
+# switch-timing. The caller's environment is restored after launch.
 # Runs on the background test desktop; touches only repo zig-out* processes.
 param(
     [string]$ExePath,
@@ -47,6 +54,7 @@ param(
     [int]$PresentP90Ms = 50,
     [switch]$Budget,
     [switch]$NegativeControl,
+    [switch]$PaneCut = ($env:GHOZTTY_TEST_PANE_CUT -match '^[ \t\r\n]*(1|true|on)[ \t\r\n]*$'),
     [string]$KeepLog,
     [switch]$Interactive
 )
@@ -76,6 +84,9 @@ if (-not (Test-Path $exe)) {
 $mode = Get-GhozttyBuildMode -Exe $exe
 $release = $mode -ne 'Debug'
 Write-Host "  build: $exe (mode $mode)"
+if ($PaneCut -and $release) {
+    Write-TestAssertedNothing -Reason '-PaneCut requires a Debug build' -Label 'switch-timing'
+}
 if ($release) {
     [void](Set-GhozttyTestIsolation -Tag 'swt' -ReleaseSandbox)
 } else {
@@ -143,9 +154,18 @@ $displaySeen.Add((Get-DisplayState))
 $env:GHOZTTY_SIDEBAR_GEOMETRY_LOG = '1'
 
 try {
-    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -AllowReleaseBuild:$release -Arguments @(
-        '--config-default-files=false', '--session-persistence=false', '--background=#101014',
-        '--macos-window-mode=single', '--macos-pane-sidebar=expanded', '--macos-pane-header=false')
+    # Honor the original environment-only control as well as -PaneCut.
+    # Only the app needs the override, not subsequent helpers or the caller.
+    $savedPaneCut = [Environment]::GetEnvironmentVariable('GHOZTTY_TEST_PANE_CUT', 'Process')
+    try {
+        if ($PaneCut) { $env:GHOZTTY_TEST_PANE_CUT = '1' }
+        else { Remove-Item Env:GHOZTTY_TEST_PANE_CUT -ErrorAction SilentlyContinue }
+        $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -AllowReleaseBuild:$release -Arguments @(
+            '--config-default-files=false', '--session-persistence=false', '--background=#101014',
+            '--macos-window-mode=single', '--macos-pane-sidebar=expanded', '--macos-pane-header=false')
+    } finally {
+        [Environment]::SetEnvironmentVariable('GHOZTTY_TEST_PANE_CUT', $savedPaneCut, 'Process')
+    }
     if (-not $app -or ($app.Process -and $app.Process.HasExited)) {
         Write-TestAssertedNothing -Reason 'the GUI did not come up' -Label 'switch-timing'
     }
@@ -173,7 +193,17 @@ try {
     $tops = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyWindow' | Where-Object { $_.Visible })
     Assert ($tops.Count -eq 1) "setup: one window on screen in single-window mode ($($tops.Count))"
 
-    function Sidebar { return @(Get-TestChildWindows -Window $shared -Class 'GhozttyPaneSidebar' | Where-Object { $_.Visible }) | Select-Object -First 1 }
+    function Visible-Sidebars { return @(Get-TestChildWindows -Window $shared -Class 'GhozttyPaneSidebar' | Where-Object { $_.Visible }) }
+    $script:sidebarHwnd = 0
+    function Assert-Sidebar([string]$visit) {
+        $visible = @(Visible-Sidebars)
+        Assert ($visible.Count -eq 1) "$visit`: exactly one visible sidebar ($($visible.Count))"
+        if ($visible.Count -eq 1) {
+            if ($script:sidebarHwnd -eq 0) { $script:sidebarHwnd = $visible[0].Hwnd }
+            Assert ($visible[0].Hwnd -eq $script:sidebarHwnd) "$visit`: the same sidebar remains attached to the shared window ($($visible[0].Hwnd))"
+        }
+    }
+    function Sidebar { return @(Visible-Sidebars) | Select-Object -First 1 }
     function Click-At([int]$x, [int]$y) {
         $sb = Sidebar
         if (-not $sb) { return $false }
@@ -221,6 +251,7 @@ try {
     }
     for ($k = 0; $k -lt $order.Count; $k++) { if (-not ($gOf.Values -contains $k)) { $gOf['A'] = $k } }
     Assert ($order.Count -eq 4 -and $gOf.Count -eq 4) "setup: four workspaces on the list, each found ($($order -join ' | '))"
+    Assert-Sidebar 'setup'
 
     # One switch: click the target's header, read the three lines it logs.
     $script:samples = @()
@@ -230,8 +261,13 @@ try {
         if (-not $hd) { Write-Host "  no header for $who (g$($gOf[$who])) on: $ln"; return $false }
         $mark = Log-Count
         if (-not (Click-At $hd.X $hd.Y)) { Write-Host "  click on $who not delivered"; return $false }
+        $intent = Last-Line $mark 'workspace switch from the sidebar name=' 4000
+        $targetName = if ($who -eq 'A') { 'window-[0-9]+' } else { [regex]::Escape($who.ToLowerInvariant()) }
+        Assert ($intent -match "workspace switch from the sidebar name=$targetName(?:\s|$)") "switch to $who`: sidebar click selected the requested workspace"
         $tm = Last-Line $mark 'workspace switch timing click_to_commit_us=' 4000
         if (-not $tm) { Write-Host "  no switch timing line after clicking $who"; return $false }
+        $adopted = Last-Line $mark 'workspace adopted the window name=' 200
+        Assert ($adopted -match "workspace adopted the window name=$targetName(?:\s|$)") "switch to $who`: requested workspace took the window"
         $ho = Last-Line $mark 'workspace hand-off surrender_us=' 200
         $st = Last-Line $mark 'workspace hand-off steps ' 200
         $s = [ordered]@{ To = $who; Scored = $scored; Total = -1; Present = -1; Commit = -1; Fade = 0; Steps = '' }
@@ -242,8 +278,10 @@ try {
         if ($st -match 'hand-off steps (.*)$') { $s.Steps = $Matches[1] }
         $script:samples += , ([pscustomobject]$s)
         Write-Host ("  {0} {1,-3} total_us={2,6} click_to_commit_us={3,6} click_to_present_us={4,6}" -f $(if ($scored) { 'switch' } else { 'warmup' }), $who, $s.Total, $s.Commit, $s.Present)
+        Assert ($s.Total -ge 0 -and $s.Commit -ge 0 -and $s.Present -ge 0 -and [bool]$st) "switch to $who`: hand-off completed with timing and steps"
         # settle: the product's cross-fade (pane_fade_ms) runs out before the next click; a late one only times the next switch with a fade in flight
         Start-Sleep -Milliseconds ([math]::Max(400, $s.Fade + 250))
+        Assert-Sidebar "after $who"
         return $true
     }
 
@@ -263,6 +301,15 @@ try {
     $displaySeen.Add((Get-DisplayState))
     Assert ($done -eq $Switches) "every one of $Switches sidebar clicks switched and was timed ($done)"
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'no crash across the switches'
+    $fadeStarts = @(Log-Lines | Where-Object { $_ -match 'workspace pane cross-fade started' }).Count
+    Write-Host "  workspace pane cross-fade starts: $fadeStarts"
+    if ($PaneCut) {
+        Assert ($fadeStarts -eq 0) "pane-cut branch selected: no workspace pane cross-fade started ($fadeStarts)"
+    } elseif ($fadeStarts -eq 0) {
+        # Animation effects may be disabled. The timing and ownership checks
+        # still apply, but this run cannot serve as the animated A/B control.
+        Write-Host '  No animated comparison: the default path did not start a fade.'
+    }
 
     $scored = @($script:samples | Where-Object { $_.Scored -and $_.Total -ge 0 -and $_.Present -ge 0 })
     $tot = [double[]]@($scored | ForEach-Object { $_.Total })
@@ -287,7 +334,7 @@ try {
         }
     } else {
         Write-Host "  (debug build: the $TotalP90Ms/$PresentP90Ms ms bar is the release build's; pass -ExePath to a release prefix, or -Budget)"
-        Assert ($tP90 -gt 0 -and $pP90 -gt 0) "every scored switch carried both timings ($($scored.Count) of $Switches)"
+        Assert ($scored.Count -eq $Switches -and $tP90 -gt 0 -and $pP90 -gt 0) "every scored switch carried both timings ($($scored.Count) of $Switches)"
     }
 
     Complete-TestBody
@@ -304,16 +351,22 @@ try {
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)
-if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
+$background = -not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1'
+if ($background) {
     $leaked = @($script:GhozttyTestDesktopPids | Where-Object { $fgSeen -contains $_ })
     Assert ($leaked.Count -eq 0) "no test-desktop app ever became foreground on the interactive desktop (saw $($leaked -join ','))"
 }
 
-# --- stamp (T783): only a bare run of this checkout's own build ----------
+# --- distinct default/cut stamps: only clean runs of this Debug build -----
 $own = [string]::Equals([IO.Path]::GetFullPath($exe), [IO.Path]::GetFullPath($ownExe), [StringComparison]::OrdinalIgnoreCase)
-if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and $own -and $Switches -eq 20 -and (Test-TestBodyComplete)) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
-        update -Guard switch-timing -Repo $repo 2>&1 | ForEach-Object { Write-Host "  $_" }
+if ($background -and $script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and -not $Budget -and $own -and -not $release -and (Test-TestBodyComplete)) {
+    if ($PaneCut -and $Switches -eq 12) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
+            update -Guard switch-timing-cut -Repo $repo 2>&1 | ForEach-Object { Write-Host "  $_" }
+    } elseif (-not $PaneCut -and $Switches -eq 20) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
+            update -Guard switch-timing -Repo $repo 2>&1 | ForEach-Object { Write-Host "  $_" }
+    }
 } elseif (-not $own) { Write-Host "  NOT STAMPED (-ExePath $exe is not this checkout's zig-out build)" }
 
 Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'switch-timing'

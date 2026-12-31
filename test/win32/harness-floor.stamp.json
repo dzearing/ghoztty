@@ -1,13 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-30T18:29:20-08:00",
-    "commit":  "199780d49b",
+    "generated":  "2026-12-30T19:37:29-08:00",
+    "commit":  "d8b845774b",
     "uncommitted":  [
-                        "test/win32/lib/SwitchFilm.ps1",
-                        "test/win32/lib/SwitchFilmLive.ps1",
-                        "test/win32/lib/TestDesktop.ps1",
-                        "test/win32/switch-exposure.ps1"
+                        "test/win32/switch-timing.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -662,7 +659,7 @@
                   "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
                   "test/win32/switch-exposure.ps1":  "056dafb841e4d7735c732c542bd4feaca55af3f087978b844776b9d37bfe7518",
-                  "test/win32/switch-timing.ps1":  "6d20002bc33ad042506d52ba619175a39534fdf3f48afb5fd2b077e919c2a6f8",
+                  "test/win32/switch-timing.ps1":  "869e09d88db949725e1af3a5024a3f4d29f46ec4fb80afdf47b385cf4f31e37a",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",
                   "test/win32/tab-overview-action.ps1":  "9a71b7b9d7143020b74b002d289226c3475b2d062c50cea5102e859e4c452733",

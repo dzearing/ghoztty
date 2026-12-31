@@ -1,17 +1,17 @@
 {
     "guard":  "switch-timing",
     "script":  "test/win32/switch-timing.ps1",
-    "generated":  "2026-12-28T22:00:02-08:00",
-    "commit":  "28faa00367",
+    "generated":  "2026-12-30T19:42:29-08:00",
+    "commit":  "d8b845774b",
     "uncommitted":  [
-                        "src/apprt/win32/handoff_profile.zig"
+                        "test/win32/switch-timing.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/handoff_profile.zig":  "1bc85f5e8bfbf0ed7fa1243f57df350d9cb736676833a3b8e0a2488557aa6317",
                   "src/apprt/win32/switch_timing.zig":  "52cbb94eba1e1a6b40ab4491b53138759c17c4de82f83d8a95b524b6a748e235",
-                  "test/win32/switch-timing.ps1":  "6d20002bc33ad042506d52ba619175a39534fdf3f48afb5fd2b077e919c2a6f8"
+                  "test/win32/switch-timing.ps1":  "869e09d88db949725e1af3a5024a3f4d29f46ec4fb80afdf47b385cf4f31e37a"
               },
     "code":  {
-                 "test/win32/switch-timing.ps1":  "code1:7ff851e82bb978edb2b4fa14a9b06237ec0811b6769f0449eca755216b201df7"
+                 "test/win32/switch-timing.ps1":  "code1:74330fb5bd69750d2191d997d96fe455db39dff271ec137c9552cd179380e00e"
              }
 }

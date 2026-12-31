@@ -1,14 +1,10 @@
 {
     "guard":  "button-component",
     "script":  "test/win32/button-component-audit.ps1",
-    "generated":  "2026-12-30T15:41:32-08:00",
-    "commit":  "8652114597",
+    "generated":  "2026-12-30T19:19:21-08:00",
+    "commit":  "d8b845774b",
     "uncommitted":  [
-                        "src/apprt/win32/app_launch.zig",
-                        "src/apprt/win32/app_surface_wndproc.zig",
-                        "src/apprt/win32/Surface.zig",
-                        "src/apprt/win32/terminal_link.zig",
-                        "src/apprt/win32/terminal_link_target.zig"
+                        "src/apprt/win32/window_pane_handoff.zig"
                     ],
     "files":  {
                   "scripts/button-paint-baseline.json":  "41244845a56c3c18f86cf84bcfb8e9cff2042bba45912c1de7f5a984dff64267",
@@ -606,7 +602,7 @@
                   "src/apprt/win32/window_memory.zig":  "5525d3e747fd7a5e272f8de1c82754c9139652ccefa7a51f71efbe30a9452d3a",
                   "src/apprt/win32/window_mode.zig":  "00649db1d8e0a4eb9f1f0dee317e7fb4bf8370526eff8c695a59265f00613308",
                   "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",
-                  "src/apprt/win32/window_pane_handoff.zig":  "ef79c4d9264d1422fad6db53e59bb6f9cea3fc55e03a042f4722f927db727bf0",
+                  "src/apprt/win32/window_pane_handoff.zig":  "cb4284f618b18a363d4811ffb1653e09e974c71e7b28e154021c720993dbdbd4",
                   "src/apprt/win32/window_pane_header.zig":  "d0d7be8101fa2756e0d5def27bc9b7a2d1575c8cb4e0151a25b2ffb538651c21",
                   "src/apprt/win32/window_pane_header_cmds.zig":  "93c0baaede26ecc9602acfde4e8c9d06ac575b4ee15ebc5bf5918366ebf9559e",
                   "src/apprt/win32/window_pane_sidebar.zig":  "797c5242b6f0d25adb94472ad2828128c39e83d090be8374ae1aebd448f8034d",

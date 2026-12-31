@@ -96,12 +96,12 @@ pub fn adoptPane(view: *PaneView, dest: *Window) void {
 /// Every timer this controller arms on its top-level HWND. A surrendered
 /// window's pending timers would otherwise fire into the adopter.
 pub const window_timer_ids = [_]usize{
-    HERO_SNAP_TIMER_ID,      HERO_ANIM_TIMER_ID,         TAB_TIP_TIMER_ID,
-    TAB_DWELL_TIMER_ID,      FOCUS_GLOW_TIMER_ID,        BUSY_LIGHT_TIMER_ID,
-    SIDEBAR_SYNC_TIMER_ID,   FULLSCREEN_POLL_TIMER_ID,   STACK_SLIDE_TIMER_ID,
-    DRAG_QUIET_TIMER_ID,     COMP_DRAG_TIMER_ID,         RESIZE_TRACE_FLUSH_TIMER_ID,
-    SIZE_BURST_TIMER_ID,     HELD_TITLE_TIMER_ID,        RESIZE_OVERLAY_TIMER_ID,
-    DESK_FADE_TIMER_ID,      chrome_comp.IdleTrim.timer_id, HEADER_SLOT_TIMER_ID,
+    HERO_SNAP_TIMER_ID,    HERO_ANIM_TIMER_ID,            TAB_TIP_TIMER_ID,
+    TAB_DWELL_TIMER_ID,    FOCUS_GLOW_TIMER_ID,           BUSY_LIGHT_TIMER_ID,
+    SIDEBAR_SYNC_TIMER_ID, FULLSCREEN_POLL_TIMER_ID,      STACK_SLIDE_TIMER_ID,
+    DRAG_QUIET_TIMER_ID,   COMP_DRAG_TIMER_ID,            RESIZE_TRACE_FLUSH_TIMER_ID,
+    SIZE_BURST_TIMER_ID,   HELD_TITLE_TIMER_ID,           RESIZE_OVERLAY_TIMER_ID,
+    DESK_FADE_TIMER_ID,    chrome_comp.IdleTrim.timer_id, HEADER_SLOT_TIMER_ID,
 };
 
 /// The state that belongs to the top-level HWND, not to the workspace on it:
@@ -349,8 +349,8 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
 
     // The owned chrome children: the adopter makes its own, except the
     // sidebar, which stays on show and goes to the adopter (T4606).
-    bound.sidebar = self.sidebar;
-    self.sidebar = null;
+    // Keep the sidebar attached until this controller loses the HWND below:
+    // hiding/reparenting panes can re-enter sidebar sync while hwnd is live.
     if (self.grab_handle) |gh| {
         gh.destroy();
         self.grab_handle = null;
@@ -391,6 +391,10 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     if (keep) |p| p.reparent(park);
     prof.lap(.s_presenter);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
+    // Transfer only after the last pane/host callback, next to disassociation:
+    // no sync can recreate a sidebar on this workspace between these steps.
+    bound.sidebar = self.sidebar;
+    self.sidebar = null;
     self.hwnd = null;
     self.is_fullscreen = false;
     self.saved_placement = null;
@@ -564,8 +568,8 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     const painted = adopt_redraw.redraw(hwnd);
     prof.lap(.a_redraw);
     log.info("workspace hand-off redraw top_us={d} children_us={d} own={d} foreign={d} hidden={d} slowest_us={d} slowest={s}", .{
-        painted.top_us,       painted.children_us, painted.own,              painted.foreign,
-        painted.hidden,       painted.slowest_us,  painted.slowestClass(),
+        painted.top_us, painted.children_us, painted.own,            painted.foreign,
+        painted.hidden, painted.slowest_us,  painted.slowestClass(),
     });
     var paint_buf: [384]u8 = undefined;
     log.info("workspace hand-off paint {s}", .{prof.paint.format(&paint_buf)});

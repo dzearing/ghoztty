@@ -7242,6 +7242,21 @@ $GuardTable = @(
             'test\win32\switch-timing.ps1'
         )
     },
+    # T4690: the 12-switch Debug pane-cut regression must keep one stable,
+    # working sidebar across terminal, split and viewer workspace visits.
+    # This is separate from the default timing run and its stamp.
+    [pscustomobject]@{
+        Name    = 'switch-timing-cut'
+        Script  = 'test\win32\switch-timing.ps1'
+        RunArgs = '-PaneCut -Switches 12'
+        Stamp   = 'test\win32\switch-timing-cut.stamp.json'
+        Covers  = @(
+            'test\win32\switch-timing.ps1',
+            'src\apprt\win32\window_pane_handoff.zig',
+            'src\apprt\win32\window_pane_sidebar.zig',
+            'src\apprt\win32\pane_layer_fade.zig'
+        )
+    },
     # Restart Pane with Shell (T3752, child of T3735). `restart-pane.ps1` is
     # the only harness that swaps a live pane's shell and reads back that the
     # pane kept its id and name while its process and session changed, and
