@@ -5022,6 +5022,29 @@ Assert 'MR11 list classifies windows by Get-LoopWindowRole' ($mkSrc -match 'Get-
 Assert 'MR12 claim keeps a user''s title instead of reading MARK FAILED' ($mkSrc -match 'Test-UserRenamedRefusal \$first')
 Assert 'MR13 watchdog re-entry accepts the window holding the lock''s pane' ($mrDog -match 'Get-LoopLockOwnerPane -LockPath \$LockPath' -and $mrDog -match "lib\\LoopMark\.ps1")
 
+# --- FR: a pane the user took over is never the re-entry target (T4697) ------
+# 2026-12-31: the user typed into the loop's pane, T1482 judged it theirs, and
+# the T2966 rule (lock owner's pane = ours) then handed the same window back,
+# so the re-entry focused it and opened nothing. Runs the shipped function.
+$frAst = [System.Management.Automation.Language.Parser]::ParseInput($mrDog, [ref]$null, [ref]$null)
+$frFn = $frAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Resolve-ReentryTarget' }, $true)
+$frRun = {
+    param($FnText, $Title, $Owner, $Foreign)
+    $WindowTarget = 'main'; $Lane = 'a'; $LockPath = 'unused'
+    $frJson = @{ data = @{ windows = @(@{ target = 'main'; title = $Title; panes = @(@{ id = $Owner }) }) } } | ConvertTo-Json -Depth 8
+    function Log($m) { }
+    function Invoke-Ghoztty($a) { return @{ Code = 0; Out = $frJson; Err = '' } }
+    function Get-LoopLaneMarker($l) { return '[go-loop]' }
+    function Get-LoopLockOwnerPane($LockPath) { return $Owner }
+    . ([scriptblock]::Create($FnText))
+    if ($Foreign) { Resolve-ReentryTarget -ForeignPane $Foreign } else { Resolve-ReentryTarget }
+}
+$frText = $frFn.Extent.Text
+Assert 'FR1 the lock owner''s renamed window, taken over by the user: opens beside it' ((& $frRun $frText 'my chat' $mrOwner $mrOwner) -eq 'main-loop')
+Assert 'FR2 same while the loop marker is still on the title' ((& $frRun $frText '[go-loop] x' $mrOwner $mrOwner) -eq 'main-loop')
+Assert 'FR3 not taken over: the renamed window is still the loop''s (T2966)' ((& $frRun $frText 'my chat' $mrOwner '') -eq 'main')
+Assert 'FR4 the re-entry passes the foreign pane' ($mrDog -match 'Resolve-ReentryTarget -ForeignPane \$foreignPane')
+
 # --- cleanup --------------------------------------------------------------
 Kill-Sleepers
 Stop-DebugGhoztty

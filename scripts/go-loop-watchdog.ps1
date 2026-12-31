@@ -550,7 +550,12 @@ function Test-PaneExists($paneId) {
 # whose session has not claimed yet is unmarked, and a rearm must focus it
 # rather than open a second one). A `+list` that cannot be read keeps the
 # configured name: that is the pre-T2663 behavior, never a worse one.
-function Resolve-ReentryTarget {
+#
+# -ForeignPane (T4697): the pane this tick just judged to be the user's own
+# session (T1482). Its window is never the re-entry's, even though the lock
+# still names that pane: on 2026-12-31 the T2966 rule below handed `main` back
+# for it, so `+new-window` only focused the user's window and exited 0, twice.
+function Resolve-ReentryTarget([string]$ForeignPane = '') {
     $r = $null
     try { $r = Invoke-Ghoztty @('+list', '--json') } catch { $r = $null }
     if (-not $r -or $r.Code -ne 0) { return $WindowTarget }
@@ -560,6 +565,11 @@ function Resolve-ReentryTarget {
     foreach ($w in @($j.data.windows | ForEach-Object { $_ })) {
         if ([string]$w.target -ne $WindowTarget) { continue }
         $title = [string]$w.title
+        if ($ForeignPane -and (ConvertTo-Json $w -Depth 12 -Compress) -match [regex]::Escape($ForeignPane)) {
+            $alt = "$WindowTarget-loop"
+            Log "  re-entry target '$WindowTarget' holds pane $ForeignPane, which is the user's session now - opening as '$alt' instead (T4697)"
+            return $alt
+        }
         if ($title.StartsWith($marker, [StringComparison]::Ordinal)) { return $WindowTarget }
         # T2966: a window the USER renamed is still the loop's when it holds the
         # pane the lock names - re-enter it rather than open a second window.
@@ -1358,7 +1368,7 @@ function Invoke-Tick {
         return 'launch-app'
     }
     if ($DryRun) { return 'new-window' }
-    $target = Resolve-ReentryTarget
+    $target = Resolve-ReentryTarget -ForeignPane $foreignPane
     $r = Invoke-Ghoztty @('+new-window', "--target=$target", "--working-directory=$Repo", "--command=$shim")
     Log "  new-window exit=$($r.Code) $($r.Out)"
     Add-Ineffective $turnKey $blocker
