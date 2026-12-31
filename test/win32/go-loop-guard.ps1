@@ -5044,6 +5044,21 @@ Assert 'FR1 the lock owner''s renamed window, taken over by the user: opens besi
 Assert 'FR2 same while the loop marker is still on the title' ((& $frRun $frText '[go-loop] x' $mrOwner $mrOwner) -eq 'main-loop')
 Assert 'FR3 not taken over: the renamed window is still the loop''s (T2966)' ((& $frRun $frText 'my chat' $mrOwner '') -eq 'main')
 Assert 'FR4 the re-entry passes the foreign pane' ($mrDog -match 'Resolve-ReentryTarget -ForeignPane \$foreignPane')
+# The shipped branch that leaves a working lock owner alone, run with stubs.
+$frIf = $frAst.Find({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and
+    $n.Clauses[0].Item1.Extent.Text -match "'foreign'" -and $n.Clauses[0].Item1.Extent.Text -match 'Test-PaneProducing' }, $true)
+$frHold = {
+    param($IfText, $Alive, $Producing, $LockPane)
+    $ident = @{ Verdict = 'foreign' }; $ownerAlive = $Alive; $paneId = 'P1'; $lock = @{ pane_id = $LockPane }
+    function Log($m) { }
+    function Test-PaneProducing($p) { return $Producing }
+    $r = & ([scriptblock]::Create('param($ident,$ownerAlive,$paneId,$lock)' + "`n" + $IfText)) $ident $ownerAlive $paneId $lock
+    if ($r) { [string]$r } else { 'falls through' }
+}
+$frIfText = if ($frIf) { $frIf.Extent.Text } else { '' }
+Assert 'FR5 taken over, holding the lock and working: left alone' ((& $frHold $frIfText $true $true 'P1') -eq 'none')
+Assert 'FR6 taken over and idle: still re-enters' ($frIf -and (& $frHold $frIfText $true $false 'P1') -eq 'falls through')
+Assert 'FR7 the lock is another pane''s: still re-enters' ($frIf -and (& $frHold $frIfText $true $true 'P2') -eq 'falls through')
 
 # --- cleanup --------------------------------------------------------------
 Kill-Sleepers

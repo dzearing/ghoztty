@@ -1184,6 +1184,14 @@ function Invoke-Tick {
         $ident = Get-LoopPidSessionVerdict -ClaudePid $claudePid `
             -SessionsDir $ClaudeSessionsDir -ProjectsRoot $ClaudeProjectsRoot
         Log "pane $paneId session=$($ident.Verdict) (claude pid=$claudePid from $pidFrom): $($ident.Why)"
+        # T4697: the user typed into the pane, but its session still holds the
+        # lock and is working. A second loop could not claim that lock, so a
+        # window for it only pops up and closes again (2026-12-31: 13:48, 14:10
+        # and 14:32, over a session busy with what the user had asked for).
+        if ($ident.Verdict -eq 'foreign' -and $ownerAlive -and $lock.pane_id -eq $paneId -and (Test-PaneProducing $paneId)) {
+            Log "pane $paneId is the user's session now, but it holds the lock and is still working; leaving it alone (T4697)"
+            return 'none'
+        }
         if ($ident.Verdict -eq 'foreign') {
             Log ("NOT THE LOOP'S: pane $paneId now holds somebody else's session ($($ident.Why)) - " +
                  'typing nothing into it; re-entering in a window of its own instead (T1482)')
