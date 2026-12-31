@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-30T20:20:44-08:00",
-    "commit":  "63390eced1",
+    "generated":  "2026-12-30T21:20:11-08:00",
+    "commit":  "660b023b46",
     "uncommitted":  [
 
                     ],
@@ -233,7 +233,7 @@
                   "src/apprt/win32/app_surface_wndproc.zig":  "61bcb073c9516599438510daa6b1e360bb940197eaa2022bb78b5f02f689e657",
                   "src/apprt/win32/app_update_apply.zig":  "debdaf267b51d6d3c28c3decb569cb3675ee20c4ac89472a4759864fd605c915",
                   "src/apprt/win32/app_update_check.zig":  "35fbf7075cfd408c0ad53eac39e532a59ddf95b2c0e492548c5f092f785c8fb7",
-                  "src/apprt/win32/app_workspace.zig":  "77fb3bb56c1043fe84350ab686c42ea3e35ee50f978568c0442e69ffcfec1992",
+                  "src/apprt/win32/app_workspace.zig":  "572a66893b19658683cb43174760677d677825defae0360c4e12938d685504b0",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
                   "src/apprt/win32/ArpOrphanSweep.zig":  "3295d5fca3c5565f34acf4cbaf8a236ee6b3cef78d5042a884b00c9e6a8c9660",
                   "src/apprt/win32/backdrop_pool.zig":  "ff650a9b868bd90fedcde062d92dcb9cb9b4e14dc0109267b5f8a06dc7e5bd96",

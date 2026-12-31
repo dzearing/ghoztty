@@ -451,14 +451,12 @@ pub fn gotoWorkspaceTab(self: *App, window: *Window, raw: c_int) bool {
 
 /// Put a PARKED workspace on show on the next loop turn rather than now
 /// (T3182): a click on its row in the pane sidebar's all-windows list. The
-/// hand-off destroys the sidebar of the workspace that surrenders the window
-/// - the very sidebar whose window procedure is handling the click - so the
-/// switch waits for that procedure to return. The latest request wins.
+/// hand-off transfers sidebar ownership, so it must wait until the sidebar's
+/// click callback has returned. The latest request wins; each request posts a
+/// wake so a lost message cannot strand it. Extra wakes see a cleared slot.
 /// Pointers are re-checked before use, never trusted.
 pub fn showWorkspaceLater(self: *App, window: *Window, pane: ?*PaneView) void {
-    const first = self.pending_show == null;
     self.pending_show = .{ .window = window, .pane = pane, .clicked_qpc = switch_timing.nowQpc() };
-    if (!first) return;
     const msg = self.msg_hwnd orelse {
         self.performPendingShow();
         return;
@@ -594,6 +592,59 @@ pub fn forgetWorkspace(self: *App, window: *Window) void {
         return;
     };
     self.workspaces.didLoadWindow(next);
+}
+
+test "T4656: a lost workspace wake does not strand a later destination" {
+    const testing = std.testing;
+    const hwnd = w32.CreateWindowExW(
+        0,
+        std.unicode.utf8ToUtf16LeStringLiteral("STATIC"),
+        std.unicode.utf8ToUtf16LeStringLiteral(""),
+        0,
+        0,
+        0,
+        0,
+        0,
+        w32.HWND_MESSAGE,
+        null,
+        null,
+        null,
+    ) orelse return error.Win32Error;
+    // Only this private HWND's show messages are drained; never pump the app.
+    defer {
+        var leftover: w32.MSG = undefined;
+        while (w32.PeekMessageW(&leftover, hwnd, WM_APP_SHOW_WORKSPACE, WM_APP_SHOW_WORKSPACE, w32.PM_REMOVE) != 0) {}
+        _ = w32.DestroyWindow(hwnd);
+    }
+
+    // These are identity-only destinations. If posting fails and synchronously
+    // falls back to performPendingShow, the empty list rejects them safely.
+    const app = try testing.allocator.create(App);
+    defer testing.allocator.destroy(app);
+    app.msg_hwnd = hwnd;
+    app.pending_show = null;
+    app.windows = .empty;
+    const first = try testing.allocator.create(Window);
+    defer testing.allocator.destroy(first);
+    const second = try testing.allocator.create(Window);
+    defer testing.allocator.destroy(second);
+
+    app.showWorkspaceLater(first, null);
+    try testing.expect(app.pending_show != null);
+    try testing.expect(app.pending_show.?.window == first);
+    var wake: w32.MSG = undefined;
+    try testing.expect(w32.PeekMessageW(&wake, hwnd, WM_APP_SHOW_WORKSPACE, WM_APP_SHOW_WORKSPACE, w32.PM_REMOVE) != 0);
+    try testing.expect(wake.hwnd == hwnd);
+    try testing.expectEqual(WM_APP_SHOW_WORKSPACE, wake.message);
+    // The first REAL wake was removed without dispatch; pending_show remains.
+    try testing.expectEqual(@as(i32, 0), w32.PeekMessageW(&wake, hwnd, WM_APP_SHOW_WORKSPACE, WM_APP_SHOW_WORKSPACE, w32.PM_NOREMOVE));
+
+    app.showWorkspaceLater(second, null);
+    try testing.expect(app.pending_show != null);
+    try testing.expect(app.pending_show.?.window == second);
+    try testing.expect(w32.PeekMessageW(&wake, hwnd, WM_APP_SHOW_WORKSPACE, WM_APP_SHOW_WORKSPACE, w32.PM_REMOVE) != 0);
+    try testing.expect(wake.hwnd == hwnd);
+    try testing.expectEqual(WM_APP_SHOW_WORKSPACE, wake.message);
 }
 
 test "T4667: local override accepts only the currently owned connection" {
