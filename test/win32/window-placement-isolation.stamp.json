@@ -1,18 +1,18 @@
 {
     "guard":  "window-placement-isolation",
     "script":  "test/win32/window-placement-isolation.ps1",
-    "generated":  "2026-12-23T09:58:41-08:00",
-    "commit":  "6c1c599b95",
+    "generated":  "2026-12-30T17:38:18-08:00",
+    "commit":  "199780d49b",
     "uncommitted":  [
-
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/window_memory.zig":  "5525d3e747fd7a5e272f8de1c82754c9139652ccefa7a51f71efbe30a9452d3a",
-                  "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
+                  "test/win32/lib/TestDesktop.ps1":  "704fbded764e083e9ca0d5383339b574f7fa74b767362c344eda32d5eee35720",
                   "test/win32/window-placement-isolation.ps1":  "9cb338dbb4798ef759e79de7486f207f9f048b5d80d6a2d2bf857a0672948daa"
               },
     "code":  {
-                 "test/win32/lib/TestDesktop.ps1":  "code1:e779b1188279890a049a56ab05668f9387dd42dfaeaad2d8154e0f29b8ae77a4",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:5c09839df1b09c9cee399bea6114153e7469a4ab9bb01d7c22950161dae5443a",
                  "test/win32/window-placement-isolation.ps1":  "code1:dc5848bcd3e62af6442408d99f7471160907932d78abb97b9c9e205b86df80c8"
              }
 }

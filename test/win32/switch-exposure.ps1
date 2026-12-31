@@ -1,8 +1,31 @@
-# T4675: offline controls only. No desktop, app, or capture session.
+# T4626: offline by default. -Preflight uses only a background test desktop
+# to create the fixture and exercise real sidebar clicks/timing (no WGC).
+# -Live is input-desktop WGC; D104 gate is mandatory and has no override.
+#   powershell -NoProfile -File test/win32/switch-exposure.ps1 -NoStamp
+#   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Preflight -NoStamp
+#   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -Placement restored
+#   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -Placement maximized
+#   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -CutControl
+param([switch]$Live, [switch]$Preflight, [switch]$NoStamp, [switch]$CutControl,
+    [ValidateSet('restored','maximized')][string]$Placement = 'restored',
+    [int]$WarmClicks = 10)
 $ErrorActionPreference = 'Stop'
+if ($Live -and $Preflight) { throw '-Live and -Preflight are mutually exclusive' }
+if ($Live) {
+    # D104 first: checking may wake a display, so no desktop, input, or app
+    # action may occur above this point. The live driver checks user presence
+    # again before each click; the D104 check is per live invocation.
+    $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $gate = & powershell -NoProfile -File (Join-Path $repo 'scripts\night-window.ps1') check 2>&1 | ForEach-Object { $_.ToString() }
+    if ($LASTEXITCODE -ne 0 -or ($gate -join ' ') -notmatch 'NIGHT WINDOW OPEN:') {
+        Write-Host "SKIP ALL: D104 night window closed ($($gate -join ' | '))"
+        exit 2
+    }
+}
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\SwitchExposure.ps1')
 . (Join-Path $PSScriptRoot 'lib\FrameCapture.ps1')
+. (Join-Path $PSScriptRoot 'lib\SwitchFilm.ps1')
 $script:passes = 0
 $script:failures = 0
 function Assert($name, $cond) {
@@ -99,9 +122,104 @@ try {
     Assert 'a displayed exposure retains its original index' (-not $r.Clean -and $r.Hits.Count -eq 3 -and $r.Hits[0].Index -eq 2)
     $film = New-WorkerFilm $mid $false
     Assert 'three captures but only two usable frames cannot pass' (Refused { Score } 'incomplete')
+
+    # T4626: exercise the actual capture worker and BOTH oracles with a
+    # hand-checked switch. Three distinct spatial regions share one blend.
+    $old = New-FixtureFrame 0 0xff303030 0xff303030
+    $new = New-FixtureFrame 3 0xff909090 0xff909090
+    $blend = New-FixtureFrame 1 0xff606060 0xff606060
+    function Film-From([object[]]$frames) {
+        $worker = Start-FrameCaptureWorker -W 48 -H 16 -SampleEvery 0 -KeepFrames 12
+        try {
+            $worker.Stats.RefreshHz = 120
+            $period = [long]([GfcClock]::Frequency / 120)
+            for ($i = 0; $i -lt $frames.Count; $i++) { [void]$worker.Feed($frames[$i].Px, $i * $period) }
+            return Stop-FrameCapture -Session $worker
+        } finally { $worker.Dispose() }
+    }
+    $good = Film-From @($old,$blend,$blend,$new)
+    $r = Measure-SwitchFilm $good $back $old $new $rect
+    Assert 'complete old/blend/new switch is clean in all regions' ($r.Clean -and $r.Frames -eq 4 -and $r.Counts.Old -eq 1 -and $r.Counts.Blend -eq 2 -and $r.Counts.New -eq 1)
+    Assert 'no switch is refused, not scored clean' (Refused { Measure-SwitchFilm (Film-From @($old,$old,$old)) $back $old $new $rect } 'no switch')
+    $exposed = Film-From @($old,$back,$new)
+    $r = Measure-SwitchFilm $exposed $back $old $new $rect
+    Assert 'one displayed backing frame fails all three regions' (-not $r.Clean -and $r.FirstBad -eq 1 -and @($r.Affected | Sort-Object) -join ',' -eq 'chrome,pane,sidebar')
+    Assert 'one exposed frame is counted separately from incoherent blends' ($r.ExposureFrames -eq 1 -and $r.FirstExposure -eq 1 -and (@($r.ExposureAffected | Sort-Object) -join ',') -eq 'chrome,pane,sidebar')
+    $partial = New-FixtureFrame 1 0xff606060 0xff606060
+    for ($i = 0; $i -lt 16; $i++) { $partial.Px[$i * 48 + 33] = 0xff303030 }
+    $r = Measure-SwitchFilm (Film-From @($old,$partial,$new)) $back $old $new $rect
+    Assert 'one partially painted pane fails at its first frame' (-not $r.Clean -and $r.FirstBad -eq 1 -and $r.Affected -contains 'pane')
+    $mismatch = New-FixtureFrame 1 0xff606060 0xff606060
+    for ($i = 0; $i -lt 16; $i++) { for ($j = 16; $j -lt 32; $j++) { $mismatch.Px[$i * 48 + $j] = 0xff303030 } }
+    $r = Measure-SwitchFilm (Film-From @($old,$mismatch,$new)) $back $old $new $rect
+    Assert 'asynchronous sidebar is not a coherent blend' (-not $r.Clean -and $r.Affected -contains 'sidebar')
+    $black = New-FixtureFrame 1 0xff000000 0xff000000
+    Assert 'one blank frame is rejected' (-not (Measure-SwitchFilm (Film-From @($old,$black,$new)) $back $old $new $rect).Clean)
+    $short = Film-From @($old,$blend,$new)
+    $short.Stats.SlotGaps = 1
+    Assert 'incomplete capture cannot certify a switch' (Refused { Measure-SwitchFilm $short $back $old $new $rect } 'incomplete')
+    $short.Stats.SlotGaps = 0
+    $short.Kept[1].W = 47
+    Assert 'wrong-sized frame cannot certify a switch' (Refused { Measure-SwitchFilm $short $back $old $new $rect } 'invalid crop')
+    $regions = Get-SwitchFilmRegions 900 600 200
+    Assert 'chrome, sidebar and both split panes are covered by real geometry' ($regions.chrome[0] -eq 0 -and $regions.chrome[1] -eq 0 -and $regions.sidebar[1] -eq $regions.chrome[3] -and $regions.sidebar[0] -eq 0 -and $regions.pane[0] -eq 200 -and $regions.paneRight[0] -eq 550 -and $regions.paneRight[0] + $regions.paneRight[2] -eq 900 -and $regions.paneRight[1] + $regions.paneRight[3] -eq 600)
+    Assert 'unusable capture geometry is refused' (Refused { Get-SwitchFilmRegions 200 100 90 } 'invalid')
+    $groups = 'pane sidebar all-windows groups=3 order=SWITCH-A|SWITCH-B|SWITCH-VIEW'
+    $outline = 'pane sidebar outline mode=expanded heads=W0@30,100;W1@30,140;W2@30,180; items=g1g@55,155;g2g@55,195; scope=-'
+    $click = Get-SwitchFilmClick $groups $outline 'SWITCH-B'
+    Assert 'sidebar header click uses the target group in the shared fixture' ($click.Kind -eq 'header' -and $click.X -eq 30 -and $click.Y -eq 140)
+    $click = Get-SwitchFilmClick $groups $outline 'SWITCH-B' -Pane
+    Assert 'sidebar pane click uses the matching unfolded row' ($click.Kind -eq 'pane' -and $click.X -eq 55 -and $click.Y -eq 155)
+    Assert 'hidden pane row cannot be clicked using a guessed position' (Refused { Get-SwitchFilmClick $groups $outline 'SWITCH-A' -Pane } 'missing visible')
+    Assert 'stale group order cannot be clicked' (Refused { Get-SwitchFilmClick $groups $outline 'UNKNOWN' } 'missing expanded')
+    $plan = @(Get-SwitchFilmSchedule 10)
+    Assert 'first visits cover both splits, viewer and narrow split' ($plan.Count -eq 14 -and (@($plan | Where-Object Stage -eq 'first').Target -join ',') -eq 'B,VIEW,NARROW,A')
+    Assert 'ten repeat A/B clicks are scheduled without a rapid-burst claim' ((@($plan | Where-Object Stage -eq 'repeat').Target -join ',') -eq 'B,A,B,A,B,A,B,A,B,A')
+    Assert 'too few warm switches cannot pass' (Refused { Get-SwitchFilmSchedule 2 } 'ten')
+    $leading = Film-From @($old,$old,$blend,$new)
+    $leading.Timeline[0].Superseded = $true
+    $period = [long]([GfcClock]::Frequency / 120)
+    $endpoints = Get-SwitchFilmEndpoints $leading ([long](1.5*$period))
+    Assert 'first displayed endpoint skips a superseded queued frame' ($endpoints.Before.Index -eq 1 -and $endpoints.After.Index -eq 3 -and (Measure-SwitchFilm $leading $back $endpoints.Before $endpoints.After $rect).Clean)
+    Assert 'click before the first displayed frame cannot certify coverage' (Refused { Get-SwitchFilmEndpoints $leading $period } 'incomplete click coverage')
+    Assert 'click after the last displayed frame cannot certify coverage' (Refused { Get-SwitchFilmEndpoints $leading (3*$period) } 'incomplete click coverage')
+    $unchanged = New-FixtureFrame 3 0xff909090 0xff909090
+    for ($i = 0; $i -lt 16; $i++) { for ($j = 0; $j -lt 32; $j++) { $unchanged.Px[$i*48+$j] = $old.Px[$i*48+$j] } }
+    $still = New-FixtureFrame 1 0xff606060 0xff606060
+    for ($i = 0; $i -lt 16; $i++) { for ($j = 0; $j -lt 32; $j++) { $still.Px[$i*48+$j] = $old.Px[$i*48+$j] } }
+    Assert 'unchanged chrome/sidebar remain checked while pane switches' (Measure-SwitchFilm (Film-From @($old,$still,$unchanged)) $back $old $unchanged $rect).Clean
+    $still.Px[0] = 0xff000000
+    Assert 'unchanged chrome still refuses a blank pixel' (-not (Measure-SwitchFilm (Film-From @($old,$still,$unchanged)) $back $old $unchanged $rect).Clean)
+    Assert 'identical endpoints cannot manufacture a switch' (Refused { Measure-SwitchFilm (Film-From @($old,$old,$old)) $back $old $old $rect } 'indistinguishable|no switch')
+    $blackEnd = New-FixtureFrame 0 0xff000000 0xff000000
+    $whiteEnd = New-FixtureFrame 2 0xffffffff 0xffffffff
+    $uneven = New-FixtureFrame 1 0xff000000 0xff000000
+    for ($i = 0; $i -lt 16; $i++) { for ($j = 32; $j -lt 48; $j++) { $uneven.Px[$i*48+$j] = 0xff333333 } }
+    $r = Measure-SwitchFilm (Film-From @($blackEnd,$uneven,$whiteEnd)) $back $blackEnd $whiteEnd $rect
+    Assert 'different regional alphas require one common pixel blend, not individual fits' (-not $r.Clean -and $r.FirstBad -eq 1 -and $r.Affected -contains 'pane')
+    $cropped = Get-SwitchFilmCrop $back 16 0 16 16
+    Assert 'backing control is cropped at the actual measured window bounds' ($cropped.W -eq 16 -and $cropped.H -eq 16 -and $cropped.Px[0] -eq $back.Px[16])
+    Assert 'backing too small for measured window fails closed' (Refused { Get-SwitchFilmCrop $back 40 0 16 16 } 'backing does not cover')
     Complete-TestBody
 } finally { }
-if ($script:failures -eq 0) {
+if (($Live -or $Preflight) -and $script:failures -eq 0) {
+    try {
+        . (Join-Path $PSScriptRoot 'lib\SwitchFilmLive.ps1')
+        $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+        if ($Preflight) {
+            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -CutControl ([bool]$CutControl) -Preflight)
+        } else {
+            # D104 was checked before entering this branch; prove absence again.
+            Assert-UserAbsent -CarryOwnInput
+            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -CutControl ([bool]$CutControl))
+        }
+        Assert 'every first and repeat switch completed with full coverage' ($reports.Count -eq (4 + $WarmClicks) -and @($reports | Where-Object { -not $_.Clean -or ($Live -and ($_.SlotGaps -or $_.QueueDropped -or $_.DdaSkipped)) }).Count -eq 0)
+    } catch {
+        Write-Host "FAIL switch film: $_"
+        $script:failures++
+    }
+}
+if (-not $Live -and -not $Preflight -and -not $NoStamp -and $script:failures -eq 0) {
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     & powershell -NoProfile -File (Join-Path $repo 'scripts\guard-due.ps1') update -Guard switch-exposure -Repo $repo
     if ($LASTEXITCODE -ne 0) { throw "switch-exposure stamp failed ($LASTEXITCODE)" }

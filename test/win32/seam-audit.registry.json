@@ -890,6 +890,12 @@
             "unset": "shipped-elsewhere",
             "note": "unset = IPC requests are handled at full speed, which every IPC harness except ipc-stall-report.ps1 runs under; set, the GUI thread sleeps that long inside every dispatched request, so the listener's stall report (queued vs handling) can be proven to fire. Debug builds only (T2934)."
         },
+        "GHOZTTY_TEST_PANE_CUT": {
+            "class": "non-default",
+            "unset": "armed",
+            "unsetArm": "test\\win32\\lib\\SwitchFilmLive.ps1::Remove-Item Env:GHOZTTY_TEST_PANE_CUT",
+            "note": "T4626: the normal switch film checks for a pane fade on every click. Only -CutControl disables that fade in the Debug comparison."
+        },
         "GHOZTTY_TEST_PRE_SWITCH": {
             "class": "fault",
             "unset": "shipped-elsewhere",

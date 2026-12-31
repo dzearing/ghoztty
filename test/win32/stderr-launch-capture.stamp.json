@@ -1,20 +1,20 @@
 {
     "guard":  "stderr-launch-capture",
     "script":  "test/win32/stderr-launch-capture.ps1",
-    "generated":  "2026-12-23T09:59:44-08:00",
-    "commit":  "6c1c599b95",
+    "generated":  "2026-12-30T17:38:31-08:00",
+    "commit":  "199780d49b",
     "uncommitted":  [
-
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "docs/claude/testing.md":  "df313e0a9e8db13bb5d1c2adcb081c23f77cc72f45a7be7e526b3370ad6bcf89",
                   "test/win32/lib/PersistenceSweep.ps1":  "913e1694b52e58aae0cfc4b449683b978a7ca1f7a2185ce64ac53d69142206f7",
-                  "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
+                  "test/win32/lib/TestDesktop.ps1":  "704fbded764e083e9ca0d5383339b574f7fa74b767362c344eda32d5eee35720",
                   "test/win32/stderr-launch-capture.ps1":  "7c95a6330bbc5d8e441a55cd8a63ef764d4a6a6fefad6b91f0726db02985746b"
               },
     "code":  {
                  "test/win32/lib/PersistenceSweep.ps1":  "code1:d78429a75cc1ac51aabdaeef4b25e51fd9a212b21ddeb1ed6aaea2bbaf3b5f32",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:e779b1188279890a049a56ab05668f9387dd42dfaeaad2d8154e0f29b8ae77a4",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:5c09839df1b09c9cee399bea6114153e7469a4ab9bb01d7c22950161dae5443a",
                  "test/win32/stderr-launch-capture.ps1":  "code1:b9e692c878816fb88993426a8448d3a8fe0732cfbb9686e51fb8dd6537da50b2"
              }
 }

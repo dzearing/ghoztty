@@ -1,20 +1,20 @@
 {
     "guard":  "desktop-launch",
     "script":  "test/win32/desktop-launch-audit.ps1",
-    "generated":  "2026-12-23T10:27:15-08:00",
-    "commit":  "6c1c599b95",
+    "generated":  "2026-12-30T17:40:27-08:00",
+    "commit":  "199780d49b",
     "uncommitted":  [
-
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "src/cli/ghostty.zig":  "e62f31c7e4e2e2302c4ac01f77401612781e284086c2885ed529f60403862605",
                   "test/win32/desktop-launch-audit.ps1":  "27a7920824c910c7b9178ade1ac01216bcaad2b15f68354212abee2d60b9b840",
                   "test/win32/lib/DesktopLaunchAudit.ps1":  "985f90705af5f4f1eead5c26b2a54a136fe2208c11b8a896ab858f0f5dae5502",
-                  "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc"
+                  "test/win32/lib/TestDesktop.ps1":  "704fbded764e083e9ca0d5383339b574f7fa74b767362c344eda32d5eee35720"
               },
     "code":  {
                  "test/win32/desktop-launch-audit.ps1":  "code1:6b7a1952fec77d7ca1ab20502edb7af694405fbb7ae2d5389e422fa46a786e57",
                  "test/win32/lib/DesktopLaunchAudit.ps1":  "code1:d02a671f8143d9ab426a6e1946ad162c1962638055f2967205cc15fc53014b03",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:e779b1188279890a049a56ab05668f9387dd42dfaeaad2d8154e0f29b8ae77a4"
+                 "test/win32/lib/TestDesktop.ps1":  "code1:5c09839df1b09c9cee399bea6114153e7469a4ab9bb01d7c22950161dae5443a"
              }
 }
