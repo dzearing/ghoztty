@@ -1114,3 +1114,11 @@ as the digest that showed them.
 - Find broken local links (list and jump to missing relative links, images and heading anchors in markdown without opening external sites)
 - Read just the unchecked items (collect a markdown plan's open checkboxes by section, with a jump back to each item's instructions)
 - Keep the table headings in sight (pin the heading row and first column while scrolling a wide markdown table)
+
+## 2026-12-31
+
+- See what a delete would remove (a wildcard delete typed at the prompt shows the match count and first few names before Enter)
+- Catch a mistyped command (a not-found error offers the closest real command; one click puts the corrected line on the prompt)
+- Look inside a zip without unpacking it (an archive's name opens its file list in a side pane; read one file or drag it out)
+- Restore just the ones you need (Restore All lists saved workspaces with folders and a tick box each; unticked ones stay saved)
+- Two workspaces, one folder (opening a workspace on a folder already open in another says so and offers to switch there)
