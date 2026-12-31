@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-31T12:51:43-08:00",
-    "commit":  "61006311a9",
+    "generated":  "2026-12-31T13:57:49-08:00",
+    "commit":  "a3b58027bf",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/viewer-parked-split.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -612,6 +612,7 @@
                   "test/win32/viewer-nav-buttons.ps1":  "14c7cc97b7fc15ba3417e3fb659660c26dc9992e1e0f7ed8e6d682b10021dbe4",
                   "test/win32/viewer-nav-pin.ps1":  "cb2521d81620d431da79034506951f8bb2aa65b9954b160ea4482285ba062fd8",
                   "test/win32/viewer-panes.ps1":  "c002abf3c1811e5e3388217cd1ee15a18b87ac347670a53baaa3daff133388f8",
+                  "test/win32/viewer-parked-split.ps1":  "107863aaf3872f64996dcfe11481e11f0581127593939572b6c3668ce7a96d23",
                   "test/win32/viewer-poll-resume.ps1":  "1c27c80e9b6f9a7c9fa53b12aa8df52bd2654d2d545469f6f1b81b0493de1a2f",
                   "test/win32/viewer-popup.ps1":  "4867273527d449f30886a14f5b571e8a77174f1af2e5788feb2aa96b760bddf8",
                   "test/win32/viewer-restore.ps1":  "37bea5f3a4350fd5fb7c3aa2380e938dbe81608edc6fff679d80c6c037af3313",

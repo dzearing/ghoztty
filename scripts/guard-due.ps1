@@ -1050,6 +1050,20 @@ $GuardTable = @(
             'src\viewer\image.js'
         )
     },
+    # T4696: a page split into a parked workspace must not stop later glides there.
+    [pscustomobject]@{
+        Name   = 'viewer-parked-split'
+        Script = 'test\win32\viewer-parked-split.ps1'
+        Stamp  = 'test\win32\viewer-parked-split.stamp.json'
+        Covers = @(
+            'test\win32\viewer-parked-split.ps1',
+            'src\apprt\win32\frame_clock.zig',
+            'src\apprt\win32\FrameClock.zig',
+            'src\apprt\win32\pane_arrival_comp.zig',
+            'src\apprt\win32\window_pane_handoff.zig',
+            'src\apprt\win32\window_stack_slide.zig'
+        )
+    },
     # T4672: Back and Forward after a same-pane PNG, before and after a switch.
     [pscustomobject]@{
         Name   = 'viewer-image-back-repaint'

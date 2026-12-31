@@ -620,19 +620,25 @@ pub fn stackSlideCardRect(self: *Window, id: pane_stack_grid.Id) ?pane_stack_gri
 
 /// Start the glide's clock, or leave it running (T2268): a glide resting under
 /// a drag starts again from now, so the time it rested is not one long frame.
+///
+/// "Running" is asked of the clock, not read off `stack_slide_last` alone
+/// (T4696): one planned with no window to tick it left that set for good, and
+/// every later glide in the workspace stopped before it began.
 pub fn runStackSlide(self: *Window) void {
-    if (self.stack_slide_last != null) return;
-    self.stack_slide_last = std.time.Instant.now() catch {
-        self.endStackSlide();
-        return;
-    };
+    const now = std.time.Instant.now() catch return self.endStackSlide();
+    const h = self.hwnd orelse return self.endStackSlide();
+    if (self.stack_slide_last) |last| {
+        if (!frame_clock.stalled(FrameClock.isArmed(h, STACK_SLIDE_TIMER_ID), now.since(last))) return;
+        log.warn("stack glide clock was not running; started again (T4696)", .{});
+    }
+    if (!FrameClock.arm(h, STACK_SLIDE_TIMER_ID, STACK_SLIDE_TICK_MS)) return self.endStackSlide();
+    self.stack_slide_last = now;
     self.stack_slide_fresh = true;
     self.glide_stall_due = !glideStallAtUnfold();
     self.glide_unfold_stalled = false;
     // T3987: the split's CPU column needs the cycle rate; measured here, at
     // arm, so no tick's cost carries the calibration spin.
     if (self.drag_perf_on) stall_probe.ensureCalibrated();
-    if (self.hwnd) |h| _ = FrameClock.arm(h, STACK_SLIDE_TIMER_ID, STACK_SLIDE_TICK_MS);
     // T2480: when the glide was declared, on the clock the film's frames
     // carry (QPC), so glide-start-latency can split click-to-first-motion
     // into the click's pass, the wait for the first tick, and the compose.

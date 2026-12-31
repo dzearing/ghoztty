@@ -89,6 +89,28 @@ pub fn firstFrame(elapsed: anytype, period: @TypeOf(elapsed)) @TypeOf(elapsed) {
     return @min(elapsed, period);
 }
 
+/// How long an animation may go without a step before its clock counts as
+/// lost: well past a slow frame, well short of a layout left halfway.
+pub const stall_ns: u64 = 250 * std.time.ns_per_ms;
+
+/// Whether an animation that believes it is running has no clock behind it
+/// (T4696). A live subscription always steps again, however late. Off the
+/// frame clock it may be on a plain timer, which only its own steps show.
+pub fn stalled(subscribed: bool, since_step_ns: u64) bool {
+    return !subscribed and since_step_ns >= stall_ns;
+}
+
+test "T4696: a clock nobody is running counts as stalled, a slow one does not" {
+    // The report: planned in a hidden workspace, asked again an hour later.
+    try std.testing.expect(stalled(false, 3600 * std.time.ns_per_s));
+    try std.testing.expect(stalled(false, stall_ns));
+    // On a plain timer, between steps: starting it again would starve it.
+    try std.testing.expect(!stalled(false, 16 * std.time.ns_per_ms));
+    try std.testing.expect(!stalled(false, stall_ns - 1));
+    // Subscribed with the display asleep: it steps when the display wakes.
+    try std.testing.expect(!stalled(true, 3600 * std.time.ns_per_s));
+}
+
 pub const Sub = struct {
     hwnd: usize,
     id: usize,

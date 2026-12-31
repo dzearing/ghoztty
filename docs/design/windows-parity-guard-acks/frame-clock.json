@@ -1,0 +1,6 @@
+{
+    "guard":  "frame-clock",
+    "task":  "T3923",
+    "reason":  "Red on the T4696 build and on the comparison build with the old runStackSlide alike: G1 banner popup never clickable (T3923) in all 4 runs. The timing arms fail on different glides from run to run under Unreal load; stack glide 4342us on the new code, 3469us on the old in the last pair. Not stamped.",
+    "at":  "2026-12-31T14:07:25-08:00"
+}
