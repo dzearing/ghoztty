@@ -125,6 +125,158 @@ pub fn isRectangleSelectState(mods: input.Mods) bool {
         mods.ctrlOrSuper() and mods.alt;
 }
 
+/// Preserve prompt boundaries, join TUI hard wraps, and cap both ends of a
+/// soft-wrapped line (T3064). Hover validation and matching use exactly the
+/// same limits, including the final row of a long line.
+pub fn linkLine(screen: *const terminal.Screen, pin: terminal.Pin) ?terminal.Selection {
+    return screen.selectLine(.{
+        .pin = pin,
+        .whitespace = null,
+        .semantic_prompt_boundary = true,
+        .hard_wraps = true,
+        .max_rows = terminal.hard_wrap.max_extend,
+    });
+}
+
+/// Moving across a long, unchanged match (or a line with no matches) need
+/// not format the whole logical line, rerun Oniguruma or announce the same
+/// preview at every column. Only a hover can use this. Compare live cells,
+/// not dirty flags consumed by the renderer or page addresses alone.
+pub const HoverRun = struct {
+    cells: std.ArrayList(u8) = .empty,
+    row: ?terminal.Pin = null,
+    row_offset: usize = 0,
+    start_x: usize = 0,
+    end_x: usize = 0,
+    cols: usize = 0,
+    first: usize = 0,
+    last: usize = 0,
+    hit: bool = false,
+
+    pub fn remember(self: *HoverRun, alloc: std.mem.Allocator, line: terminal.Selection, pin: terminal.Pin, matched: ?terminal.Selection) void {
+        self.row = null;
+        const cols = pin.node.data.size.cols;
+        if (sameRow(line.start(), line.end())) return;
+        // Spacer cells do not correspond one-to-one to mapped columns.
+        for (pin.node.data.getCells(pin.rowAndCell().row)) |cell| {
+            if (cell.wide != .narrow) return;
+        }
+        self.start_x = line.start().x;
+        self.end_x = line.end().x;
+        self.cells.clearRetainingCapacity();
+        var it = line.start().rowIterator(.right_down, line.end());
+        while (it.next()) |p| {
+            const bytes = rowBytes(p, line.end(), cols) orelse return;
+            if (sameRow(pin, p)) self.row_offset = self.cells.items.len;
+            if (self.cells.items.len + bytes.len > 128 * 1024) return;
+            self.cells.appendSlice(alloc, bytes) catch return;
+        }
+        self.first = 0;
+        self.last = cols - 1;
+        if (matched) |sel| {
+            if (sameRow(sel.start(), pin)) self.first = sel.start().x;
+            if (sameRow(sel.end(), pin)) self.last = sel.end().x;
+        }
+        self.cols = cols;
+        self.hit = matched != null;
+        self.row = pin;
+    }
+
+    pub fn covers(self: *const HoverRun, screen: *const terminal.Screen, pin: terminal.Pin, hit: bool) bool {
+        const prev = self.row orelse return false;
+        if (!sameRow(prev, pin) or self.hit != hit or pin.x < self.first or pin.x > self.last) return false;
+        const line = linkLine(screen, pin) orelse return false;
+        if (line.start().x != self.start_x or line.end().x != self.end_x) return false;
+        var bytes = self.cells.items;
+        var it = line.start().rowIterator(.right_down, line.end());
+        while (it.next()) |p| {
+            const current = rowBytes(p, line.end(), self.cols) orelse return false;
+            if (sameRow(pin, p) and self.cells.items.len - bytes.len != self.row_offset) return false;
+            if (!std.mem.startsWith(u8, bytes, current)) return false;
+            bytes = bytes[current.len..];
+        }
+        return bytes.len == 0;
+    }
+
+    fn rowBytes(p: terminal.Pin, end: terminal.Pin, cols: usize) ?[]const u8 {
+        const row = p.rowAndCell().row;
+        // Reflow seams and out-of-line content can't be compared by cells.
+        if (row.grapheme or row.hyperlink or (!row.wrap and !sameRow(p, end))) return null;
+        const cells = p.node.data.getCells(row);
+        if (cells.len != cols) return null;
+        return std.mem.sliceAsBytes(cells);
+    }
+
+    fn sameRow(a: terminal.Pin, b: terminal.Pin) bool {
+        return a.node == b.node and a.y == b.y;
+    }
+};
+
+test "long-line hover reuses only the same span over unchanged live cells" {
+    const testing = std.testing;
+    var screen = try terminal.Screen.init(testing.allocator, .{ .cols = 5, .rows = 4, .max_scrollback = 0 });
+    defer screen.deinit();
+    try screen.testWriteString("abcdefghijk");
+    const a = screen.pages.pin(.{ .active = .{ .x = 1, .y = 1 } }).?;
+    var b = a;
+    b.x = 2;
+    var run: HoverRun = .{};
+    defer run.cells.deinit(testing.allocator);
+    const line = linkLine(&screen, a).?;
+    run.remember(testing.allocator, line, a, terminal.Selection.init(a, b, false));
+    try testing.expect(run.covers(&screen, b, true));
+    b.x = 3;
+    try testing.expect(!run.covers(&screen, b, true));
+    run.remember(testing.allocator, line, a, null);
+    try testing.expect(run.covers(&screen, b, false));
+    line.start().rowAndCell().cell.content.codepoint = 'X';
+    try testing.expect(!run.covers(&screen, b, false));
+}
+
+/// An owned link press also owns motion and release, even when cancelled:
+/// the TUI never saw a button-down and must not see half a gesture.
+pub const LinkPress = struct {
+    cell: terminal.point.Coordinate,
+    target: [:0]const u8,
+    ctrl: bool,
+    cancelled: bool = false,
+
+    pub fn move(self: *LinkPress, cell: terminal.point.Coordinate) void {
+        if (!self.cell.eql(cell)) self.cancelled = true;
+    }
+
+    pub fn matches(self: LinkPress, cell: terminal.point.Coordinate, target: []const u8) bool {
+        return !self.cancelled and self.cell.eql(cell) and std.mem.eql(u8, self.target, target);
+    }
+};
+
+/// A redraw can replace an OSC 8 destination without moving its cell.
+/// Check only that cell, without allocating or re-running a line match.
+pub fn uriChanged(old: ?[]const u8, current: ?[]const u8) bool {
+    const before = old orelse return current != null;
+    return !std.mem.eql(u8, before, current orelse return true);
+}
+
+test "in-place OSC 8 replacement invalidates the hover even if the label stayed put" {
+    const expect = std.testing.expect;
+    try expect(!uriChanged(null, null));
+    try expect(!uriChanged("https://a", "https://a"));
+    try expect(uriChanged("https://a", "https://b"));
+    try expect(uriChanged("https://a", null));
+    try expect(uriChanged(null, "https://b"));
+}
+
+test "link presses bind the target and cancel permanently on a drag" {
+    const expect = std.testing.expect;
+    const cell: terminal.point.Coordinate = .{ .x = 3, .y = 1 };
+    var press: LinkPress = .{ .cell = cell, .target = "http://localhost/a", .ctrl = false };
+    try expect(press.matches(cell, "http://localhost/a"));
+    try expect(!press.matches(cell, "http://localhost/b"));
+    press.move(.{ .x = 4, .y = 1 });
+    press.move(cell);
+    try expect(!press.matches(cell, "http://localhost/a"));
+}
+
 test "keyToMouseShape" {
     const testing = std.testing;
 

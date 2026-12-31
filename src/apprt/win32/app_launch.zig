@@ -1224,20 +1224,27 @@ pub fn runComShimGuiRespawn(alloc: Allocator) bool {
 /// Shared by the core's `open_url` action and the Help command (T189), which
 /// has no binding to route through.
 pub fn openUrl(self: *App, url: []const u8) void {
+    _ = tryOpenUrl(self, url, .normal);
+}
+
+/// A terminal link needs a verdict for the user, not a fallback to another
+/// launcher. Document callers already validated the decoded path's shape.
+pub fn tryOpenUrl(self: *App, url: []const u8, kind: enum { normal, terminal_document }) bool {
     _ = self;
-    // T1555: under a test lane the link is RECORDED, not opened - so a script
-    // can prove where an About link goes without launching a browser on every
-    // run. Debug builds only; a release compiles this to nothing.
+    var wbuf: [2048]u16 = undefined;
+    const wlen = std.unicode.calcUtf16LeLen(url) catch return false;
+    if (wlen >= wbuf.len) return false;
+    _ = std.unicode.utf8ToUtf16Le(&wbuf, url) catch return false;
+    wbuf[wlen] = 0;
+    if (kind == .terminal_document and !@import("terminal_link.zig").localDocumentExists(wbuf[0..wlen :0])) return false;
+
+    // T1555: record only targets that passed the same checks as a real launch.
     if (open_url_seam.logPath(std.heap.page_allocator)) |path| {
         defer std.heap.page_allocator.free(path);
         open_url_seam.record(path, url);
         log.info("openUrl recorded (test seam): {s}", .{url});
-        return;
+        return true;
     }
-    var wbuf: [2048]u16 = undefined;
-    const wlen = std.unicode.utf8ToUtf16Le(&wbuf, url) catch return;
-    if (wlen >= wbuf.len) return;
-    wbuf[wlen] = 0;
 
     // T801: a linkified `%USERPROFILE%\src\app` is the text the pane shows,
     // literal percents and all — the matcher does not expand it, the same
@@ -1255,14 +1262,14 @@ pub fn openUrl(self: *App, url: []const u8) void {
         break :expanded @ptrCast(&ebuf);
     } else @ptrCast(&wbuf);
 
-    _ = w32.ShellExecuteW(
+    return w32.ShellExecuteW(
         null,
         std.unicode.utf8ToUtf16LeStringLiteral("open"),
         target,
         null,
         null,
         w32.SW_SHOW,
-    );
+    ) > 32;
 }
 
 /// True when `url` is a Windows environment-variable path — `%NAME%\rest`

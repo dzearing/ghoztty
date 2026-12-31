@@ -1922,7 +1922,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     const vp = state.mouse.point orelse break :osc8 .empty;
 
                     // If the right mods aren't pressed, then we can't match.
-                    if (!state.mouse.mods.equal(inputpkg.ctrlOrSuper(.{})))
+                    if (!inputpkg.Link.default_highlight.allowsMods(state.mouse.mods))
                         break :osc8 .empty;
 
                     break :osc8 self.terminal_state.linkCells(
@@ -1944,7 +1944,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     // and when the matches collected on an earlier frame
                     // still describe this screen text (T3100).
                     if (!self.config.links.canHighlight(
-                        state.mouse.point,
+                        if (inputpkg.Link.plain_hover and links.count() != 0) null else state.mouse.point,
                         state.mouse.mods,
                     )) break :seams null;
                     if (self.link_matches.valid) break :seams null;
@@ -1977,9 +1977,12 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             // our regex results. The regexes run only when the screen text
             // changed since they last ran; every other frame just filters
             // the collected matches by the mouse and modifiers (T3100).
+            // Match the same snapshot as OSC 8. A URL-shaped label can be
+            // part of a longer regex match; only underline the actual label.
+            const regex_point = if (inputpkg.Link.plain_hover and critical.links.count() != 0) null else critical.mouse.point;
             if (self.config.links.canHighlight(
-                state.mouse.point,
-                state.mouse.mods,
+                regex_point,
+                critical.mouse.mods,
             )) links: {
                 if (!self.link_matches.valid) {
                     self.config.links.collect(
@@ -1997,8 +2000,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     arena_alloc,
                     &self.link_matches,
                     &critical.links,
-                    state.mouse.point,
-                    state.mouse.mods,
+                    regex_point,
+                    critical.mouse.mods,
                 ) catch |err| {
                     log.warn("error applying regex links err={}", .{err});
                 };

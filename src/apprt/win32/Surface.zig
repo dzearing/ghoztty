@@ -3,6 +3,8 @@
 //! Win32 Surface. Each Surface corresponds to one HWND (window) and
 //! owns an OpenGL (WGL) context for rendering.
 const Surface = @This();
+const terminal_link = @import("terminal_link.zig");
+pub const openTerminalLink = terminal_link.openTerminalLink;
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -218,6 +220,8 @@ mouse_button_mask: u3 = 0,
 /// with the event being handled, whereas `GetCursorPos` reports where the
 /// pointer is *now*, which may already have moved on.
 last_cursor_client: ?w32.POINT = null,
+button_pos: ?apprt.CursorPos = null,
+link_leave_tracked: bool = false,
 
 /// Whether an IME composition session is active. When true, handleKeyEvent
 /// skips VK_PROCESSKEY events (the IME is intercepting keys), and composed
@@ -2097,6 +2101,7 @@ pub fn getSize(self: *const Surface) !apprt.SurfaceSize {
 }
 
 pub fn getCursorPos(self: *const Surface) !apprt.CursorPos {
+    if (self.button_pos) |pos| return pos; // Event coordinates, not a later sample.
     // The core measures from the grid's top, which sits below the banner
     // band a spanning window carries (T2567); both answers move up by it.
     const band = self.gridBand();
@@ -6843,17 +6848,17 @@ pub fn handleMouseButton(
     lparam: isize,
 ) void {
     if (!self.core_surface_ready) return;
-    const x: f32 = @floatFromInt(@as(i16, @truncate(@as(isize, lparam & 0xFFFF))));
-    // The grid's y, below the banner band a spanning window carries (T2567).
-    const y: f32 = @floatFromInt(banner_layout.gridY(cursorFromLparam(lparam).y, self.gridBand()));
-    // Read before noteCursorFromLparam overwrites it: the point the core was
-    // last told about is what decides whether this message carries news.
+    const point = cursorFromLparam(lparam);
+    const x: f32 = @floatFromInt(point.x);
+    const y: f32 = @floatFromInt(banner_layout.gridY(point.y, self.gridBand()));
+    const pos: apprt.CursorPos = .{ .x = x, .y = y };
     const prev_cursor_client = self.last_cursor_client;
-    self.noteCursorFromLparam(lparam);
-
+    self.last_cursor_client = point;
     var mods = getModifiers();
     mods.shift = (wparam & w32.MK_SHIFT) != 0;
     mods.ctrl = (wparam & w32.MK_CONTROL) != 0;
+    if (button == .right and action == .press and terminal_link.webMenu(self, mods, pos, point)) return;
+    if (button == .right and action == .release and self.mouse_button_mask & 2 == 0) return;
 
     // Capture mouse on the first pressed button; release only when all
     // buttons are up. Otherwise a right-click in the middle of a left-
@@ -6915,8 +6920,8 @@ pub fn handleMouseButton(
     //
     // The core is guarded too (`samePin` in `Surface.zig`); this half keeps
     // the redundant event from being manufactured in the first place.
-    if (cursorMoved(prev_cursor_client, cursorFromLparam(lparam))) {
-        self.core_surface.cursorPosCallback(.{ .x = x, .y = y }, mods) catch |err| {
+    if (cursorMoved(prev_cursor_client, point)) {
+        self.core_surface.cursorPosCallback(pos, mods) catch |err| {
             log.err("cursor pos callback error: {}", .{err});
         };
     }
@@ -6927,7 +6932,7 @@ pub fn handleMouseButton(
         log.debug("pane mouse {s} {s} cell={d},{d} band={d}", .{ @tagName(button), @tagName(action), cell.x, cell.y, self.gridBand() });
     }
 
-    const consumed = self.core_surface.mouseButtonCallback(action, button, mods) catch |err| blk: {
+    const consumed = terminal_link.dispatchButton(self, pos, action, button, mods) catch |err| blk: {
         log.err("mouse button callback error: {}", .{err});
         break :blk true;
     };

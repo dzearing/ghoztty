@@ -1,4 +1,5 @@
 const App = @import("App.zig");
+const terminal_link = @import("terminal_link.zig");
 
 const std = @import("std");
 const thread_stack = @import("../../os/thread_stack.zig");
@@ -739,6 +740,15 @@ pub fn surfaceWndProcImpl(
             surface.handleMouseButton(.left, .release, wparam, lparam);
             return 0;
         },
+        w32.WM_CAPTURECHANGED => {
+            // An ordinary button-up clears its bit before ReleaseCapture.
+            // If it is still set, somebody else took capture mid-gesture.
+            if (drives_terminal and surface.mouse_button_mask & 1 != 0) {
+                surface.mouse_button_mask = 0;
+                if (surface.core_surface_ready) surface.core_surface.cancelLinkPress();
+            }
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
         w32.WM_RBUTTONDOWN => {
             if (!drives_terminal) return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
             if (bannerTakes(surface, .right_down, wparam, lparam)) return 0;
@@ -816,17 +826,18 @@ pub fn surfaceWndProcImpl(
 
         w32.WM_MOUSEMOVE => {
             if (!drives_terminal) return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
-            if (bannerTakes(surface, .move, wparam, lparam)) return 0;
-            if (scrollbarTakes(surface, .move, lparam)) return 0;
+            if (bannerTakes(surface, .move, wparam, lparam) or scrollbarTakes(surface, .move, lparam)) {
+                terminal_link.leave(surface);
+                return 0;
+            }
             surface.handleMouseMove(lparam);
+            terminal_link.track(surface, hwnd);
             return 0;
         },
 
-        // Only the scrollbar (T2492) and the banner (T2559) ask for this on
-        // a pane: their hover ends when the cursor leaves the pane, as it did
-        // leaving their popups.
         w32.WM_MOUSELEAVE => {
             if (drives_terminal) {
+                terminal_link.leave(surface);
                 _ = bannerTakes(surface, .leave, 0, 0);
                 _ = scrollbarTakes(surface, .leave, 0);
             }

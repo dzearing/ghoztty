@@ -1,16 +1,24 @@
 {
     "guard":  "terminal-link-paths",
     "script":  "test/win32/terminal-link-paths.ps1",
-    "generated":  "2026-11-21T11:20:58-08:00",
-    "commit":  "8769d401a",
+    "generated":  "2026-12-30T16:36:17-08:00",
+    "commit":  "8652114597",
     "uncommitted":  [
-
+                        "src/apprt/win32/app_launch.zig",
+                        "src/apprt/win32/terminal_link.zig",
+                        "src/apprt/win32/terminal_link_target.zig",
+                        "src/surface_mouse.zig",
+                        "test/win32/terminal-link-paths.ps1"
                     ],
     "files":  {
+                  "src/apprt/win32/app_launch.zig":  "bdc41129a3b9434112e7b000ba01f7ed3c1ca091b173e2b2b7d3a65d222389d4",
+                  "src/apprt/win32/terminal_link.zig":  "a55df51f77bb808722ac05ae95f4198cb3a5493c32a0e062fec8d983e595449d",
+                  "src/apprt/win32/terminal_link_target.zig":  "2938acaf39772818d7b8f4698b71976eb67043a549d1a7a16410229782fc5b8a",
                   "src/config/url.zig":  "d37a97661e533fc92f71aef24f3b3974714f6f5b8a2a5d65f52d3261d3a20a26",
-                  "test/win32/terminal-link-paths.ps1":  "6fd5a42894831216f8371205fb6ab089201ddbdfda7aace1ee4cf2b42eec67f3"
+                  "src/surface_mouse.zig":  "b7b36548e0612136a11a9c4b23e4dde20ae33820652c549ea246877e18a7f6e5",
+                  "test/win32/terminal-link-paths.ps1":  "56f25a9a154a1a092b8a71c8663a95dd60a94b04d1ca7648e470ec57c3d02c3d"
               },
     "code":  {
-                 "test/win32/terminal-link-paths.ps1":  "code1:d432b8ea7a89750798ccdc433532a1906f7ed2bf084aad4d7b24d46972a6548c"
+                 "test/win32/terminal-link-paths.ps1":  "code1:e274ea854292ebc589fec0e602754c3ed1a41ffa88c01922d1a0f4c4b90546af"
              }
 }

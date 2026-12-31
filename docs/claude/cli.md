@@ -1236,10 +1236,19 @@ action). Acceptance: `test/win32/url-scheme.ps1`.
 
 ## Links in terminal output
 
-Text a program prints into a pane becomes clickable — ctrl-hover (⌘ on macOS)
-underlines it, ctrl-click opens it — by matching one regex against the hovered
-LINE. That regex is shared core, `src/config/url.zig`, wired in as the default
-`link` in `Config.default`, and it is the same string on both platforms.
+On Windows, hover a link in terminal output to see a hand and an underline.
+Click once to open it. Ctrl-click still works. Right-click a web link for
+**Copy Link** or **Open in New Window** (a separate Ghoztty viewer); neither
+requires selecting text. On an OSC 8 link these actions use the destination,
+not the printed label. Drag from a link to select text instead of opening it.
+This also works in mouse-reporting programs: the terminal handles a gesture
+that starts on a link, not an ordinary click elsewhere in the program.
+AppKit and GTK still use ⌘ and Ctrl respectively (T4683, T4684).
+
+For plain text the core matches `src/config/url.zig` against the hovered
+logical line, including wrapped continuations. The regex is shared by all
+platforms and wired in as the default `link` in `Config.default`.
+`link-url = false` disables this matcher, not explicit OSC 8 hyperlinks.
 
 **Windows paths are part of it** (T757). Before that the regex had three
 branches and every one of them was POSIX-only: all three path branches were
@@ -1266,23 +1275,23 @@ Two consequences worth knowing:
   `banner_link.kindOf` makes on the banner side. It is a lookbehind, not a
   scheme list, so it also protects every scheme nobody has added yet.
 
-**What a click DOES is open, not reveal** — and that is deliberate, not an
-oversight of the banner rule. A banner link only ever *reveals* a file
-(T165), because a banner is chrome; the TERMINAL's link click opens with the
-default application, on macOS (`NSWorkspace.shared.open`) as on Windows
-(`App.openUrl` → `ShellExecuteW("open")`). Making Windows reveal instead
-would be the divergence, not the parity.
+**Open, not reveal.** A terminal link opens in the default application, unlike
+a file link in a banner, which reveals the file in Explorer. Windows accepts
+HTTP(S) and supported local documents on a plain click. The other recognized
+protocols (such as `mailto:`) still require Ctrl. Terminal text, including an
+OSC 8 destination, cannot nominate an arbitrary protocol, executable, device,
+network path or alternate data stream for the Windows shell. See
+`src/apprt/win32/terminal_link_target.zig` for the allowed document types.
+This check is separate from matching: a path can still be selected and copied
+even if it cannot be opened.
 
-Acceptance: `test/win32/terminal-link-paths.ps1`, whose oracle is a
-**ctrl+right-click** — a right-press selects the link the terminal found
-(else the plain word) before showing the context menu, so the selection is
-the terminal's own answer, readable through ctrl+c, and nothing is launched.
-Column 0 is what makes it unambiguous: `:` is a word boundary and `\` `/` `.`
-are not, so the `Q` of `Q:\Users\…` selects as the whole path when the link
-is found and as the lone character `Q` when it is not. The double-click
-gesture is NOT the oracle: it reaches link detection with no modifier at all
-and finds the link, and then the selection is replaced by a plain word-select
-before anything can read it — filed as **T802**.
+Windows acceptance uses the Debug URL recorder, not a real browser.
+`test/win32/terminal-link-paths.ps1` checks quick clicks, punctuation,
+selection and Ctrl compatibility. Ctrl+right-click still selects the whole
+matched path before the ordinary menu opens: in column zero a miss would
+select only `Q` from `Q:\Users\…`. `test/win32/tui-copy-reflow.ps1` checks
+both rows of a wrapped link. `test/win32/context-menu.ps1` checks an OSC 8
+label in a mouse-reporting program against the clipboard and the new viewer.
 
 ## Copy cleanup (TUI reflow)
 

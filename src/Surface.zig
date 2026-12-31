@@ -387,6 +387,13 @@ const Mouse = struct {
     /// True if the mouse is hidden
     hidden: bool = false,
 
+    /// An armed link drag still selects, but never reports a partial gesture.
+    link_press: ?SurfaceMouse.LinkPress = null,
+    /// Keep the actual target: a TUI can recycle both pin and hyperlink id.
+    hover_target: ?[:0]const u8 = null,
+    hover_run: SurfaceMouse.HoverRun = .{},
+    swallow_link_release: bool = false,
+
     /// True if the mouse position is currently over a link.
     over_link: bool = false,
 
@@ -1537,6 +1544,10 @@ pub fn deinit(self: *Surface) void {
     var t_shutdown: ?std.time.Instant = null;
     var t_renderer: ?std.time.Instant = null;
 
+    if (self.mouse.link_press) |press| self.alloc.free(press.target);
+    self.mouse.hover_run.cells.deinit(self.alloc);
+    if (self.mouse.hover_target) |target| self.alloc.free(target);
+
     // Stop search thread
     if (self.search) |*s| s.deinit();
 
@@ -2479,19 +2490,18 @@ fn modsChanged(self: *Surface, mods: input.Mods) void {
 /// link's modifier requirement turns over. `links` is any slice whose
 /// items carry an `input.Link.Highlight` named `highlight` (T3099).
 fn linkHighlightFlips(links: anytype, old: input.Mods, new: input.Mods) bool {
-    const osc8 = input.ctrlOrSuper(.{});
-    if (old.equal(osc8) != new.equal(osc8)) return true;
+    const osc8 = input.Link.default_highlight;
+    if (osc8.allowsMods(old) != osc8.allowsMods(new)) return true;
     for (links) |link| {
         if (link.highlight.allowsMods(old) != link.highlight.allowsMods(new)) return true;
     }
     return false;
 }
 
-/// Whether link hovering runs for mouse `mods`: always when the terminal
-/// does not capture the mouse, and under capture only while Shift is held
-/// and not reported to the terminal (Shift escapes the capture).
+/// Win32 hit-tests links even in a mouse-reporting TUI. Elsewhere Shift
+/// escapes capture when it is not reported to the terminal.
 fn linkHoverEnabled(self: *Surface, mods: input.Mods) bool {
-    return self.io.terminal.flags.mouse_event == .none or
+    return input.Link.plain_hover or self.io.terminal.flags.mouse_event == .none or
         (mods.shift and !self.mouseShiftCapture(false));
 }
 
@@ -2510,12 +2520,12 @@ test "linkHighlightFlips: only a change that can light or put out a link" {
     try testing.expect(!linkHighlightFlips(empty, none, shift));
     try testing.expect(!linkHighlightFlips(empty, shift, none));
     try testing.expect(!linkHighlightFlips(empty, none, alt));
-    try testing.expect(linkHighlightFlips(empty, none, ctrl));
-    try testing.expect(linkHighlightFlips(empty, ctrl, none));
-    try testing.expect(linkHighlightFlips(empty, ctrl, ctrl_shift));
+    const needs_ctrl = !input.Link.plain_hover;
+    try testing.expectEqual(needs_ctrl, linkHighlightFlips(empty, none, ctrl));
+    try testing.expectEqual(needs_ctrl, linkHighlightFlips(empty, ctrl, none));
+    try testing.expectEqual(needs_ctrl, linkHighlightFlips(empty, ctrl, ctrl_shift));
 
-    // The default link (hover + Ctrl/Cmd): Shift for a capital letter
-    // rebuilds nothing; Ctrl does.
+    // An explicit Ctrl/Cmd rule stays exact, even on Windows.
     const default: []const L = &.{.{ .highlight = .{ .hover_mods = ctrl } }};
     try testing.expect(!linkHighlightFlips(default, none, shift));
     try testing.expect(!linkHighlightFlips(default, shift, none));
@@ -2544,19 +2554,16 @@ fn mouseRefreshLinks(
     // If the position is outside our viewport, do nothing
     if (pos.x < 0 or pos.y < 0) return;
 
-    // Update the last point that we checked for links so we don't
-    // recheck if the mouse moves some pixels to the same point.
     self.mouse.link_point = pos_vp;
+    self.mouse.hover_run.row = null;
     self.mouse.link_pin = self.renderer_state.terminal.screens.active.pages.pin(
         .{ .viewport = pos_vp },
     );
 
-    // We use an arena for everything below to make things easy to clean up.
-    // In the case we don't do any allocs this is very cheap to setup
-    // (effectively just struct init).
+    if (self.mouse.hover_target) |target| self.alloc.free(target);
+    self.mouse.hover_target = null;
     var arena = ArenaAllocator.init(self.alloc);
     defer arena.deinit();
-    const alloc = arena.allocator();
 
     // Get our link at the current position. This returns null if there
     // isn't a link OR if we shouldn't be showing links for some reason
@@ -2568,6 +2575,11 @@ fn mouseRefreshLinks(
         // mouse actions.
         const left_idx = @intFromEnum(input.MouseButton.left);
         if (self.mouse.click_state[left_idx] == .press) click: {
+            if (input.Link.plain_hover) {
+                const press = self.mouse.link_press orelse break :link .{ null, false };
+                if (press.cancelled) break :link .{ null, false };
+                break :click;
+            }
             const pin = self.mouse.left_click_pin orelse break :click;
             const click_pt = self.io.terminal.screens.active.pages.pointFromPin(
                 .viewport,
@@ -2580,35 +2592,14 @@ fn mouseRefreshLinks(
             }
         }
 
-        const link = (try self.linkAtPos(pos)) orelse break :link .{ null, false };
-        switch (link.action) {
-            .open => {
-                const str = try self.io.terminal.screens.active.selectionString(alloc, .{
-                    .sel = link.selection,
-                    .trim = false,
-                    // A link matched across a TUI hard wrap (see
-                    // linkAtPin) reads back whole only when reflowed.
-                    .reflow = true,
-                });
-                break :link .{
-                    .{ .url = str },
-                    self.config.link_previews == .true,
-                };
-            },
-
-            ._open_osc8 => {
-                // Show the URL in the status bar
-                const pin = link.selection.start();
-                const uri = self.osc8URI(pin) orelse {
-                    log.warn("failed to get URI for OSC8 hyperlink", .{});
-                    break :link .{ null, false };
-                };
-                break :link .{
-                    .{ .url = try alloc.dupeZ(u8, uri) },
-                    self.config.link_previews != .false,
-                };
-            },
-        }
+        const link = (try self.linkAtPosMods(pos, self.mouse.mods, .hover)) orelse break :link .{ null, false };
+        const cache = input.Link.plain_hover and link.action == ._open_osc8;
+        const target = try self.linkText(if (cache) self.alloc else arena.allocator(), link, false) orelse break :link .{ null, false };
+        if (cache) self.mouse.hover_target = target;
+        break :link .{ .{ .url = target }, switch (link.action) {
+            .open => self.config.link_previews == .true,
+            ._open_osc8 => self.config.link_previews != .false,
+        } };
     };
 
     // If we found a link, setup our internal state and notify the
@@ -2623,11 +2614,11 @@ fn mouseRefreshLinks(
             .pointer,
         );
 
-        if (preview) {
+        if (preview or over_link) {
             _ = try self.rt_app.performAction(
                 .{ .surface = self },
                 .mouse_over_link,
-                link,
+                if (preview) link else .{ .url = "" },
             );
         }
 
@@ -2635,9 +2626,11 @@ fn mouseRefreshLinks(
         return;
     }
 
-    // No link, if we're previously over a link then we need to clear
-    // the over-link apprt state.
+    // Clear the renderer point too on a modifier-only refresh.
     if (over_link) {
+        self.mouse.over_link = false;
+        self.renderer_state.mouse.point = null;
+        self.renderer_state.terminal.screens.active.dirty.hyperlink_hover = true;
         _ = try self.rt_app.performAction(
             .{ .surface = self },
             .mouse_shape,
@@ -2719,6 +2712,7 @@ pub fn updateConfig(
     };
     self.config.deinit();
     self.config = derived;
+    self.mouse.hover_run.row = null;
 
     // If our mouse is hidden but we disabled mouse hiding, then show it again.
     if (!self.config.mouse_hide_while_typing and self.mouse.hidden) {
@@ -4922,6 +4916,16 @@ pub fn focusCallback(self: *Surface, focused: bool) !void {
     }, .{ .forever = {} });
 
     if (!focused) unfocused: {
+        self.cancelLinkPress();
+        // A completed click before switching workspaces must not turn the
+        // first click back at the same pixel into a double-click selection.
+        // Don't interrupt an in-progress ordinary selection drag.
+        if (input.Link.plain_hover and self.mouse.left_click_count > 0 and
+            self.mouse.click_state[@intFromEnum(input.MouseButton.left)] == .release)
+        {
+            log.debug("reset mouse click sequence on focus loss (count={d})", .{self.mouse.left_click_count});
+            self.mouse.left_click_count = 0;
+        }
         // If we lost focus and we have a keypress, then we want to send a key
         // release event for it. Depending on the apprt, this CAN result in
         // duplicate key release events, but that is better than not sending
@@ -5421,6 +5425,19 @@ pub fn mouseCaptured(self: *Surface) bool {
     return self.io.terminal.flags.mouse_event != .none;
 }
 
+/// Capture or focus was lost. Drop the gesture, not an orphaned release
+/// into the TUI. Queue the stop even if a start hasn't been acked yet.
+pub fn cancelLinkPress(self: *Surface) void {
+    const press = self.mouse.link_press orelse return;
+    self.alloc.free(press.target);
+    self.mouse.link_press = null;
+    self.mouse.swallow_link_release = true;
+    self.mouse.click_state[@intFromEnum(input.MouseButton.left)] = .release;
+    self.mouse.left_click_count = 0;
+    self.mouse.link_point = null;
+    self.queueIo(.{ .selection_scroll = false }, .unlocked);
+}
+
 /// Called for mouse button press/release events. This will return true
 /// if the mouse event was consumed in some way (i.e. the program is capturing
 /// mouse events). If the event was not consumed, then false is returned.
@@ -5455,6 +5472,32 @@ pub fn mouseButtonCallback(
     // locking/unlocking but clicking isn't that frequent enough to be a
     // bottleneck.
     const shift_capture = self.mouseShiftCapture(true);
+
+    // Choose the owner before reporting a single button event. A fresh hit
+    // is required even when there has been no motion since a scroll/repaint.
+    if (input.Link.plain_hover and button == .left and action == .press) {
+        if (self.mouse.link_press) |old| self.alloc.free(old.target);
+        self.mouse.link_press = null;
+        self.mouse.swallow_link_release = false;
+        const pos = try self.rt_surface.getCursorPos();
+        if (try self.linkTargetAt(self.alloc, pos, mods)) |target| {
+            const cell = self.posToViewport(pos.x, pos.y);
+            self.mouse.link_press = .{ .target = target, .cell = cell, .ctrl = mods.ctrl };
+            // TUI repainted under a still cursor: show the new destination
+            // but don't open something different from the preview.
+            if (self.mouse.over_link and self.config.link_previews != .false and
+                self.mouse.hover_target != null and !std.mem.eql(u8, self.mouse.hover_target.?, target))
+            {
+                self.renderer_state.mutex.lock();
+                defer self.renderer_state.mutex.unlock();
+                const pin = self.io.terminal.screens.active.pages.pin(.{ .viewport = cell });
+                if (pin != null and self.mouse.link_pin != null and samePin(pin.?, self.mouse.link_pin.?)) {
+                    try self.mouseRefreshLinks(pos, cell, true);
+                    if (self.mouse.link_press) |*press| press.cancelled = true;
+                }
+            }
+        }
+    }
 
     // Shift-click continues the previous mouse state if we have a selection.
     // cursorPosCallback will also do a mouse report so we don't need to do any
@@ -5496,6 +5539,10 @@ pub fn mouseButtonCallback(
     }
 
     if (button == .left and action == .release) {
+        if (self.mouse.swallow_link_release) {
+            self.mouse.swallow_link_release = false;
+            return true;
+        }
         // Stop selection scrolling when releasing the left mouse button
         // but only when selection scrolling is active.
         if (self.selection_scroll_active) {
@@ -5521,10 +5568,25 @@ pub fn mouseButtonCallback(
             }
         }
 
-        // Handle link clicking. We want to do this before we do mouse
-        // reporting or any other mouse handling because a successfully
-        // clicked link will swallow the event.
-        if (self.mouse.over_link) {
+        if (input.Link.plain_hover) {
+            if (self.mouse.link_press) |press| {
+                self.mouse.link_press = null;
+                const alloc = self.alloc;
+                defer alloc.free(press.target);
+                // Consume the release even on cancellation, drag or a
+                // multi-click selection. Never trust stale hover text.
+                if (press.cancelled or self.mouse.left_click_count != 1 or self.hasSelection()) {
+                    self.mouse.link_point = null;
+                    return true;
+                }
+                const pos = try self.rt_surface.getCursorPos();
+                const target = try self.linkTargetAt(alloc, pos, mods) orelse return true;
+                defer alloc.free(target);
+                if (press.matches(self.posToViewport(pos.x, pos.y), target))
+                    self.rt_surface.openTerminalLink(target, press.ctrl and mods.ctrl);
+                return true;
+            }
+        } else if (self.mouse.over_link) {
             const pos = try self.rt_surface.getCursorPos();
             self.renderer_state.mutex.lock();
             defer self.renderer_state.mutex.unlock();
@@ -5550,6 +5612,7 @@ pub fn mouseButtonCallback(
         self.renderer_state.mutex.lock();
         defer self.renderer_state.mutex.unlock();
         if (self.isMouseReporting()) report: {
+            if (button == .left and self.mouse.link_press != null) break :report;
             // If we have shift-pressed and we aren't allowed to capture it,
             // then we do not do a mouse report.
             if (mods.shift and !shift_capture) break :report;
@@ -5678,10 +5741,7 @@ pub fn mouseButtonCallback(
             2 => {
                 const sel_ = sel: {
                     // Try link detection without requiring modifier keys
-                    if (self.linkAtPin(
-                        pin.*,
-                        null,
-                    )) |result_| {
+                    if (self.linkAtPin(pin.*, null, false)) |result_| {
                         if (result_) |result| {
                             break :sel result.selection;
                         }
@@ -5984,31 +6044,60 @@ fn maybePromptClick(self: *Surface) !bool {
 const Link = struct {
     action: input.Link.Action,
     selection: terminal.Selection,
+    highlight: input.Link.Highlight = input.Link.default_highlight,
 };
 
-/// Returns the link at the given cursor position, if any.
-///
+/// Extract the actual destination while the renderer lock protects the
+/// pages. An OSC 8 label is never the target. A wrapped URL must be reflowed.
+fn linkText(self: *Surface, alloc: Allocator, link: Link, trim: bool) !?[:0]const u8 {
+    switch (link.action) {
+        .open => return try self.io.terminal.screens.active.selectionString(alloc, .{
+            .sel = link.selection,
+            .trim = trim,
+            .reflow = true,
+        }),
+        ._open_osc8 => return try alloc.dupeZ(u8, self.osc8URI(link.selection.start()) orelse return null),
+    }
+}
+
+/// Snapshot a click or menu target at the event coordinates. The caller
+/// owns the bytes and performs all OS work after the mutex is released.
+pub fn linkTargetAt(self: *Surface, alloc: Allocator, pos: apprt.CursorPos, mods: input.Mods) !?[:0]const u8 {
+    return self.linkSnapshot(alloc, pos, mods, false);
+}
+
+pub fn linkMenuTargetAt(self: *Surface, alloc: Allocator, pos: apprt.CursorPos, mods: input.Mods) !?[:0]const u8 {
+    return self.linkSnapshot(alloc, pos, mods, true);
+}
+
+fn linkSnapshot(self: *Surface, alloc: Allocator, pos: apprt.CursorPos, mods: input.Mods, menu: bool) !?[:0]const u8 {
+    self.renderer_state.mutex.lock();
+    defer self.renderer_state.mutex.unlock();
+    if (pos.x < 0 or pos.y < 0 or pos.x >= @as(f64, @floatFromInt(self.size.screen.width)) or
+        pos.y >= @as(f64, @floatFromInt(self.size.screen.height))) return null;
+    const link = try self.linkAtPosMods(pos, mods.binding(), if (menu) .menu else .normal) orelse return null;
+    if (!link.highlight.allowsClick(mods.binding())) return null;
+    return self.linkText(alloc, link, false);
+}
+
 /// Requires the renderer mutex is held.
-fn linkAtPos(
-    self: *Surface,
-    pos: apprt.CursorPos,
-) !?Link {
-    // Convert our cursor position to a screen point.
-    const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
-    const mouse_pin: terminal.Pin = mouse_pin: {
-        const point = self.posToViewport(pos.x, pos.y);
-        const pin = screen.pages.pin(.{ .viewport = point }) orelse {
-            log.warn("failed to get pin for clicked point", .{});
-            return null;
-        };
-        break :mouse_pin pin;
+fn linkAtPos(self: *Surface, pos: apprt.CursorPos) !?Link {
+    return self.linkAtPosMods(pos, self.mouse.mods, .normal);
+}
+
+fn linkAtPosMods(self: *Surface, pos: apprt.CursorPos, mods: input.Mods, mode: enum { normal, hover, menu }) !?Link {
+    const screen = self.renderer_state.terminal.screens.active;
+    const mouse_pin = screen.pages.pin(.{ .viewport = self.posToViewport(pos.x, pos.y) }) orelse return null;
+    // Preserve the ordinary Copy menu when the user right-clicks a selection.
+    if (mode == .menu) if (screen.selection) |sel| {
+        if (sel.contains(screen, mouse_pin)) return null;
     };
 
     // Get our comparison mods
-    const mouse_mods = self.mouseModsWithCapture(self.mouse.mods);
+    const mouse_mods = self.mouseModsWithCapture(mods);
 
     // If we have the proper modifiers set then we can check for OSC8 links.
-    if (mouse_mods.equal(input.ctrlOrSuper(.{}))) hyperlink: {
+    if (input.Link.default_highlight.allowsMods(mouse_mods)) hyperlink: {
         const rac = mouse_pin.rowAndCell();
         const cell = rac.cell;
         if (!cell.hyperlink) break :hyperlink;
@@ -6017,7 +6106,7 @@ fn linkAtPos(
     }
 
     // Fall back to configured links
-    return try self.linkAtPin(mouse_pin, mouse_mods);
+    return try self.linkAtPin(mouse_pin, mouse_mods, mode == .hover);
 }
 
 /// What a mouse move should do about the link under the mouse.
@@ -6049,11 +6138,11 @@ fn linkHoverRefresh(s: LinkHoverState) LinkHoverRefresh {
     if (s.mods_changed) return .refresh;
     const last_point = s.last_point orelse return .refresh;
     if (!last_point.eql(s.point)) return .refresh;
-    if (!s.over_link) return .none;
-    const a = s.last_pin orelse return .refresh;
-    const b = s.pin orelse return .refresh;
-    if (a.node != b.node or a.y != b.y or a.x != b.x) return .refresh;
-    return .keep;
+    if (s.last_pin) |a| {
+        const b = s.pin orelse return .refresh;
+        if (!samePin(a, b)) return .refresh;
+    } else if (s.over_link or s.pin != null) return .refresh;
+    return if (s.over_link) .keep else .none;
 }
 
 test "linkHoverRefresh: same cell keeps the link, anything else re-matches" {
@@ -6101,15 +6190,12 @@ test "linkHoverRefresh: same cell keeps the link, anything else re-matches" {
     s = base;
     s.pin = p10;
     try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+    s.over_link = false; // a negative cache entry can scroll away too
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
     s = base;
     s.last_pin = null;
     try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
 }
-
-/// How many soft-wrapped rows above and below the mouse's row link
-/// matching reads (T3064). A link longer than this many rows on either
-/// side of the mouse is matched by its visible part only.
-const link_match_max_rows = terminal.hard_wrap.max_extend;
 
 /// Detects if a link is present at the given pin.
 ///
@@ -6121,13 +6207,13 @@ fn linkAtPin(
     self: *Surface,
     mouse_pin: terminal.Pin,
     mouse_mods: ?input.Mods,
+    hover: bool,
 ) !?Link {
     if (self.config.links.len == 0) return null;
+    const cache = input.Link.plain_hover and hover and self.config.links.len == 1 and
+        self.config.links[0].highlight == .hover;
 
-    // Nothing below can match unless some link's modifier rule is met, so
-    // check that before reading the line: the default link is ctrl/cmd
-    // hover, and every cell crossed without the modifier used to select,
-    // stringify and free the whole line for nothing (T3064, PA-C09).
+    // Skip the line read entirely when no modifier rule allows a match.
     if (mouse_mods) |mods| {
         for (self.config.links) |link| {
             if (link.highlight.allowsMods(mods)) break;
@@ -6135,20 +6221,7 @@ fn linkAtPin(
     }
 
     const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
-    const line = screen.selectLine(.{
-        .pin = mouse_pin,
-        .whitespace = null,
-        // Respect semantic prompt boundaries so link/path matching doesn't
-        // merge shell prompt content with the text beside it.
-        .semantic_prompt_boundary = true,
-        // A URL a TUI broke across rows is still one URL.
-        .hard_wraps = true,
-        // Bound the cost by the rows around the mouse, not the logical
-        // line: a multi-megabyte unbroken line is otherwise stringified
-        // whole, under the renderer mutex, on every cell crossed (T3064,
-        // PA-C08). Same reach the hard-wrap walk already has.
-        .max_rows = link_match_max_rows,
-    }) orelse return null;
+    const line = SurfaceMouse.linkLine(screen, mouse_pin) orelse return null;
 
     // Reflowed, so a URL broken across a TUI hard wrap reads back whole:
     // the seam joins it with nothing and the re-indentation is dropped.
@@ -6166,8 +6239,10 @@ fn linkAtPin(
         if (mouse_mods) |mods| if (!link.highlight.allowsMods(mods)) continue;
 
         var it = strmap.searchIterator(link.regex);
+        var any_match = false;
         while (true) {
             var match = (try it.next()) orelse break;
+            any_match = true;
             defer match.deinit();
             const sel = match.selection();
             if (!sel.contains(screen, mouse_pin)) continue;
@@ -6175,11 +6250,14 @@ fn linkAtPin(
             // A match across a hard wrap spans the continuation row's
             // margin without containing it.
             if (!match.covers(mouse_pin)) continue;
+            if (cache) self.mouse.hover_run.remember(self.alloc, line, mouse_pin, sel);
             return .{
                 .action = link.action,
                 .selection = sel,
+                .highlight = link.highlight,
             };
         }
+        if (cache and !any_match) self.mouse.hover_run.remember(self.alloc, line, mouse_pin, null);
     }
 
     return null;
@@ -6210,30 +6288,11 @@ fn mouseModsWithCapture(self: *Surface, mods: input.Mods) input.Mods {
 /// Requires the renderer state mutex is held.
 fn processLinks(self: *Surface, pos: apprt.CursorPos) !bool {
     const link = try self.linkAtPos(pos) orelse return false;
-    switch (link.action) {
-        .open => {
-            const str = try self.io.terminal.screens.active.selectionString(self.alloc, .{
-                .sel = link.selection,
-                .trim = false,
-                .reflow = true,
-            });
-            defer self.alloc.free(str);
-
-            const resolved_path = try self.resolvePathForOpening(str);
-            defer if (resolved_path) |p| self.alloc.free(p);
-
-            const url_to_open = resolved_path orelse str;
-            try self.openUrl(.{ .kind = .unknown, .url = url_to_open });
-        },
-
-        ._open_osc8 => {
-            const uri = self.osc8URI(link.selection.start()) orelse {
-                log.warn("failed to get URI for OSC8 hyperlink", .{});
-                return false;
-            };
-            try self.openUrl(.{ .kind = .unknown, .url = uri });
-        },
-    }
+    const str = try self.linkText(self.alloc, link, false) orelse return false;
+    defer self.alloc.free(str);
+    const path = if (link.action == .open) try self.resolvePathForOpening(str) else null;
+    defer if (path) |p| self.alloc.free(p);
+    try self.openUrl(.{ .kind = .unknown, .url = path orelse str });
 
     return true;
 }
@@ -6343,6 +6402,13 @@ pub fn cursorPosCallback(
         // Reset our hyperlink state
         self.mouse.link_point = null;
         self.mouse.link_pin = null;
+        if (self.mouse.hover_target) |target| self.alloc.free(target);
+        self.mouse.hover_target = null;
+        if (self.mouse.link_press) |*press| press.cancelled = true;
+        self.renderer_state.mutex.lock();
+        self.renderer_state.mouse.point = null;
+        self.renderer_state.terminal.screens.active.dirty.hyperlink_hover = true;
+        self.renderer_state.mutex.unlock();
         if (self.mouse.over_link) {
             self.mouse.over_link = false;
             _ = try self.rt_app.performAction(
@@ -6358,15 +6424,10 @@ pub fn cursorPosCallback(
             try self.queueRender();
         }
 
-        self.renderer_state.mutex.lock();
-        defer self.renderer_state.mutex.unlock();
-
-        // No mouse point so we don't highlight links
-        self.renderer_state.mouse.point = null;
-
-        // Mark the link's row as dirty, but continue with updating the
-        // mouse state below so we can scroll when our position is negative.
-        self.renderer_state.terminal.screens.active.dirty.hyperlink_hover = true;
+        // WM_MOUSELEAVE isn't a move to the TUI's first cell. Only an
+        // active drag needs to continue for selection scrolling.
+        if (input.Link.plain_hover and
+            self.mouse.click_state[@intFromEnum(input.MouseButton.left)] != .press) return;
     }
 
     // Always show the mouse again if it is hidden
@@ -6417,24 +6478,32 @@ pub fn cursorPosCallback(
         try self.queueRender();
     }
 
-    // Handle link hovering, only when
-    // 1. mouse reporting is off
-    // OR
-    // 2. mouse reporting is on and we are not reporting shift to the terminal
-    if (self.io.terminal.flags.mouse_event == .none or
-        (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
-    {
+    if (self.mouse.link_press) |*press| press.move(pos_vp);
+    if (self.linkHoverEnabled(self.mouse.mods)) {
         const cell_pin = self.renderer_state.terminal.screens.active.pages.pin(
             .{ .viewport = pos_vp },
         );
-        switch (linkHoverRefresh(.{
+        const changed = input.Link.plain_hover and cell_pin != null and
+            self.mouse.click_state[@intFromEnum(input.MouseButton.left)] != .press and
+            SurfaceMouse.uriChanged(self.mouse.hover_target, if (cell_pin.?.rowAndCell().cell.hyperlink) self.osc8URI(cell_pin.?) else null);
+        var refresh = linkHoverRefresh(.{
             .over_link = over_link,
-            .mods_changed = mods_changed,
+            .mods_changed = mods_changed or changed,
             .last_point = self.mouse.link_point,
             .point = pos_vp,
             .last_pin = self.mouse.link_pin,
             .pin = cell_pin,
-        })) {
+        });
+        if (refresh == .refresh and !mods_changed and !changed and cell_pin != null and
+            self.mouse.link_point != null and self.mouse.link_point.?.y == pos_vp.y and
+            self.mouse.click_state[@intFromEnum(input.MouseButton.left)] != .press and
+            self.mouse.hover_run.covers(self.io.terminal.screens.active, cell_pin.?, over_link))
+        {
+            self.mouse.link_point = pos_vp;
+            self.mouse.link_pin = cell_pin;
+            refresh = if (over_link) .keep else .none;
+        }
+        switch (refresh) {
             .refresh => try self.mouseRefreshLinks(pos, pos_vp, over_link),
 
             // Still on the same link: keep it without matching it again
@@ -6448,8 +6517,8 @@ pub fn cursorPosCallback(
         }
     }
 
-    // Do a mouse report
-    if (self.isMouseReporting()) report: {
+    // Keep a link-owned drag local even in a reporting application.
+    if (self.isMouseReporting() and self.mouse.link_press == null) report: {
         // Shift overrides mouse "grabbing" in the window, taken from Kitty.
         // This only applies if there is a mouse button pressed so that
         // movement reports are not affected.
@@ -7124,28 +7193,7 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool 
             self.renderer_state.mutex.lock();
             defer self.renderer_state.mutex.unlock();
             if (try self.linkAtPos(pos)) |link_info| {
-                const url_text = switch (link_info.action) {
-                    .open => url_text: {
-                        // For regex links, get the text from selection
-                        break :url_text (self.io.terminal.screens.active.selectionString(self.alloc, .{
-                            .sel = link_info.selection,
-                            .trim = self.config.clipboard_trim_trailing_spaces,
-                            .reflow = true,
-                        })) catch |err| {
-                            log.err("error reading url string err={}", .{err});
-                            return false;
-                        };
-                    },
-
-                    ._open_osc8 => url_text: {
-                        // For OSC8 links, get the URI directly from hyperlink data
-                        const uri = self.osc8URI(link_info.selection.start()) orelse {
-                            log.warn("failed to get URI for OSC8 hyperlink", .{});
-                            return false;
-                        };
-                        break :url_text try self.alloc.dupeZ(u8, uri);
-                    },
-                };
+                const url_text = try self.linkText(self.alloc, link_info, self.config.clipboard_trim_trailing_spaces) orelse return false;
                 defer self.alloc.free(url_text);
 
                 self.rt_surface.setClipboard(.standard, &.{.{

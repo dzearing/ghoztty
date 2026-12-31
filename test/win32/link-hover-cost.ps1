@@ -36,11 +36,9 @@
 #   A  the move over the 1 MB line costs no more than the control
 #      (median <= 3x control + 2 ms); every send succeeded
 #
-# NOT COVERED: moves with ctrl held (the one case that still matches, capped
-# at 65 rows by T3064). The pane reads modifiers with GetKeyState, which a
-# posted or sent message cannot fake across processes (a real key press would
-# need the input desktop). The cap is pinned by `Screen: selectLine max_rows
-# bounds a 1 MB unbroken line` in the none lane.
+# T4677: plain hover now exercises matching on Windows, not the historical
+# no-modifier shortcut. Keep the same budget. The cap is pinned by `Screen:
+# selectLine max_rows bounds a 1 MB unbroken line` in the none lane.
 #
 # Runs on a BACKGROUND desktop (test/win32/lib/TestDesktop.ps1) - it never
 # takes the user's foreground, asserted at the end rather than assumed.

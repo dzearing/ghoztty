@@ -31,6 +31,16 @@ pub const Action = union(enum) {
     _open_osc8: void,
 };
 
+const build_config = @import("../build_config.zig");
+pub const plain_hover = build_config.artifact == .exe and build_config.app_runtime == .win32;
+
+/// OSC 8 and the built-in URL matcher share the same gesture. A configured
+/// rule keeps its own modifiers; never synthesize Ctrl to light up the default.
+pub const default_highlight: Highlight = if (plain_hover)
+    .hover
+else
+    .{ .hover_mods = @import("key.zig").ctrlOrSuper(.{}) };
+
 pub const Highlight = union(enum) {
     /// Always highlight the link.
     always: void,
@@ -50,6 +60,16 @@ pub const Highlight = union(enum) {
     always_mods: Mods,
     hover_mods: Mods,
 
+    /// A plain hover must not take over Shift selection, rectangle drag,
+    /// or other modified gestures. Check the actual event, before capture
+    /// can strip Shift. Configured modifier rules still match exactly.
+    pub fn allowsClick(self: Highlight, mods: Mods) bool {
+        return switch (self) {
+            .hover, .always => !mods.shift and !mods.alt and !mods.super,
+            .hover_mods, .always_mods => self.allowsMods(mods),
+        };
+    }
+
     /// True when a mouse holding `mods` meets this highlight's modifier
     /// requirement (position is not considered). Link hover checks this
     /// across every configured link BEFORE it reads the line under the
@@ -62,6 +82,19 @@ pub const Highlight = union(enum) {
         };
     }
 };
+
+test "plain link clicks leave selection and explicit modifier rules intact" {
+    const expect = std.testing.expect;
+    const plain: Highlight = .hover;
+    try expect(plain.allowsClick(.{}));
+    try expect(plain.allowsClick(.{ .ctrl = true }));
+    try expect(!plain.allowsClick(.{ .shift = true }));
+    try expect(!plain.allowsClick(.{ .alt = true, .ctrl = true }));
+    try expect(!plain.allowsClick(.{ .super = true }));
+    const custom: Highlight = .{ .hover_mods = .{ .alt = true } };
+    try expect(custom.allowsClick(.{ .alt = true }));
+    try expect(!custom.allowsClick(.{}));
+}
 
 test "Highlight.allowsMods" {
     const testing = std.testing;

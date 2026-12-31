@@ -1,10 +1,13 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-30T14:12:36-08:00",
-    "commit":  "6cb183fcac",
+    "generated":  "2026-12-30T16:48:08-08:00",
+    "commit":  "702976f576",
     "uncommitted":  [
-                        "test/win32/switch-exposure.ps1"
+                        "test/win32/context-menu.ps1",
+                        "test/win32/link-hover-cost.ps1",
+                        "test/win32/terminal-link-paths.ps1",
+                        "test/win32/tui-copy-reflow.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -136,7 +139,7 @@
                   "test/win32/confirm-dialogs.ps1":  "418be175865abaad2bacd882d7507f158d95ed2fba11689563ea3e5c53290950",
                   "test/win32/conformance.ps1":  "967bda84b6004011c79ed51857454d16f3309bec872455509b24c720ed0e52af",
                   "test/win32/conpty-sync-hold.ps1":  "c35c5319c5f9a7dfcbad49e519d19f9af4a0c0a68dcf303aae1717a6d47eb18c",
-                  "test/win32/context-menu.ps1":  "1a06b726baed91f0efb378b3bb3b414318086329819db55e8d4f7fd3ddecaed1",
+                  "test/win32/context-menu.ps1":  "26df17c3f392f3d5f1a54d926621a193205a4095577dcd30fc3b7e8f7b33bb20",
                   "test/win32/context-menu-real-input.ps1":  "074ab4299489d9934aecc6799483a9a6ebf296fc5549997d1bc45b93e4ea9609",
                   "test/win32/control-char-scan.ps1":  "70a206b8794ccbf250ac349adbb5a2303e850c9370117b31afbad1541c9692a9",
                   "test/win32/count-or-zero.ps1":  "569947be0dd433056f05a38d16eae3c81cf3a5a02e0710669458650ea6e5e0ad",
@@ -296,7 +299,7 @@
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/PaintWait.ps1":  "7c00206e9d8fe2caae3804e3e33102fefc2d1cd9e4907e0b52b5683a6eab406e",
                   "test/win32/lib/TestDesktop.ps1":  "ec288930158880bf54a73364fcfda4382c3b9e4c6ef165c8cd3e74307807c2cc",
-                  "test/win32/link-hover-cost.ps1":  "db1db6119de6a629a5654597d17485c4fa6bb34d43172f5eaaa6a30ac307ccc1",
+                  "test/win32/link-hover-cost.ps1":  "2e3ff156eee5e590784b90b954e969c00b8c41cfbfe96bea3b955402cea16a2d",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",
@@ -553,7 +556,7 @@
                   "test/win32/target-staleness.ps1":  "40ccb7c6dd7adc7f580b7dc8b3c505e75f7d50a6da468ea47a062e7da3f759ec",
                   "test/win32/task-dashboard.ps1":  "beaed0a7b90dc5e293caf7bea59c57e1ad8713b311b8ffa9d07baa52ca1f10b6",
                   "test/win32/temp-sweep.ps1":  "a979f1d285de277c2f2d030e9e7ad84b120499f2bab688661033b82f2dc230e3",
-                  "test/win32/terminal-link-paths.ps1":  "6fd5a42894831216f8371205fb6ab089201ddbdfda7aace1ee4cf2b42eec67f3",
+                  "test/win32/terminal-link-paths.ps1":  "56f25a9a154a1a092b8a71c8663a95dd60a94b04d1ca7648e470ec57c3d02c3d",
                   "test/win32/test-binary-soak.ps1":  "e9c98bf87a0216e367b8bdde320fc7c01253286b7f6be286914ec378bb016a16",
                   "test/win32/test-client-build.ps1":  "d827e9b68c6124ad3ce866640b212afa5dcd311813cc8bff5f9a1da5c5195ca1",
                   "test/win32/test-desktop-harness.ps1":  "acd96dff91186e69451ae0c33ec28d8e4e9682634fc435fe0314be82b1f42b05",
@@ -569,7 +572,7 @@
                   "test/win32/title-jitter.ps1":  "1ec697834b39fd4431330b14aedaf55633225def7decce2db8767facc297b569",
                   "test/win32/translucent-window.ps1":  "d51aad6052a23b6bd6f0970d101c110dd0548a54f04d3948be51004bae7aecd0",
                   "test/win32/tree-swap-audit.ps1":  "4eb7e97abf56414e802597c755fa5628ec45759d4ca41dd45e674582c9f53f7c",
-                  "test/win32/tui-copy-reflow.ps1":  "27aaf25b87bf115d160981b2a3cb856190ea4891ed0cd5abb2796247249d98ea",
+                  "test/win32/tui-copy-reflow.ps1":  "dec77b59fcb3b0402918a1c7ebccbb4cfcb9a302a447b1763ccc0429857fc827",
                   "test/win32/type-ramp-audit.ps1":  "da5aca013f3f2788b8f495a3caf7e79e10c52ce041feccf9434a301fbafb11a9",
                   "test/win32/unroll-count-audit.ps1":  "8f9939d5b911220d4f35eb324fd1e3c2ce6c97b80160f88538c34ebbd07b1cca",
                   "test/win32/unwired-hook-audit.ps1":  "a487661c2174d465a284ba42129a62996a3f14d84634962601136cc5c8a36c67",

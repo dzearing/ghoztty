@@ -68,6 +68,11 @@ if ($ExePath) { $exe = $ExePath }
 # Always isolated, not just under -ExePath: the IPC probes below (+list, +read)
 # must reach THIS run's app and nothing else on the box.
 $env:GHOZTTY_PIPE_SUFFIX = "-ctxmenutest$PID"
+. (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
+[void](Assert-GhozttyIsolatedBuild -Exe $exe)
+if ((Get-GhozttyBuildMode -Exe $exe) -ne 'Debug') { throw 'Link clicks require the Debug URL recorder' }
+# T4677: short-circuit ShellExecuteW in the Debug app; all targets are local.
+$env:GHOZTTY_TEST_OPEN_URL_LOG = Join-Path $env:TEMP "ghoztty-context-links-$PID-$([guid]::NewGuid()).log"
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 
@@ -267,6 +272,7 @@ Kill-RepoInstances
 
 # Watch the user's desktop for the whole run: nothing we launch may ever take
 # foreground there. That is the complaint the test desktop exists to fix.
+$savedClip = [System.Windows.Forms.Clipboard]::GetDataObject()
 Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
 $launched = @()
@@ -415,12 +421,32 @@ Stop-Process -Id $gpid -Force -ErrorAction SilentlyContinue
 # ---------------------------------------------------------------------------
 $inner = @'
 $sig='[DllImport("kernel32.dll")]public static extern IntPtr GetStdHandle(int n);[DllImport("kernel32.dll")]public static extern bool GetConsoleMode(IntPtr h,out uint m);[DllImport("kernel32.dll")]public static extern bool SetConsoleMode(IntPtr h,uint m);'
+$sig+='[DllImport("kernel32.dll")]public static extern bool ReadConsoleInputW(IntPtr h,IntPtr record,uint count,out uint read);'
 $k=Add-Type -MemberDefinition $sig -Name K -Namespace W -PassThru
 $h=$k::GetStdHandle(-10)
 $m=0
 $k::GetConsoleMode($h,[ref]$m)|Out-Null
 $k::SetConsoleMode($h, ($m -bor 0x10 -bor 0x80) -band (-bnot 0x40))|Out-Null
-Write-Host "MOUSEMODE-ON"
+# T4677: OSC 8 label and unrelated visible text, like an agent's transcript.
+$out=$k::GetStdHandle(-11)
+[void]$k::GetConsoleMode($out,[ref]$m)
+[void]$k::SetConsoleMode($out, ($m -bor 4))
+$e=[char]27
+$label="${e}]8;;http://127.0.0.1:1/osc8${e}\Open report${e}]8;;${e}\"
+[Console]::Write("${e}[2J${e}[H" + (("$label  MOUSEMODE-ON`r`n") * ([Console]::WindowHeight - 1)))
+# INPUT_RECORD: EventType=2 is MOUSE_EVENT, button state at byte 8.
+# A real left press on the right half must still get through to the TUI.
+$marshal=[Runtime.InteropServices.Marshal]
+$record=$marshal::AllocHGlobal(20)
+try {
+    $n=[uint32]0
+    while ($k::ReadConsoleInputW($h,$record,1,[ref]$n)) {
+        if ($n -and $marshal::ReadInt16($record) -eq 2 -and ($marshal::ReadInt32($record,8) -band 1) -and $marshal::ReadInt16($record,4) -gt [Console]::WindowWidth/2) {
+            [Console]::Write("${e}[1;16HMOUSE-PRESS")
+            break
+        }
+    }
+} finally { $marshal::FreeHGlobal($record) }
 Start-Sleep 120
 '@
 $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner))
@@ -440,11 +466,16 @@ for ($t = 0; $t -lt 30; $t++) {
 }
 Assert $modeOn 'D: fixture pane really did enable mouse reporting'
 
-Send-PaneRight -Top $g.Top -Pane $pane -Action down
+$plainX = [int]((Get-TestWindowRect -Window $pane -Client).Width * 0.8)
+Send-PaneRight -Top $g.Top -Pane $pane -X $plainX -Action down -Y 55
 $menuWnd = Wait-Menu $gpid 3000
 Assert ($menuWnd -ne [IntPtr]::Zero) 'D: plain right-click opens the menu under mouse reporting (T240)'
-if ($menuWnd -ne [IntPtr]::Zero) { Cancel-Menu $pane; [void](Test-MenuGone $gpid 2000) }
-Send-PaneRight -Top $g.Top -Pane $pane -Action up
+if ($menuWnd -ne [IntPtr]::Zero) {
+    $plainItems = @(Get-MenuItems $menuWnd)
+    Assert ($plainItems.Count -gt 0 -and -not ($plainItems -match '^(Copy Link|Open in New Window)')) 'D: ordinary TUI area has no link actions'
+    Cancel-Menu $pane; [void](Test-MenuGone $gpid 2000)
+}
+Send-PaneRight -Top $g.Top -Pane $pane -X $plainX -Y 55 -Action up
 Start-Sleep -Milliseconds 300
 
 Send-PaneRight -Top $g.Top -Pane $pane -Action down -Modifiers shift
@@ -453,6 +484,57 @@ Assert ($menuWnd -ne [IntPtr]::Zero) 'D: shift+right-click bypasses mouse report
 Cancel-Menu $pane
 [void](Test-MenuGone $gpid 2000)
 
+# T4677: the link must win over mouse reporting, without pre-selecting text.
+# A copy of the label or a URL inferred from the grid cannot pass this test.
+$dest = 'http://127.0.0.1:1/osc8'
+$pr = Get-TestWindowRect -Window $pane -Client
+$y = [int]($pr.Height / 3)
+Assert ((Read-Pane $g.PaneName 40).Contains('Open report')) 'D3: OSC 8 label reached the grid'
+[void](Send-TestMouse -Window $g.Top -Target $pane -X ($pr.Left + $plainX) -Y ($pr.Top + $y))
+for ($t = 0; $t -lt 25; $t++) {
+    $reported = (Read-Pane $g.PaneName 80).Contains('MOUSE-PRESS')
+    if ($reported) { break }
+    Start-Sleep -Milliseconds 100
+}
+Assert ($reported -and -not (Test-Path $env:GHOZTTY_TEST_OPEN_URL_LOG)) 'D3: non-link left press reaches the TUI without opening a link'
+[void](Send-TestMouse -Window $g.Top -Target $pane -X ($pr.Left + 4) -Y ($pr.Top + $y))
+for ($t = 0; $t -lt 30 -and -not (Test-Path $env:GHOZTTY_TEST_OPEN_URL_LOG); $t++) { Start-Sleep -Milliseconds 100 }
+$opened = @(Get-Content -LiteralPath $env:GHOZTTY_TEST_OPEN_URL_LOG -ErrorAction SilentlyContinue)
+Assert ($opened.Count -eq 1 -and $opened[0] -ceq $dest) 'D3: one plain click opens the OSC 8 destination once under mouse reporting'
+foreach ($choice in @('Copy Link', 'Open in New Window')) {
+    Send-PaneRight -Top $g.Top -Pane $pane -X 4 -Y $y
+    $menuWnd = Wait-Menu $gpid
+    $rows = @(if ($menuWnd -ne [IntPtr]::Zero) { Split-Items (Get-MenuItems $menuWnd) | Where-Object { $_.Base -ne '---' } })
+    $index = [array]::IndexOf(@($rows | ForEach-Object { $_.Label }), $choice)
+    Assert ($index -ge 0) "D3: plain right-click offers enabled $choice"
+    if ($index -lt 0) {
+        Cancel-Menu $pane
+    } else {
+        # Set AFTER the menu opens so auto-copy on selection cannot pass.
+        if ($choice -eq 'Copy Link') { Set-ClipText 'T4677 sentinel' }
+        for ($i = 0; $i -le $index; $i++) { Send-MenuKey $pane 'Down' }
+        Send-MenuKey $pane 'Enter'
+        Assert (Test-MenuGone $gpid) "D3: $choice dismissed the menu"
+        if ($choice -eq 'Copy Link') {
+            for ($t = 0; $t -lt 30; $t++) {
+                $clip = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+                if ($clip -ceq $dest) { break }
+                Start-Sleep -Milliseconds 100
+            }
+            Assert ($clip -ceq $dest) 'D3: Copy Link copies the hidden target, not the label'
+        } else {
+            for ($t = 0; $t -lt 40; $t++) {
+                $wins = @((& $exe +list --json | ConvertFrom-Json).data.windows)
+                $viewer = @($wins | Where-Object { $_.tabs[0].splits.terminal.type -eq 'viewer' -and $_.tabs[0].splits.terminal.url -ceq $dest })
+                if ($wins.Count -eq 2 -and $viewer.Count -eq 1) { break }
+                Start-Sleep -Milliseconds 200
+            }
+            Assert ($wins.Count -eq 2 -and $viewer.Count -eq 1 -and (Read-Pane $g.PaneName 40).Contains('MOUSEMODE-ON')) 'D3: new viewer window has the target and the original terminal survives'
+        }
+    }
+    Send-PaneRight -Top $g.Top -Pane $pane -X 4 -Y $y -Action up
+    $y += 40 # next row, outside the previous selection
+}
 Assert (-not ($g.App.Process -and $g.App.Process.HasExited)) 'run 2: no crash'
 Stop-Process -Id $gpid -Force -ErrorAction SilentlyContinue
 
@@ -547,8 +629,11 @@ Stop-Process -Id $gpid -Force -ErrorAction SilentlyContinue
 # so the verdict reads DID NOT FINISH instead of green.
 Complete-TestBody
 } finally {
-    Remove-TestDesktop
-    Kill-RepoInstances
+    try { Remove-TestDesktop; Kill-RepoInstances }
+    finally {
+        if ($null -ne $savedClip) { [System.Windows.Forms.Clipboard]::SetDataObject($savedClip, $true) }
+        else { [System.Windows.Forms.Clipboard]::Clear() }
+    }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)

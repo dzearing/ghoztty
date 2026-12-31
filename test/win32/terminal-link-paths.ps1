@@ -13,8 +13,8 @@
 # the terminal's own answer to "what link is here", readable through ctrl+c
 # and the clipboard. Nothing is launched, which a left-click would do.
 #
-# Ctrl because that is the configured `hover_mods` of the default link: the
-# same modifier a user holds to click one.
+# Keep Ctrl as a compatibility check. T4677 also exercises unmodified clicks
+# and drag selection against the Debug shell recorder.
 #
 # Column 0 is what makes the answer unambiguous. `:` is a word boundary
 # (Config.SelectionWordChars) and `\`, `/` and `.` are not, so clicking the
@@ -51,9 +51,12 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $Exe) { $Exe = Join-Path $repo 'zig-out\bin\ghoztty.exe' }
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+. (Join-Path $PSScriptRoot 'lib\PaneCapture.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 [void](Assert-GhozttyIsolatedBuild -Exe $Exe)
+if ((Get-GhozttyBuildMode -Exe $Exe) -ne 'Debug') { throw 'Link clicks require the Debug URL recorder' }
+$env:GHOZTTY_TEST_OPEN_URL_LOG = Join-Path $env:TEMP "ghoztty-linkpath-$PID-$([guid]::NewGuid()).log"
 
 # Isolate the IPC endpoint: inherited by the app through CreateProcessW and by
 # every `& $Exe +...` below, so this run cannot drive the user's terminal.
@@ -66,6 +69,30 @@ $script:fail = 0
 function Assert([bool]$cond, [string]$label) {
     if ($cond) { $script:pass++; Write-Host "PASS  $label" }
     else { $script:fail++; Write-Host "FAIL  $label" -ForegroundColor Red }
+}
+
+function Wait-LinkOpen([int]$previous) {
+    for ($t = 0; $t -lt 60; $t++) {
+        $recorded = @(Get-Content -LiteralPath $env:GHOZTTY_TEST_OPEN_URL_LOG -ErrorAction SilentlyContinue)
+        if ($recorded.Count -gt $previous) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    return $recorded
+}
+
+# Prove which row is actually under the pointer after a viewport change.
+# +read alone sees the tail, even when the terminal is scrolled up.
+function Wait-VisibleLink([string]$expected) {
+    for ($t = 0; $t -lt 30; $t++) {
+        $dx = if ($t % 2) { 4 } else { 30 }
+        [void](Send-TestMouse -Window $script:top -Target $surface -X ($pr.Left + $dx) -Y ($pr.Top + $y) -Action move)
+        foreach ($bubble in @(Get-TestWindows -ProcessId $app.Pid -Class '*')) {
+            if ($bubble.Visible -and $bubble.Class -eq 'Static' -and
+                (Get-TestControlText -Control ([IntPtr]$bubble.Hwnd)) -ieq $expected) { return $true }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    return $false
 }
 
 function Get-ActiveSurface {
@@ -104,8 +131,8 @@ function Get-ActiveSurface {
 # are not escapes it knows. The first draft of this script sent it as a
 # positional and the pane received `Q:UsersDavidclip.mp4` - three assertions
 # red against a build whose regex was correct.
-function Write-Lines([string]$text, [int]$count = 40) {
-    & $Exe +send-keys --target=$script:pane "cls" Enter | Out-Null
+function Write-Lines([string]$text, [int]$count = 40, [switch]$Append) {
+    if (-not $Append) { & $Exe +send-keys --target=$script:pane "cls" Enter | Out-Null }
     Start-Sleep -Milliseconds 700
     $keys = Join-Path $env:TEMP 'ghoztty-linkpath-keys.txt'
     [System.IO.File]::WriteAllText($keys, "for /l %i in (1,1,$count) do @echo $text",
@@ -226,8 +253,8 @@ half of T802 that lives in the shared core (`samePin`) rather than in the
 win32 message pump: without the guard, the move alone re-selects the word and
 the link selection the press made is gone before the release.
 
-No modifier is held, so `over_link` is false and the release cannot open
-anything - nothing is launched at the user's browser (T594's rule).
+The FIRST release may now open the link. GHOZTTY_TEST_OPEN_URL_LOG is set
+before launch so it cannot escape to a browser or the shell.
 #>
 function Get-Column0DoubleClickSelections {
     param(
@@ -263,6 +290,9 @@ function Get-Column0DoubleClickSelections {
     return , @($seen | Select-Object -Unique)
 }
 
+# The clipboard belongs to the window station, not the test desktop.
+Add-Type -AssemblyName System.Windows.Forms
+$savedClip = [System.Windows.Forms.Clipboard]::GetDataObject()
 [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 800)
 Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
@@ -280,6 +310,7 @@ try {
     # logic under test are untouched by it.
     $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog -Arguments @(
         '--session-persistence=false',
+        '--macos-window-mode=single',
         '--click-repeat-interval=3000'
     )
     $launched += $app.Pid
@@ -396,6 +427,77 @@ try {
     Assert (-not ($selC -contains 'Z: not a path here')) 'C: control - prose with a colon is not treated as a path'
     Assert-WalkLanded 'Z' 'C: every probed row answered with the bare word'
 
+    $surface = Get-ActiveSurface
+    $pr = Get-TestWindowRect -Window $surface -Client
+    $y = [int]($pr.Height / 3)
+    # Synchronous button messages: the negative assertion only runs after the
+    # pane has processed the release, not merely after it was queued.
+    $lp = [IntPtr](($y -shl 16) -bor 4)
+    $down = Invoke-TestMessage -Window $surface -Message 0x201 -WParam ([IntPtr]1) -LParam $lp
+    $up = Invoke-TestMessage -Window $surface -Message 0x202 -LParam $lp
+    Assert ($down -ne [long]::MinValue -and $up -ne [long]::MinValue -and -not (Test-Path $env:GHOZTTY_TEST_OPEN_URL_LOG)) 'T4677: ordinary prose did not launch anything'
+
+    # T4677: a quick click arrives with no preceding WM_MOUSEMOVE. Hover state
+    # from a different row (or no hover at all) must not choose the destination.
+    $target = 'http://127.0.0.1:1/first'
+    Assert (Write-Lines "$target,") 'T4677: shell printed the URL followed by punctuation'
+    $first = (Invoke-GhozttyIpc -Action workspaces -Arguments @('--op=state')).data.active
+    if (-not $first) { throw 'Cannot identify the first workspace' }
+    foreach ($name in 't4677-away', $first) {
+        $r = Invoke-GhozttyIpc -Action new-window -Arguments @("--target=$name", '--focus')
+        $ws = Invoke-GhozttyIpc -Action workspaces -Arguments @('--op=state')
+        Assert ($r.success -and $ws.data.mode -eq 'single' -and $ws.data.active -eq $name) "T4677: workspace $name is on show"
+    }
+    # The controller changes before ConPTY finishes repainting. Keep the
+    # ORIGINAL child HWND; never click a fallback child or prime hover here.
+    # Short, hard-ended fixture lines map one-to-one to rows at the live tail.
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds(8)
+    do {
+        $ws = Invoke-GhozttyIpc -Action workspaces -Arguments @('--op=state')
+        $desk = $ws.data.workspaces | Where-Object { $_.name -eq $first }
+        $rows = [int]$desk.rows
+        if ($ws.data.active -eq $first -and $rows -gt 5 -and -not $desk.desk_fade.on -and $desk.cols -gt $target.Length) {
+            $pr = Get-TestWindowRect -Window $surface -Client
+            $y = [int]($pr.Height / 3)
+            $row = [int][math]::Floor($rows / 3)
+            $grid = @(& $Exe +read --name=$script:pane "--lines=$rows")
+            # Check both neighbours too: pixel padding can shift the row by one.
+            $ready = $pr.Height -gt 0 -and $grid.Count -eq $rows -and
+                $grid[$row - 1].TrimEnd() -ceq "$target," -and $grid[$row].TrimEnd() -ceq "$target," -and
+                $grid[$row + 1].TrimEnd() -ceq "$target," -and (Get-TestFocusedWindow -Window $script:top) -eq $surface
+            if ($ready) { break }
+        }
+        Start-Sleep -Milliseconds 50
+    } while ((Get-Date) -lt $deadline)
+    if (-not $ready) { throw 'T4677: original terminal did not regain focus with the link in the clicked row' }
+    $lp = [IntPtr](($y -shl 16) -bor 4)
+    [void](Send-TestRawMessagePair -Window $surface -Message1 0x201 -WParam1 ([IntPtr]1) -LParam1 $lp -Message2 0x202 -LParam2 $lp)
+    $hits = @()
+    foreach ($n in 1,2) {
+        $before = $hits.Count
+        if ($n -eq 2) {
+            [void](Send-TestMouse -Window $script:top -Target $surface -X ($pr.Left + 4) -Y ($pr.Top + $y + 45) -Modifiers ctrl)
+        }
+        $hits = @(Wait-LinkOpen $before)
+        Assert ($hits.Count -eq ($before + 1) -and $hits[$before] -ceq $target) "T4677: click $n (plain then Ctrl) opens exactly once without the comma"
+    }
+    Set-Clipboard -Value 'T4677 sentinel'
+    $row = $pr.Top + $y + 90
+    foreach ($act in 'down','move','up') {
+        $dx = if ($act -eq 'down') { 4 } else { 125 }
+        [void](Send-TestMouse -Window $script:top -Target $surface -X ($pr.Left + $dx) -Y $row -Action $act)
+    }
+    [void](Send-TestKeys -Window $script:top -Target $surface -Key C -Modifiers ctrl)
+    for ($t = 0; $t -lt 60; $t++) {
+        $clip = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+        if ($clip -and $clip.TrimEnd() -ne 'T4677 sentinel') { break }
+        Start-Sleep -Milliseconds 50
+    }
+    Assert ($clip -cmatch '^http' -and $target.StartsWith($clip) -and $clip.Length -lt $target.Length) 'T4677: dragging on a URL selects only the dragged text'
+    $after = @(Get-Content -LiteralPath $env:GHOZTTY_TEST_OPEN_URL_LOG -ErrorAction SilentlyContinue)
+    Assert ($after.Count -eq $hits.Count) 'T4677: dragging on a URL never launches it'
+
     # --- D/E: T802 - the user's own gesture, a plain double-click ------------
     # The regression signature is exact: `:` is a word boundary, so a build
     # that lets the release (D) or a mid-gesture pointer event (E) recompute
@@ -431,12 +533,46 @@ try {
     Assert (-not ($selF -contains 'Q')) 'F: no probed row fell back to the bare drive letter'
     Assert-WalkLanded $pathA 'F: every probed row answered with the drive path'
 
+    # The same point sees a local document in history, not the URL now at
+    # the bottom of the screen. This catches a hit test against active rows
+    # instead of viewport rows. The file is inert even without an association.
+    $doc = Join-Path $repo 'CLAUDE.md'
+    Assert (Write-Lines $doc 80) 'T4677: shell printed a real local document path'
+    $before = @(Get-Content $env:GHOZTTY_TEST_OPEN_URL_LOG -ErrorAction SilentlyContinue)
+    [void](Send-TestMouse -Window $script:top -Target $surface -X ($pr.Left + 4) -Y ($pr.Top + $y))
+    $opens = @(Wait-LinkOpen $before.Count)
+    Assert ($opens.Count -eq ($before.Count + 1) -and $opens[-1] -ieq $doc) 'T4677: plain click opens the local document once'
+    Assert (Write-Lines $target 28 -Append) 'T4677: different URL now occupies the bottom of the pane'
+    Assert (Wait-VisibleLink $target) 'T4677: pointer sees the URL before scrolling'
+    [void](Send-TestMouse -Window $script:top -Target $surface -X ($pr.Left + 4) -Y ($pr.Top + $y) -Action wheel -Delta 1200)
+    Assert (Wait-VisibleLink $doc) 'T4677: same row now displays the document in scrollback'
+    [void](Send-TestMouse -Window $script:top -Target $surface -X ($pr.Left + 35) -Y ($pr.Top + $y))
+    $scrolled = @(Wait-LinkOpen $opens.Count)
+    Assert ($scrolled.Count -eq ($opens.Count + 1) -and $scrolled[-1] -ieq $doc) 'T4677: after scrolling, click opens the visible path rather than the URL below it'
+    # Resize a screen of soft-wrapped URLs; either half must still point at
+    # the whole destination, not just the fragment on the new physical row.
+    $long = $target + ('/segment' * 22)
+    Assert (Write-Lines $long) 'T4677: long links reached the shell before reflow'
+    [void](Set-TestWindowSize -Window $script:top -Width 130 -Grow)
+    for ($t = 0; $t -lt 60; $t++) {
+        $wide = Get-TestWindowRect -Window $surface -Client
+        if ($wide.Width -gt $pr.Width) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    Assert ($wide.Width -gt $pr.Width) 'T4677: the terminal widened and reflowed'
+    [void](Send-TestMouse -Window $script:top -Target $surface -X ($wide.Left + 4) -Y ($wide.Top + $y + 25))
+    $reflow = @(Wait-LinkOpen $scrolled.Count)
+    Assert ($reflow.Count -eq ($scrolled.Count + 1) -and $reflow[-1] -ceq $long) 'T4677: click after resize opens the whole long URL once'
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'no crash'
     Complete-TestBody  # T1039: the run reached the end of its body
 } finally {
-    if ($app -and $app.Pid) { Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue }
-    Remove-TestDesktop
-    [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 800)
+    try {
+        Remove-TestDesktop
+        [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 800)
+    } finally {
+        if ($null -ne $savedClip) { [System.Windows.Forms.Clipboard]::SetDataObject($savedClip, $true) }
+        else { [System.Windows.Forms.Clipboard]::Clear() }
+    }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)

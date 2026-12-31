@@ -15,10 +15,9 @@
 #   C  ctrl+insert            (the classic Windows chord, T522)
 #   D  context menu > Copy    (right-click inside the selection)
 #   E  copy-on-select         (a second launch, `copy-on-select = clipboard`)
-#   F  ctrl-hover over either row of the broken URL shows the WHOLE URL in the
-#      link bubble: hover detection crossed the seam (the URL is highlighted
-#      and is what a ctrl+click would open - that click is not issued here,
-#      because opening a URL launches a browser on the user's desktop)
+#   F  plain hover and Ctrl-hover over the broken URL show the WHOLE URL;
+#      plain click on either row reaches that target exactly once (Debug-only
+#      URL recorder intercepts the shell launch).
 #   G  `+read` of the same screen is RAW - margin and row breaks intact. This
 #      arm is also the oracle's sensitivity control: the reflow assertions are
 #      applied to the raw text and must reject it, so a pass above cannot be
@@ -55,6 +54,7 @@ if (-not (Test-Path $Exe)) { $Exe = Join-Path $repo 'zig-out\bin\ghoztty.exe' }
 . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+. (Join-Path $PSScriptRoot 'lib\PaneCapture.ps1')
 
 $script:failures = 0
 $script:passes = 0
@@ -111,7 +111,7 @@ foreach ($w in $words) {
 }
 if ($line.Length -gt 0) { $paraRows.Add($line) }
 
-$url = 'https://example.com/ghoztty/t1799'
+$url = 'http://127.0.0.1:1/ghoztty/t1799'
 $n = 0
 while ($url.Length -lt ($width + 17)) { $n++; $url += "/reflow-seam-$n" }
 $urlRows = @($url.Substring(0, $width), $url.Substring($width))
@@ -259,6 +259,32 @@ function Get-CellPoint($g, [int]$col, [int]$row) {
     return @([int]($r.Left + ($col + 0.5) * $cw), [int]($r.Top + ($row + 0.5) * $ch))
 }
 
+# The bubble can be right while the renderer underlines just one row. Look
+# for a new horizontal stroke across each segment against the unhovered glass,
+# not a particular font, colour or DPI. Ignore the outer cells for padding.
+function Get-LinkGlass($g) {
+    $r = Get-TestWindowRect -Window $g.Pane -Client
+    $shot = Get-TestPaneCapture -Target $g.PaneName -Width $r.Width -Height $r.Height
+    if (-not $shot) { throw "No terminal pixels: $(Get-LastPaneCaptureError)" }
+    return $shot
+}
+function Measure-LinkStroke($before, $after, $fx, [int]$part) {
+    $cw = $before.Bitmap.Width / [double]$fx.cols
+    $ch = $before.Bitmap.Height / [double]$fx.rows
+    $row = $fx.urlRow + $part
+    $end = $fx.margin + $fx.urlRows[$part].Length
+    $peak = 0
+    for ($y = [int](($row + 0.4) * $ch); $y -lt ($row + 1.2) * $ch; $y++) {
+        $diff = 0
+        for ($col = $fx.margin + 1; $col -lt $end - 1; $col++) {
+            $x = [int](($col + 0.5) * $cw)
+            if ($before.Bitmap.GetPixel($x,$y).ToArgb() -ne $after.Bitmap.GetPixel($x,$y).ToArgb()) { $diff++ }
+        }
+        $peak = [math]::Max($peak, $diff)
+    }
+    return $peak / [double]($end - $fx.margin - 2)
+}
+
 function Select-All($g) {
     [void](Send-TestKeys -Window $g.Top -Target $g.Pane -Modifiers ctrl, shift -Key A)
     Start-Sleep -Milliseconds 400
@@ -280,11 +306,14 @@ function Copy-Via($g, [string]$sentinel, [scriptblock]$route) {
 # ============================================================================
 Assert 'ghoztty.exe exists in zig-out' (Test-Path $Exe)
 Assert-GhozttyIsolatedBuild -Exe $Exe
+if ((Get-GhozttyBuildMode -Exe $Exe) -ne 'Debug') { throw 'Link clicks require the Debug URL recorder' }
+$env:GHOZTTY_TEST_OPEN_URL_LOG = Join-Path $root 'opened.log'
 [void](Set-GhozttyTestIsolation -Tag 'tuicopy')
 [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 600)
 Assert-GhozttyPrivateEndpoint -Exe $Exe
 
-$savedClip = Get-ClipText
+$savedClip = [System.Windows.Forms.Clipboard]::GetDataObject()
+$rest = $hover = $left = $null
 Start-TestForegroundWatch
 $td = New-TestDesktop
 $script:launched = @()
@@ -345,15 +374,21 @@ try {
     [void](Invoke-TestMessage -Window $g.Pane -Message 0x001F) # WM_CANCELMODE, in case
 
     # ========================================================================
-    '== F: ctrl-hover over the broken URL shows it whole'
+    '== F: hover and click on either side of a broken URL'
     # ========================================================================
     # Clear the selection first (a plain click), so the hover is about links.
     $pt = Get-CellPoint $g ($fx.cols - 2) ($fx.rows - 2)
     [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $pt[0] -Y $pt[1] -Button left -Action click)
     Start-Sleep -Milliseconds 300
-    foreach ($arm in @(@{ Name = 'F1 (first URL row)'; Row = $fx.urlRow }, @{ Name = 'F2 (continuation row)'; Row = $fx.urlRow + 1 })) {
+    $rest = Get-LinkGlass $g
+    foreach ($arm in @(
+        @{ Name = 'F1 (Ctrl, first URL row)'; Row = $fx.urlRow; Mods = @('ctrl') },
+        @{ Name = 'F2 (Ctrl, continuation row)'; Row = $fx.urlRow + 1; Mods = @('ctrl') },
+        @{ Name = 'F3 (plain, first URL row)'; Row = $fx.urlRow; Mods = @() },
+        @{ Name = 'F4 (plain, continuation row)'; Row = $fx.urlRow + 1; Mods = @(); Leave = $true }
+    )) {
         $pt = Get-CellPoint $g ($fx.margin + 4) $arm.Row
-        [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $pt[0] -Y $pt[1] -Action move -Modifiers ctrl)
+        [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $pt[0] -Y $pt[1] -Action move -Modifiers $arm.Mods)
         $bubbleText = $null
         for ($t = 0; $t -lt 20 -and $null -eq $bubbleText; $t++) {
             Start-Sleep -Milliseconds 150
@@ -363,13 +398,45 @@ try {
                 if ($s -match '^https?://') { $bubbleText = $s }
             }
         }
-        Assert "$($arm.Name): ctrl-hover shows a link bubble" ($null -ne $bubbleText)
+        Assert "$($arm.Name): hover shows a link bubble" ($null -ne $bubbleText)
         Assert "$($arm.Name): the bubble names the WHOLE URL, across the TUI's row break (got $($bubbleText.Length) of $($fx.url.Length) chars)" `
             ($bubbleText -ceq $fx.url)
-        # Move off the link so the next arm starts from no hover.
-        $pt = Get-CellPoint $g ($fx.cols - 2) ($fx.rows - 2)
-        [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $pt[0] -Y $pt[1] -Action move)
+        if ($arm.Mods.Count -eq 0) { $hover = Get-LinkGlass $g }
+        if ($arm.Leave) {
+            # Leave the pane entirely, without a move through a non-link cell.
+            Assert 'F4: posted WM_MOUSELEAVE' (Send-TestRawMessage -Window $g.Pane -Message 0x02A3)
+        } else {
+            $away = Get-CellPoint $g ($fx.cols - 2) ($fx.rows - 2)
+            [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $away[0] -Y $away[1] -Action move)
+        }
         Start-Sleep -Milliseconds 300
+        $visible = @(Get-TestWindows -ProcessId $g.Pid -Class 'Static' | Where-Object {
+            $_.Visible -and (Get-TestControlText -Control ([IntPtr]$_.Hwnd)) -ceq $fx.url
+        })
+        Assert "$($arm.Name): leaving clears the bubble before another click" ($visible.Count -eq 0)
+        if ($arm.Mods.Count -eq 0) {
+            $left = Get-LinkGlass $g
+            foreach ($part in 0,1) {
+                $on = Measure-LinkStroke $rest $hover $fx $part
+                $off = Measure-LinkStroke $rest $left $fx $part
+                Assert "$($arm.Name): row $part gains a continuous underline ($on) and loses it on leave ($off)" ($on -gt 0.7 -and $off -lt 0.1)
+            }
+            Close-TestPaneCapture $hover; $hover = $null
+            Close-TestPaneCapture $left; $left = $null
+            $before = @(Get-Content -LiteralPath $env:GHOZTTY_TEST_OPEN_URL_LOG -ErrorAction SilentlyContinue)
+            [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $pt[0] -Y $pt[1] -Action click)
+            for ($t = 0; $t -lt 20; $t++) {
+                Start-Sleep -Milliseconds 100
+                $opened = @(Get-Content -LiteralPath $env:GHOZTTY_TEST_OPEN_URL_LOG -ErrorAction SilentlyContinue)
+                if ($opened.Count -gt $before.Count) { break }
+            }
+            Assert "$($arm.Name): opens exactly the joined URL once" `
+                ($opened.Count -eq ($before.Count + 1) -and $opened[-1] -ceq $fx.url)
+            # A synthetic click moves back to the link. Clear it between arms.
+            if (-not $arm.Leave) {
+                [void](Send-TestMouse -Window $g.Top -Target $g.Pane -X $away[0] -Y $away[1] -Action move)
+            }
+        }
     }
 
     # ========================================================================
@@ -408,11 +475,16 @@ try {
     # verdict below then cannot read green (lib\TestScore.ps1).
     Complete-TestBody
 } finally {
-    $script:launched += @(Get-TestLaunchedPids)
-    Remove-TestDesktop | Out-Null
-    [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 600)
-    if ($null -ne $savedClip -and $savedClip -ne '') { [void](Set-ClipText $savedClip) }
-    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+    try {
+        Close-TestPaneCapture $rest; Close-TestPaneCapture $hover; Close-TestPaneCapture $left
+        $script:launched += @(Get-TestLaunchedPids)
+        Remove-TestDesktop | Out-Null
+        [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 600)
+        Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+    } finally {
+        if ($null -ne $savedClip) { [System.Windows.Forms.Clipboard]::SetDataObject($savedClip, $true) }
+        else { [System.Windows.Forms.Clipboard]::Clear() }
+    }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)

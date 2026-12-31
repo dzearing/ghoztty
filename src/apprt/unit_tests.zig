@@ -452,6 +452,7 @@ test {
     // Pure win32 banner-link click scheme + action menu model (T165), same
     // no-OS-imports deal.
     _ = @import("win32/banner_link.zig");
+    _ = @import("win32/terminal_link_target.zig");
 
     // Pure win32 read-only pane badge geometry + contrast floors (T445),
     // same no-OS-imports deal.

@@ -2011,6 +2011,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\context-menu.stamp.json'
         Covers = @(
             'test\win32\context-menu.ps1',
+            'src\apprt\win32\terminal_link.zig',
+            'src\apprt\win32\terminal_link_target.zig',
             'src\apprt\win32\context_menu.zig'
         )
     },
@@ -8045,14 +8047,18 @@ $GuardTable = @(
         Stamp  = 'test\win32\terminal-link-paths.stamp.json'
         Covers = @(
             'src\config\url.zig',
+            'src\surface_mouse.zig',
+            'src\apprt\win32\app_launch.zig',
+            'src\apprt\win32\terminal_link.zig',
+            'src\apprt\win32\terminal_link_target.zig',
             'test\win32\terminal-link-paths.ps1'
         )
     },
     # What one mouse move costs the GUI thread over a pane holding a 1 MB
     # unbroken line (T3226, T3064's criterion 2): the link check on hover
     # must not scale with the line. Covers the per-link modifier gate T3064
-    # added (input\Link.zig `allowsMods`, which is what makes a no-ctrl move
-    # free) plus the harness. Deliberately NOT core src\Surface.zig or
+    # added (input\Link.zig `allowsMods`); the default Windows hover now
+    # matches without Ctrl (T4677). Deliberately NOT core src\Surface.zig or
     # terminal\Screen.zig (the soft-wrap walk cap): both move for a hundred
     # reasons a 2-minute GUI harness cannot see, as the row above says.
     [pscustomobject]@{
@@ -8061,6 +8067,7 @@ $GuardTable = @(
         Stamp  = 'test\win32\link-hover-cost.stamp.json'
         Covers = @(
             'src\input\Link.zig',
+            'src\surface_mouse.zig',
             'test\win32\link-hover-cost.ps1'
         )
     },
