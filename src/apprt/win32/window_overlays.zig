@@ -23,6 +23,7 @@ const PaneDesk = @import("PaneDesk.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
 const desk_palette = @import("desk_palette.zig");
 const desk_fade = @import("desk_fade.zig");
+const window_pane_handoff = @import("window_pane_handoff.zig");
 const chrome_fanout = @import("chrome_fanout.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
@@ -858,6 +859,8 @@ pub fn endDeskFade(self: *Window) void {
 /// repaints the whole window, glass washes included (`setDeskVariant`'s
 /// refresh), since the panes over the desk may carry slices of it.
 pub fn deskFadeTick(self: *Window) void {
+    // A cold Restore All's held first commit rides this timer (T4664).
+    if (window_pane_handoff.restoreHandoffTick(self)) return;
     const hwnd = self.hwnd orelse return;
     const from = self.desk_fade_from orelse {
         FrameClock.disarm(hwnd, DESK_FADE_TIMER_ID);

@@ -290,6 +290,8 @@ pub const Scrollbar = struct {
     /// window shown per pane cost a workspace switch-back 3 ms a pane (Debug)
     /// inside its one batch, only to be hidden again when the tree returned.
     awaiting_tree: bool = false,
+    /// `awaiting_tree` on a cold Restore All's hand-off, which times it (T4664).
+    cold_wait: bool = false,
     /// The strip's place in the pane's client area on the visual path.
     local: Placement = .{},
     /// The visual path's pixel rows, reused between uploads.
@@ -537,7 +539,7 @@ pub const Scrollbar = struct {
         if (show and self.awaiting_tree) {
             // The tree's return takes the strip onto the visual (`syncPath`);
             // the timer shows the popup if it never does.
-            _ = w32.SetTimer(self.hwnd, TREE_WAIT_TIMER_ID, TREE_WAIT_MS, null);
+            if (!self.cold_wait) _ = w32.SetTimer(self.hwnd, TREE_WAIT_TIMER_ID, TREE_WAIT_MS, null);
             log.debug("scrollbar popup held for tree", .{});
             return;
         }
@@ -743,6 +745,26 @@ pub const Scrollbar = struct {
             log.info("scrollbar path visual={}", .{want});
         }
         return want;
+    }
+
+    /// A cold Restore All holds its first commit for this pane's tree (T4664):
+    /// no popup meanwhile. The hand-off owns the time limit, not the backstop
+    /// timer, and ends the wait with `endColdTreeWait`.
+    pub fn beginColdTreeWait(self: *Scrollbar) void {
+        if (self.on_visual or self.slot == null) return;
+        self.awaiting_tree = true;
+        self.cold_wait = true;
+    }
+
+    /// The hand-off is over. A strip still without a tree is a popup after all
+    /// when its pane is on show (`revealed`); one parked by another switch goes
+    /// on waiting, on the backstop timer from its next show.
+    pub fn endColdTreeWait(self: *Scrollbar, revealed: bool) void {
+        if (!self.cold_wait) return;
+        self.cold_wait = false;
+        if (!revealed or !self.awaiting_tree) return;
+        self.stopAwaitingTree();
+        _ = self.repositionAndResize();
     }
 
     fn stopAwaitingTree(self: *Scrollbar) void {

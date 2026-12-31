@@ -51,6 +51,14 @@ pub const Slot = struct {
     /// Renderer thread: the presenter's surface handle. The slot does not
     /// own it; the presenter closes it after `retract`.
     pub fn publish(self: *Slot, h: HANDLE) void {
+        // T4664: model a cold first picture on the renderer, never under the
+        // slot lock (the GUI must still be able to inspect the empty slot).
+        if (@import("builtin").mode == .Debug and self.currentGeneration() == 0) {
+            if (std.process.hasEnvVarConstant("GHOZTTY_DEBUG_DELAY_FIRST_PUBLISH")) {
+                std.log.info("delaying first pane publication by 250ms", .{});
+                std.Thread.sleep(250 * std.time.ns_per_ms);
+            }
+        }
         self.mutex.lock();
         defer self.mutex.unlock();
         self.handle = h;

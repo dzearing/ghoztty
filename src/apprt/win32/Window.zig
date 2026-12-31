@@ -2046,6 +2046,7 @@ desk_fade_t0_ms: i64 = 0,
 desk_fades_started: u32 = 0,
 desk_fade_frames: u32 = 0,
 desk_fade_last_keep: u8 = 0,
+restore_handoff: @import("restore_handoff_gate.zig").State = .{},
 /// The pane style the current layout was computed for, so a config reload
 /// that flips it relayouts rather than only recolouring.
 applied_pane_style: pane_elevation.Style = .elevated,

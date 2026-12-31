@@ -532,6 +532,9 @@ pub fn restoreParksBehindShown(self: *const App) bool {
 pub fn showRestoredFront(self: *App, front: ?*Window) void {
     const w = front orelse return;
     if (!window_mode.isSingle() or !self.hasWindow(w) or !w.isParked()) return;
+    // Its first commit waits for its terminals' pictures (T4664).
+    w.restore_handoff.cold = true;
+    defer w.restore_handoff.cold = false;
     const shown = self.showWorkspace(w);
     log.info("restore all: the frontmost workspace is on show name={s} shown={}", .{ w.ipc_name orelse "?", shown });
 }

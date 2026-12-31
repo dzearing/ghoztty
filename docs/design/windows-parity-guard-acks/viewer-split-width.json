@@ -1,6 +1,0 @@
-{
-    "guard":  "viewer-split-width",
-    "task":  "T4692",
-    "reason":  "Same 15 failures on pre-edit Debug d8b845774b and T4690: first show and return measured a 750 px host against a 737 px clip. See T4692 for the isolated baseline log.",
-    "at":  "2026-12-30T19:14:47-08:00"
-}

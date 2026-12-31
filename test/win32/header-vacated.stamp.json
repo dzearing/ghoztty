@@ -1,14 +1,14 @@
 {
     "guard":  "header-vacated",
     "script":  "test/win32/header-vacated.ps1",
-    "generated":  "2026-12-29T14:42:58-08:00",
-    "commit":  "a38d144311",
+    "generated":  "2026-12-31T11:47:16-08:00",
+    "commit":  "05bbb5bc8d",
     "uncommitted":  [
-                        "src/apprt/win32/window_desk_paint.zig"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/vacated_headers.zig":  "2bdcc2b65b9af82ccd359d591b17a93515d62dc0c8bccecd461a0a91fc705b9a",
-                  "src/apprt/win32/Window.zig":  "3d3396a9d6d4d2e52185cffaf5bc7123dbd1c254d246c01999d2872099f9fe94",
+                  "src/apprt/win32/Window.zig":  "42bd9c77091990e878e60a2543a443bd49c832300628d30e1053486a75fc7bfb",
                   "src/apprt/win32/window_desk_paint.zig":  "cab92d00bcdba3a74571aa2981f73d8099aa4acac4032b28b634d6e75e5d7047",
                   "src/apprt/win32/window_gutters_strips.zig":  "fdd77f337d1cc8c995b58bd95182177470ada48b81cec453d86dd98e05556e9a",
                   "src/apprt/win32/window_layout.zig":  "a202ff814ba377c56039922abc055b2a04933573ccae2058beded43a28408f82",

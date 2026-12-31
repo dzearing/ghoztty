@@ -1,14 +1,14 @@
 {
     "guard":  "pane-sidebar-elevated",
     "script":  "test/win32/pane-sidebar-elevated.ps1",
-    "generated":  "2026-12-28T21:53:41-08:00",
-    "commit":  "28faa00367",
+    "generated":  "2026-12-31T11:50:10-08:00",
+    "commit":  "05bbb5bc8d",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/banner_card.zig":  "9697c5e10f7cbd77852c8d9318f8f1e65bffb6e934d6c8a673ccefc4ae5cb53f",
-                  "src/apprt/win32/chrome_comp.zig":  "d0f3ad685590725cfda383a3076e9cdd32bcc562e8b752701bca35ebf7ef6d41",
+                  "src/apprt/win32/chrome_comp.zig":  "2f38fb14d43b3a6180ffdec4ac55ead5ce96106443697ebf451feafae3af0279",
                   "src/apprt/win32/pane_sidebar.zig":  "acfd26b4e5a471bc7139e9980beb7465426f0e6763553b28aed599c11e8565d3",
                   "src/apprt/win32/PaneDesk.zig":  "fe226f1b3998b367bb77bb335db96391d773c9c223312f00f70c6cf26f134075",
                   "src/apprt/win32/PaneSidebar.zig":  "ced34fd0a247d7a6299c732cfd69bceb08a7b826e66f8e946c7b20480125dabd",

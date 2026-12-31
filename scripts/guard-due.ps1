@@ -7207,6 +7207,11 @@ $GuardTable = @(
             'src\apprt\win32\window_mode.zig',
             'src\apprt\win32\workspace_host.zig',
             'src\apprt\win32\app_workspace.zig',
+            # M3: cold Restore All must hand off the picture and scrollbar together.
+            'src\apprt\win32\app_restore_build.zig',
+            'src\apprt\win32\restore_handoff_gate.zig',
+            'src\apprt\win32\window_pane_handoff.zig',
+            'src\renderer\comp_tree.zig',
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\ipc_workspaces.zig',
             'test\win32\single-window-mode.ps1',

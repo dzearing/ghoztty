@@ -1,8 +1,8 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-30T23:28:30-08:00",
-    "commit":  "c09c099ce4",
+    "generated":  "2026-12-31T12:53:13-08:00",
+    "commit":  "61006311a9",
     "uncommitted":  [
                         "scripts/guard-due.ps1"
                     ],
@@ -57,8 +57,8 @@
                   "scripts/go-loop-health.ps1":  "c2950bc59bb33c4b262eaa63d846d523fe71d2ca5fcd95e54eff4e3f311f639c",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
-                  "scripts/go-loop-watchdog.ps1":  "61d53584c183402fbccdf8e9ee2ef2d7b69e6c5cf42254003027c2f872c7e8c0",
-                  "scripts/guard-due.ps1":  "4376a389395950d3f256405d16000cf6b35ca196cd7f3a196e6d7cf5c587bbb2",
+                  "scripts/go-loop-watchdog.ps1":  "04648662cfe514c5c4b93f27728aa74bc2735293623408a43e6e694fe25bc0fd",
+                  "scripts/guard-due.ps1":  "3e81209eebb5618c4179bd025c7531aaefbc08b291544d215888f1bca6c662a1",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",

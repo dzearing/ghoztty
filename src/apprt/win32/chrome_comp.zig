@@ -1574,10 +1574,10 @@ pub const Host = struct {
     defer_commit: bool = false,
     commit_pending: bool = false,
     /// Set across an edge drag's burst pre-layout (T3968): every commit the
-    /// pass makes - a paint's `flush` included - waits for `releaseHold`, so
-    /// the desk, the bands and the bar go up with the held pane frames right
-    /// before the frame change instead of a compose ahead of it.
+    /// pass makes, a paint's `flush` included, waits for `releaseHold`, so the
+    /// desk, bands and bar go up with the held pane frames, not ahead of them.
     hold: bool = false,
+    reveal_hold: bool = false, // T4664: a hold other passes' releases do not end
 
     /// The pane layer (T2553): a second target, topmost=TRUE so it composes
     /// over the pane child windows, whose root holds one visual per pane
@@ -2034,7 +2034,7 @@ pub const Host = struct {
     /// timer. `other_committer`: a thread besides this one is committing on
     /// the device right now (the drag composition thread).
     pub fn idleTrimTick(self: *Host, other_committer: bool) bool {
-        const busy = other_committer or self.hold or self.defer_commit or self.commit_pending;
+        const busy = other_committer or self.hold or self.reveal_hold or self.defer_commit or self.commit_pending;
         const step = self.idle_trim.tick(busy);
         if (step == .wait) return false;
         if (commitDevice(self.dcomp) >= 0) commit_coherence.committed("idle-trim");
@@ -2084,7 +2084,7 @@ pub const Host = struct {
     /// End the batch: everything the paint uploaded goes up in one commit.
     pub fn flush(self: *Host) Error!void {
         // Under a hold the batch stays open: its owner commits it.
-        if (self.hold) return;
+        if (self.hold or self.reveal_hold) return;
         self.defer_commit = false;
         if (!self.commit_pending) return;
         self.commit_pending = false;
@@ -3802,7 +3802,7 @@ test "T3968: a commit hold keeps every nested batch open until it is released" {
     var h: Host = undefined;
     h.defer_commit = false;
     h.commit_pending = false;
-    h.hold = false;
+    h.hold, h.reveal_hold = .{ false, false };
     h.holdCommits();
     try std.testing.expect(h.defer_commit);
     // A paint's own batch inside the hold: its flush leaves the batch open,

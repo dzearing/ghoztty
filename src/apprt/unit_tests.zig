@@ -62,6 +62,8 @@ test {
     _ = @import("win32/window_mode.zig");
     // ... and its workspace bookkeeping (T3181): who has the shared window.
     _ = @import("win32/workspace_host.zig");
+    // T4664: cold Restore All's bounded first-picture/scrollbar hand-off gate.
+    _ = @import("win32/restore_handoff_gate_test.zig");
     // ... what a switch costs, step by step and in viewer work (T4635/T4636).
     _ = @import("win32/handoff_profile.zig");
     _ = @import("win32/viewer_warm_park.zig");

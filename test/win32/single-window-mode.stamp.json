@@ -1,21 +1,29 @@
 {
     "guard":  "single-window-mode",
     "script":  "test/win32/single-window-mode.ps1",
-    "generated":  "2026-12-30T21:22:41-08:00",
-    "commit":  "660b023b46",
+    "generated":  "2026-12-31T11:00:05-08:00",
+    "commit":  "fc47a36a2c",
     "uncommitted":  [
-                        "src/apprt/win32/app_workspace.zig"
+                        "src/apprt/win32/app_restore_build.zig",
+                        "src/apprt/win32/restore_handoff_gate.zig",
+                        "src/apprt/win32/window_pane_handoff.zig",
+                        "src/renderer/comp_tree.zig",
+                        "test/win32/single-window-mode.ps1"
                     ],
     "files":  {
+                  "src/apprt/win32/app_restore_build.zig":  "a6dca63f94043640f1c76155f5bac0dc5539d4a70cafb48a637f0d5078478cc7",
                   "src/apprt/win32/app_workspace.zig":  "572a66893b19658683cb43174760677d677825defae0360c4e12938d685504b0",
                   "src/apprt/win32/ipc_workspaces.zig":  "be13d3022cbf426971ff52b090cc00a0f721b5381627149eae632ddeec0c0c26",
+                  "src/apprt/win32/restore_handoff_gate.zig":  "bc9d92f92898112239df5ee40efa17de8df1ac69b0f5fac9e15e7113a64f23a3",
                   "src/apprt/win32/sidebar_refresh.zig":  "f45b11173caa3ed705b598e56d5b2f4c7e05aaab33cb04b6a37e806082b99cb9",
                   "src/apprt/win32/window_mode.zig":  "00649db1d8e0a4eb9f1f0dee317e7fb4bf8370526eff8c695a59265f00613308",
+                  "src/apprt/win32/window_pane_handoff.zig":  "6fac6433ca68a5172dee9655545995016a58adb2f53f2eaad4921d65da82e6a8",
                   "src/apprt/win32/window_titles.zig":  "0c3438a66b6e31645ef62cf19230dee412387f82b41424d1e9e3a2e680d4a404",
                   "src/apprt/win32/workspace_host.zig":  "cdb110191da05197373fe6f9b7e3a2f5e7655a696d044196ba3e0622239d0d9f",
-                  "test/win32/single-window-mode.ps1":  "3f8fa4185f411bccaa639724e16861aceeee5084e0d4cc674ea67abda48ab86c"
+                  "src/renderer/comp_tree.zig":  "cbd361095eeacd937c48b9bde37f29119d71874de63ec8a53e49a839ff7b2d28",
+                  "test/win32/single-window-mode.ps1":  "8157cf34e552cdc4cf31ce16756ea8eefaa8b58558a9a7a9f514f5c7598bb4f7"
               },
     "code":  {
-                 "test/win32/single-window-mode.ps1":  "code1:e79500a61781fd885bb000ba7ea48e370facbd3c7ded139fe2ebabc8893a8e01"
+                 "test/win32/single-window-mode.ps1":  "code1:6d8fde9f07ab249c3ff621bc8c7f746ab8751ce2e626bd26376c4e455d676535"
              }
 }

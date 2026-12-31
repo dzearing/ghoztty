@@ -26,8 +26,11 @@ const pane_drag_ghost = @import("pane_drag_ghost.zig");
 const window_broadcast = @import("window_broadcast.zig");
 const prof = @import("handoff_profile.zig");
 const PaneDesk = @import("PaneDesk.zig");
+const Surface = @import("Surface.zig");
 const viewer_warm_park = @import("viewer_warm_park.zig");
 const adopt_redraw = @import("adopt_redraw.zig");
+const pane_overlay_sync = @import("pane_overlay_sync.zig");
+const restore_handoff_gate = @import("restore_handoff_gate.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
@@ -314,6 +317,20 @@ pub fn paintBufferBuilds(self: *const Window) u32 {
 /// when this controller has no window.
 pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, bound: WindowBound } {
     const hwnd = self.hwnd orelse return null;
+    // A second switch must not inherit a cold restore's held commit. Its
+    // pending timer belongs to this workspace, not the next HWND owner.
+    // Nothing of it is committed: the hold below carries on over the same
+    // frame until the next adopter's.
+    if (self.restore_handoff.started_ms != null) {
+        self.restore_handoff.started_ms = null;
+        FrameClock.disarm(hwnd, DESK_FADE_TIMER_ID);
+        if (self.chrome_host) |*h| {
+            h.holdCommits();
+            h.reveal_hold = false;
+        }
+        self.eachPane(false, endColdScrollbarWait);
+        log.info("workspace handoff superseded name={s}", .{self.ipc_name orelse "?"});
+    }
     // Land a glide while we still own its clock (T4692). It may release a
     // sidebar column hold, so do this before taking the hand-off hold.
     if (self.stack_slide != null) self.endStackSlide();
@@ -449,6 +466,12 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         self.chrome_host = chrome_comp.create(hwnd, 0, if (self.noredir) backstop else null);
     }
     if (self.chrome_host) |*h| h.holdCommits();
+    if (self.restore_handoff.cold) if (self.chrome_host) |*h| {
+        h.reveal_hold = true;
+        self.restore_handoff.started_ms = std.time.milliTimestamp();
+        self.restore_handoff.desk_full0 = h.desk_full;
+        self.eachPane({}, beginColdScrollbarWait);
+    };
     // Whole desk uploads over the adoption (T4640): the host's desk surface
     // went with the leaving scene, so at least one must land before the
     // release, memo hit or not.
@@ -578,6 +601,13 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     log.info("workspace hand-off paint {s}", .{prof.paint.format(&paint_buf)});
     log.info("workspace hand-off flat {s}", .{prof.flat.format(&paint_buf)});
     log.info("workspace hand-off desk {s}", .{prof.desk.format(&paint_buf)});
+    // A cold front's first commit waits on the frame clock (T4664), never on
+    // this thread.
+    if (restoreHandoffTick(self)) return;
+    finishAdoption(self, hwnd, desk_full0);
+}
+
+fn finishAdoption(self: *Window, hwnd: w32.HWND, desk_full0: u32) void {
     if (self.chrome_host) |*h| {
         h.releaseHold() catch |err| log.warn("workspace adopt: the held commit failed err={}", .{err});
         // The leaving workspace's panes, still whole over this one's, fade out
@@ -591,6 +621,85 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         self.desk_fade_from != null,
         if (self.chrome_host) |*h| h.desk_full -% desk_full0 else 0,
     });
+}
+
+/// One step of a cold Restore All's held reveal (T4664), from the adoption
+/// and then from the desk fade's frame timer. The hand-off itself is done;
+/// this commits its scene once every terminal on show has its first picture
+/// and its scrollbar in the window's tree, or gives up at the gate's limit.
+/// False when no reveal is held, so the timer's own fade may step.
+pub fn restoreHandoffTick(self: *Window) bool {
+    const started = self.restore_handoff.started_ms orelse return false;
+    const hwnd = self.hwnd orelse {
+        self.restore_handoff.started_ms = null;
+        return true;
+    };
+    var visible: usize = 0;
+    var ready: usize = 0;
+    var refused = self.closing;
+    if (self.active_tab < self.tab_count) {
+        var it = self.tab_trees[self.active_tab].iterator();
+        while (it.next()) |entry| {
+            const sf = entry.view.surface() orelse continue;
+            const pane_hwnd = entry.view.hwnd() orelse continue;
+            // Its own style, not IsWindowVisible: a hidden parent is not a
+            // pane that left the layout.
+            if (w32.GetWindowLongW(pane_hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) continue;
+            visible += 1;
+            // Published is not presented: the visual joins the tree here,
+            // under the hold, and the pane counts once it has a frame too.
+            if (!coldPaneReady(self, sf) and sf.comp_tree_slot.published()) pane_overlay_sync.treeChanged(sf);
+            refused = refused or sf.comp_tree_slot.refused.load(.acquire);
+            if (coldPaneReady(self, sf)) ready += 1;
+        }
+    }
+    const now = std.time.milliTimestamp();
+    const decision = restore_handoff_gate.decide(started, now, visible, ready, refused);
+    if (decision == .pending) {
+        if (FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS)) return true;
+        log.warn("workspace handoff timer arm failed name={s}", .{self.ipc_name orelse "?"});
+    }
+    const name = self.ipc_name orelse "?";
+    switch (decision) {
+        .ready => log.info("workspace handoff ready name={s} picture={} scrollbar={} panes={d} waited_ms={d}", .{ name, visible != 0, visible != 0, visible, now -| started }),
+        .timed_out => log.warn("workspace handoff timed out name={s} ready={d}/{d}", .{ name, ready, visible }),
+        .refused => log.warn("workspace handoff renderer refused name={s}", .{name}),
+        .pending => {},
+    }
+    self.restore_handoff.started_ms = null;
+    FrameClock.disarm(hwnd, DESK_FADE_TIMER_ID);
+    self.eachPane(true, endColdScrollbarWait);
+    // The washes follow the visuals that joined (`WM_APP_COMP_OVERLAY`'s arm).
+    self.updateDimOverlays();
+    if (self.chrome_host) |*h| {
+        // Another pass may have ended its own hold meanwhile: what it left
+        // pending goes up in this release.
+        h.reveal_hold = false;
+        h.holdCommits();
+    }
+    // The shade fade starts with the reveal, not with the adoption before it.
+    self.desk_fade_t0_ms = std.time.milliTimestamp();
+    finishAdoption(self, hwnd, self.restore_handoff.desk_full0);
+    return true;
+}
+
+/// Whether `sf`'s first picture and its scrollbar both hang in this window's
+/// composition tree now.
+fn coldPaneReady(self: *Window, sf: *Surface) bool {
+    const h = if (self.chrome_host) |*host| host else return false;
+    if (!sf.has_presented_frame.load(.acquire) or !sf.comp_tree_slot.published()) return false;
+    if (sf.tree_visual == null or sf.tree_epoch != h.epoch) return false;
+    if (sf.tree_gen != sf.comp_tree_slot.currentGeneration()) return false;
+    const sb = sf.scrollbar orelse return true;
+    return sb.on_visual and sb.layer.attached;
+}
+
+fn beginColdScrollbarWait(_: void, view: *PaneView) void {
+    if (view.surface()) |sf| if (sf.scrollbar) |sb| sb.beginColdTreeWait();
+}
+
+fn endColdScrollbarWait(revealed: bool, view: *PaneView) void {
+    if (view.surface()) |sf| if (sf.scrollbar) |sb| sb.endColdTreeWait(revealed);
 }
 
 /// Load a window of this parked workspace's own (T3191; Mac

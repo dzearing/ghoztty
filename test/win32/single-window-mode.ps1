@@ -2241,7 +2241,13 @@ try {
         try {
             # M0: B, the survivor - one workspace, nothing to restore.
             $env:GHOZTTY_PIPE_SUFFIX = $suffixB
-            $app = Start-App 'launch M (B, single, persisted)' -Persist
+            # Only B rebuilds the orphans. Its renderer must be slow enough
+            # that a synchronous reveal would commit before publication.
+            $savedDelay = $env:GHOZTTY_DEBUG_DELAY_FIRST_PUBLISH
+            try {
+                $env:GHOZTTY_DEBUG_DELAY_FIRST_PUBLISH = '1'
+                $app = Start-App 'launch M (B, single, persisted)' -Persist
+            } finally { $env:GHOZTTY_DEBUG_DELAY_FIRST_PUBLISH = $savedDelay }
             if (-not $app) { exit 1 }
             $ws = Wait-Ws { param($s) $s -and $s.data.active }
             $lb = [string]$ws.data.active
@@ -2313,7 +2319,16 @@ try {
                 $rebuilt = @(Get-Content $errlogB -ErrorAction SilentlyContinue | Select-Object -Skip $mark | Where-Object { $_ -match 'restore all: rebuilt (\d+) window' }) | Select-Object -Last 1
             } while ((Get-Date) -lt $deadline -and -not $rebuilt)
             Assert ([string]$rebuilt -match 'rebuilt 3 window') "M1: B rebuilt A's three workspaces ($rebuilt)"
-            Start-Sleep -Milliseconds 1500
+            # The rebuild receipt can precede the asynchronous hand-off. Wait
+            # for its actual commit and leave an observation window for any
+            # attachments which arrive after it (not just for IPC active).
+            $deadline = (Get-Date).AddSeconds(15)
+            do {
+                Start-Sleep -Milliseconds 200
+                $commitSeen = Select-String -Path $errlogB -Pattern 'workspace adopted the window name=swm-la\b' -Quiet -ErrorAction SilentlyContinue
+            } while ((Get-Date) -lt $deadline -and -not $commitSeen)
+            Assert ($commitSeen) 'M3: the restored swm-la hand-off actually committed'
+            Start-Sleep -Milliseconds 1800
 
             # M4: the oracle - every workspace is there, the frontmost on show,
             # in the one window, reached by exactly ONE hand-off.
@@ -2326,8 +2341,32 @@ try {
             $adopted = @($after | Where-Object { $_ -match 'workspace adopted the window' })
             Assert ($adopted.Count -eq 1) "M3: exactly one hand-off, not one per rebuilt workspace ($($adopted.Count): $(@($adopted | ForEach-Object { if ($_ -match 'name=(\S+)') { $Matches[1] } }) -join ','))"
             Assert ($adopted.Count -ge 1 -and $adopted[-1] -match 'name=swm-la') 'M3: ...and it was to swm-la'
+            # T4664: grade the real restore log, not the final settled state.
+            # The surface and its scrollbar must both be in the incoming tree
+            # BEFORE swm-la's only adoption; an eventual picture is too late.
+            $restoreAdoptAt = -1; $pictureAt = -1; $scrollbarAt = -1; $targetReadyAt = -1
+            for ($i = 0; $i -lt $after.Count; $i++) {
+                if ($after[$i] -match 'workspace adopted the window name=swm-la\b') { $restoreAdoptAt = $i }
+                if ($pictureAt -lt 0 -and $after[$i] -match 'pane surface handle published to the window tree') { $pictureAt = $i }
+                if ($scrollbarAt -lt 0 -and $after[$i] -match 'scrollbar shown as visual') { $scrollbarAt = $i }
+                if ($after[$i] -match 'workspace handoff ready name=swm-la\b.*picture=true.*scrollbar=true') { $targetReadyAt = $i }
+            }
             $restoredLa = & $lateScan $after
-            Write-Host "INFO  T4664: cold Restore All swm-la had $($restoredLa.Late.Count) attachment(s) after its hand-off commit (tracked separately)"
+            Assert (@($after | Where-Object { $_ -match 'delaying first pane publication by 250ms' }).Count -gt 0) 'M3/T4664: exercised delayed first publication during Restore All'
+            $popups = @($after | Where-Object { $_ -match 'scrollbar popup shown' })
+            $timedOut = @($after | Where-Object { $_ -match 'workspace handoff timed out name=swm-la\b' })
+            for ($i = 0; $i -lt $after.Count; $i++) {
+                if ($after[$i] -match 'scrollbar popup shown|workspace handoff (ready|timed out) name=swm-la|workspace adopted the window name=swm-la|pane surface handle published to the window tree|scrollbar shown as visual|overlay attached rank=scrollbar') {
+                    Write-Host "INFO  M3 log[$i] $($after[$i])"
+                }
+            }
+            $laRow = Ws-Row $ws 'swm-la'
+            Assert ($laRow -and [int]$laRow.tree_published -ge 1 -and [int]$laRow.tree_current -ge 1 -and [int]$laRow.tree_stale -eq 0) "M3/T4664: swm-la itself owns a current published terminal picture (published=$($laRow.tree_published) current=$($laRow.tree_current) stale=$($laRow.tree_stale))"
+            # Untargeted renderer lines could belong to B's pane or either
+            # parked workspace. Only the adopter's own readiness receipt can
+            # certify that THESE picture/scrollbar events precede its commit.
+            Assert ($restoreAdoptAt -ge 0 -and $targetReadyAt -ge 0 -and $targetReadyAt -lt $restoreAdoptAt -and $pictureAt -ge 0 -and $pictureAt -lt $restoreAdoptAt -and $scrollbarAt -ge 0 -and $scrollbarAt -lt $restoreAdoptAt -and $popups.Count -eq 0 -and $timedOut.Count -eq 0) "M3/T4664: swm-la's first picture and visual scrollbar are ready before adoption, with no fallback popup (ready=$targetReadyAt picture=$pictureAt scrollbar=$scrollbarAt adopt=$restoreAdoptAt popups=$($popups.Count) timeouts=$($timedOut.Count))"
+            Assert ($restoredLa.Spans -eq 1 -and $restoredLa.Late.Count -eq 0) "M3/T4664: exactly one restored hand-off with zero late overlay/scrollbar attachments ($($restoredLa.Spans) adopts, $($restoredLa.Late.Count) late: $(($restoredLa.Late -join ', ')))"
             Assert (@($after | Where-Object { $_ -match 'restore all: the frontmost workspace is on show name=swm-la shown=true' }).Count -eq 1) 'M3: the rebuild says it put the frontmost on show once'
             Assert (-not ($app.Process -and $app.Process.HasExited)) 'M: no crash'
         } finally {
