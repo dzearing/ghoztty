@@ -1,0 +1,9 @@
+{
+  "version": "1.60.23",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Follow the active Windows update without restarting live shells." }
+      ] }
+  ]
+}

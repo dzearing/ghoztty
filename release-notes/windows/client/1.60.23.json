@@ -1,0 +1,17 @@
+{
+  "version": "1.60.23",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Keep Windows panes alive when an agent upgrade overlaps restore." },
+        { "text": "Show background workspaces in the Windows sidebar as they open." },
+        { "text": "Keep new Windows terminal panes out of a graphics reset." },
+        { "text": "Open Windows terminal links on a plain click and copy the actual destination." },
+        { "text": "Keep one Windows sidebar when switching away from viewers." },
+        { "text": "Size split viewers before their background workspace opens." },
+        { "text": "Let the next Windows sidebar click recover a missed workspace switch." },
+        { "text": "Select the Windows viewer when its address bar takes focus." },
+        { "text": "Restore All now shows the front terminal and its scrollbar together." }
+      ] }
+  ]
+}
