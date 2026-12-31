@@ -187,16 +187,9 @@ try {
     }
     Assert ($line -match 'pane sidebar outline mode=expanded') 'setup: the sidebar lists all windows'
     $twoRx = 'pane sidebar all-windows groups=2 .* windows=2 '
+    # T4655 refreshes the list on open. Never resize to refresh it: a grid
+    # change would also settle a stuck parked glide before first show (T4692).
     $groups = Last-Line 0 $twoRx 3000
-    if (-not $groups) {
-        # T4655: a parked +new-window joins the list on the next refresh.
-        $rc = Get-TestWindowRect -Window $shared
-        [void](Set-TestWindowSize -Window $shared -Width ($rc.Width + 2) -Height $rc.Height)
-        # settle: the resize debounce (0.3s) re-gathers the lists
-        Start-Sleep -Milliseconds 600
-        [void](Set-TestWindowSize -Window $shared -Width $rc.Width -Height $rc.Height)
-        $groups = Last-Line 0 $twoRx 5000
-    }
     $order = if ($groups -match ' order=(.*)$') { @($Matches[1] -split '\|') } else { @() }
     $gOf = @{}
     for ($i = 0; $i -lt $order.Count; $i++) { if ($order[$i] -like '*VSW-B*') { $gOf['B'] = $i } else { $gOf['A'] = $i } }

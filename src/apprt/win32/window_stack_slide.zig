@@ -342,7 +342,11 @@ pub fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pan
     // with Animation effects off nothing glides and the pane is simply there.
     var arriving_buf: [pane_arrival.max_arrivals]pane_stack_grid.Id = undefined;
     const arriving = if (same_view) pane_arrival.arrivals(before, now[0..n], &arriving_buf) else arriving_buf[0..0];
-    if (shifted) {
+    if (self.hwnd == null) {
+        // A parked workspace has no frame clock to land a glide (T4692).
+        // Record the new slots below, not a slide holding the old pane sizes.
+        if (self.stack_slide != null) self.endStackSlide();
+    } else if (shifted) {
         const current: ?*const pane_stack_slide.Slide = if (self.stack_slide) |*s| s else null;
         var next = if (App.clientAreaAnimationsEnabled())
             pane_stack_slide.plan(before, now[0..n], current, stackGlideMs(), self.stackGesturing())
@@ -1407,7 +1411,7 @@ pub fn stackSlideTick(self: *Window) void {
         // waited in, and whether DWM was composing meanwhile.
         const st = stall_probe.tickEnd();
         stackTrace("stack trace stall cost_us={d} cpu_us={d} blits={d} blit_sum_us={d} blit_max_us={d} blit_max_cpu_us={d} kind={s} area={d} dwm_frames={d} dwm_gap_us={d} dwm_ids={d} dwm_age_us={d}", .{
-            cost_us,            st.cpu_us,                    st.blits,         st.blit_sum_us, st.blit_max_us,
+            cost_us,            st.cpu_us,                  st.blits,         st.blit_sum_us, st.blit_max_us,
             st.blit_max_cpu_us, @tagName(st.blit_max_kind), st.blit_max_area, st.dwm_frames,  st.dwm_gap_us,
             st.dwm_ids,         st.dwm_age_us,
         });

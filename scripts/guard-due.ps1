@@ -1042,6 +1042,7 @@ $GuardTable = @(
             'test\win32\viewer-split-width.ps1',
             'src\apprt\win32\ViewerPane.zig',
             'src\apprt\win32\window_pane_handoff.zig',
+            'src\apprt\win32\window_stack_slide.zig',
             'src\apprt\win32\window_layout.zig',
             'src\apprt\win32\window_resize.zig',
             'src\apprt\win32\window_hero.zig',

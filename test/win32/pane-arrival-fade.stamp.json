@@ -1,17 +1,15 @@
 {
     "guard":  "pane-arrival-fade",
     "script":  "test/win32/pane-arrival-fade.ps1",
-    "generated":  "2026-12-24T20:40:46-08:00",
-    "commit":  "fe5703ac83",
+    "generated":  "2026-12-30T20:16:34-08:00",
+    "commit":  "63390eced1",
     "uncommitted":  [
-                        "src/apprt/win32/pane_arrival_comp.zig",
-                        "src/apprt/win32/window_stack_slide.zig",
-                        "test/win32/pane-arrival-fade.ps1"
+                        "src/apprt/win32/window_stack_slide.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_arrival.zig":  "7a3123c13037c270d93d728f22c4e9c0e38669b8db60ff982223482a5df0bbf5",
                   "src/apprt/win32/pane_arrival_comp.zig":  "f42923687b9e83072ad9c5e13200fcab4ce5ca58b2020202d7552efaad01652d",
-                  "src/apprt/win32/window_stack_slide.zig":  "481f841c86242b8ad022f8e8a6b298ce791d296e9b5294efea7d013e84897749",
+                  "src/apprt/win32/window_stack_slide.zig":  "a0fcef50066ddedb65526b6c255125985b43a763123d256ecd7b78dcdb5708aa",
                   "test/win32/pane-arrival-fade.ps1":  "2c776eacf027790f4bf1381d77af4aabe7b3edb2b2ebef6847bfd71498bb773b"
               },
     "code":  {

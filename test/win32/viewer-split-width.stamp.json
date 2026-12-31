@@ -1,23 +1,25 @@
 {
     "guard":  "viewer-split-width",
     "script":  "test/win32/viewer-split-width.ps1",
-    "generated":  "2026-12-29T18:08:20-08:00",
-    "commit":  "cbb4087290",
+    "generated":  "2026-12-30T20:00:55-08:00",
+    "commit":  "63390eced1",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerPane.zig",
-                        "src/apprt/win32/window_pane_handoff.zig"
+                        "src/apprt/win32/window_pane_handoff.zig",
+                        "src/apprt/win32/window_stack_slide.zig",
+                        "test/win32/viewer-split-width.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_comp.zig":  "84e8bd99677be616ffce01efebecfd3af8dfadbd81e797d342d82ddc0147b621",
                   "src/apprt/win32/ViewerPane.zig":  "76d44dbaa69924902e9f96356c081fbc52599ed55d7dd6fd6865c14905975ba3",
                   "src/apprt/win32/window_hero.zig":  "15029727d308b6d93925bb9a791dd9a9a389727001ce913dcacbca856f97b8ac",
                   "src/apprt/win32/window_layout.zig":  "a202ff814ba377c56039922abc055b2a04933573ccae2058beded43a28408f82",
-                  "src/apprt/win32/window_pane_handoff.zig":  "ef79c4d9264d1422fad6db53e59bb6f9cea3fc55e03a042f4722f927db727bf0",
+                  "src/apprt/win32/window_pane_handoff.zig":  "bf8300eb075421a75a9d4ad6b85870d070a38130e8ed9c6b1fe83a6346e1ab90",
                   "src/apprt/win32/window_resize.zig":  "9cda8daf7ce06a1438a1091d696526a3392d62709c9b1576d114018b4d93f6c8",
+                  "src/apprt/win32/window_stack_slide.zig":  "a0fcef50066ddedb65526b6c255125985b43a763123d256ecd7b78dcdb5708aa",
                   "src/viewer/image.js":  "f32dedfce08c776086152f3fbff1e2618781164d2a696b77157a3e8411466f64",
-                  "test/win32/viewer-split-width.ps1":  "7e6c89eec1e905058832c6935a062cdbaaf8d2471b5c2c6a4275deccbb4bcc2e"
+                  "test/win32/viewer-split-width.ps1":  "c560f4d3d4254647b41587cb5df33c61eddd54f050c39a31b7a51cf3987df006"
               },
     "code":  {
-                 "test/win32/viewer-split-width.ps1":  "code1:0c78458cded586805a43b6c35d2e7268acefaf46430a8aee30e52ecf027aa211"
+                 "test/win32/viewer-split-width.ps1":  "code1:7d017d7bf9b36ba7e1f3fa9d39051b425d85689b57be7b1e8a1b43b64444b27a"
              }
 }

@@ -314,6 +314,9 @@ pub fn paintBufferBuilds(self: *const Window) u32 {
 /// when this controller has no window.
 pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, bound: WindowBound } {
     const hwnd = self.hwnd orelse return null;
+    // Land a glide while we still own its clock (T4692). It may release a
+    // sidebar column hold, so do this before taking the hand-off hold.
+    if (self.stack_slide != null) self.endStackSlide();
     // Nothing the teardown below commits reaches the screen (T4607): the
     // leaving frame stays up until the adopter's first one replaces it.
     if (self.chrome_host) |*h| {
