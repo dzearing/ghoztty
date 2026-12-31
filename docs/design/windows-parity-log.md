@@ -9,6 +9,13 @@ task (why a decision was made, what a past validation actually proved).
 Append newest-first: `YYYY-MM-DD â€” <tasks touched> â€” <what happened, what's
 next, any surprises>`.
 
+- 2026-12-31: T4664 closed, T4696 landed - **a page opened in a background
+  workspace no longer freezes later splits there.** The user's report was first
+  blamed on GHOZTTY_VIEWER_COMP, wrongly; that setting was removed. The cause
+  was a glide marked running with no clock. win-v1.60.23 (T4692) passes the
+  reported sequence; T4696's hardening waits for the next release. Next: the
+  full harness floor, go-loop-guard, checkout-guard, window-close-memory.
+
 - 2026-09-20: T1684 closed, T1688 filed â€” **the check that proves the fix now
   proves it every time, and a second defect fell out of making it do so.**
 
