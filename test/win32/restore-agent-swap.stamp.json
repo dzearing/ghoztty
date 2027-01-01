@@ -1,0 +1,19 @@
+{
+    "guard":  "restore-agent-swap",
+    "script":  "test/win32/restore-agent-swap.ps1",
+    "generated":  "2026-12-31T19:39:01-08:00",
+    "commit":  "e4806b1c63",
+    "uncommitted":  [
+                        "src/apprt/win32/app_restore_link.zig",
+                        "src/apprt/win32/restore_pacing.zig",
+                        "test/win32/restore-agent-swap.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/app_restore_link.zig":  "b36a00e7e28a54c5b605f7f01e54e9237d133d1d81e3bd5c5f2e7ee3e9ac07b3",
+                  "src/apprt/win32/restore_pacing.zig":  "d69013c0520d8aebf23d7f0cacd88dd771b163e0cf4b16137438358eaadb85ef",
+                  "test/win32/restore-agent-swap.ps1":  "0c2327cee5b7f27926bf6af3d04cea933973e013339a905638832d28d5b925c1"
+              },
+    "code":  {
+                 "test/win32/restore-agent-swap.ps1":  "code1:21f57bacb82f4360d89efc25f8ede4a8684cd796f1787740126c71a457dbe2ab"
+             }
+}

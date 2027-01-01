@@ -642,6 +642,20 @@ pub const SessionClaims = struct {
         self.map.deinit(gpa);
     }
 
+    /// Stop judging until `unpause`, keeping what is claimed (T4670). In-place
+    /// recovery can run INSIDE a pass, and the panes it re-attaches hold this
+    /// pass's own claims: judged, each would be refused its shell and opened on
+    /// a new one. Returns what `unpause` must put back.
+    pub fn pause(self: *SessionClaims) bool {
+        const was = self.active;
+        self.active = false;
+        return was;
+    }
+
+    pub fn unpause(self: *SessionClaims, was: bool) void {
+        self.active = was;
+    }
+
     /// Claim `sid` for the leaf about to ATTACH to it. True ⇒ this pass's first
     /// claim on that session, so the ATTACH goes ahead; false ⇒ an earlier leaf
     /// already has it and the caller must OPEN a fresh shell instead of taking
@@ -661,6 +675,24 @@ pub const SessionClaims = struct {
         return true;
     }
 };
+
+test "T4670: recovery inside a pass re-attaches claimed sessions, and the claims survive it" {
+    const gpa = std.testing.allocator;
+    var claims: SessionClaims = .{};
+    defer claims.deinit(gpa);
+    claims.begin(gpa);
+    try std.testing.expect(claims.claim(gpa, "sess-a"));
+    {
+        const was = claims.pause();
+        defer claims.unpause(was);
+        try std.testing.expect(claims.claim(gpa, "sess-a"));
+    }
+    try std.testing.expect(!claims.claim(gpa, "sess-a"));
+    // Outside a pass there is nothing to put back.
+    claims.end(gpa);
+    claims.unpause(claims.pause());
+    try std.testing.expect(!claims.active);
+}
 
 test "SessionClaims: one pane per session, and only while a pass is running" {
     const gpa = std.testing.allocator;

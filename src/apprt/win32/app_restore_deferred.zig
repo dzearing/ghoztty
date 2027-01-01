@@ -451,6 +451,16 @@ pub fn reportRestoreDeferred(self: *App) void {
     );
 }
 
+/// Whether the shared link's agent has exited with windows still on it.
+fn deadLinkHasWindows(self: *App) bool {
+    const shared = self.local_agent.shared orelse return false;
+    if (self.local_agent.sharedAgentAlive()) return false;
+    for (self.windows.items) |win| {
+        if (win.local_agent_conn == shared.conn) return true;
+    }
+    return false;
+}
+
 /// One deferred-restore tick (T976): has the local agent come up? If it has,
 /// finish the launch restore for the windows that were waiting on it; if not,
 /// wait again until the schedule runs out. GUI thread.
@@ -463,7 +473,10 @@ pub fn tickRestoreRetry(self: *App) void {
 
     // FIND-only: the launch already issued the spawn, so this asks whether the
     // agent has finished binding its pipe. It costs nothing while none has.
-    const agent_up = self.local_agent.adoptIfUp() != null;
+    // T4670: not while open windows still ride a link whose agent is gone.
+    // Those are recovery's to rebuild, and it has to be the one to replace the
+    // link; its retry is running, and the next tick finds what it brought back.
+    const agent_up = !deadLinkHasWindows(self) and self.local_agent.adoptIfUp() != null;
 
     switch (restore_retry.evaluate(
         self.carried_layout_windows.count(),
@@ -529,10 +542,14 @@ pub fn tickRestoreRetry(self: *App) void {
         return;
     }
 
+    self.restore_unfinished.waiting = false;
     const restored = self.restorePass(keys.items);
     // Asked now, whatever the answer was: the pass runs once (see below).
     self.restore_agent_unasked = false;
-    self.retireRestorePlaceholder(restored);
+    // T4670: this pass lost the agent too, and what is left was never judged.
+    // The same schedule goes on, and ends where it would have.
+    const again = self.restore_unfinished.waiting and self.carried_layout_windows.count() > 0;
+    if (restored or !again) self.retireRestorePlaceholder(restored);
 
     // The manifest must learn what just happened either way: a rebuilt window
     // has to be captured (it is live now, and the carried entry that stood in
@@ -540,13 +557,21 @@ pub fn tickRestoreRetry(self: *App) void {
     // being carried.
     self.markLayoutDirty();
 
+    if (again) {
+        log.info("session-restore: the local agent went away again; {d} window(s) still to restore", .{
+            self.carried_layout_windows.count(),
+        });
+        self.armRestoreRetry();
+        return;
+    }
+
     if (!restored) log.info(
         "session-restore: the deferred pass rebuilt no window; the agent knows " ++
             "none of their sessions",
         .{},
     );
 
-    // The deferred pass runs ONCE. Its job was to finish the restore when the
+    // The deferred pass runs ONCE to an answer. Its job was to finish the restore when the
     // agent arrived, and it has; anything it left behind was adjudicated by an
     // agent that ANSWERED — held by another running instance, or a window that
     // failed to build — and re-running the whole pass against the same healthy

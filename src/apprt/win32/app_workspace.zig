@@ -729,7 +729,12 @@ pub fn createEmptyWindow(self: *App, opts: Window.InitOptions) !*Window {
     // remote here — the window still needs `local_agent_conn` set so its later
     // tabs/splits inherit the same agent via `buildRemoteInherit`.
     if (self.config.@"session-persistence") {
-        const first = if (opts.surface_overrides) |ov| ov.remote else null;
+        const first: ?Surface.Overrides.Remote = if (opts.surface_overrides) |ov|
+            ov.remote
+        else if (opts.restore_local_conn) |c|
+            .{ .connection = c, .local_agent = true }
+        else
+            null;
         window.local_agent_conn = try windowLocalConnection(&self.local_agent, first);
         // T1693: no connection because the agent FAILED to start (this resolve,
         // or one in the cooldown before it) - the window's shells will not

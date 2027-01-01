@@ -1,13 +1,16 @@
 {
     "guard":  "restore-paced",
     "script":  "test/win32/restore-paced.ps1",
-    "generated":  "2026-11-18T21:17:47-08:00",
-    "commit":  "8c50c16cb",
+    "generated":  "2026-12-31T18:43:34-08:00",
+    "commit":  "56f8f7fd46",
     "uncommitted":  [
                         "src/apprt/win32/restore_pacing.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/restore_pacing.zig":  "9ee6bf02c7395c35ec8cc9b4b44009217d57ddf61d646d8f4c01b39da3dd0a4d",
+                  "src/apprt/win32/restore_pacing.zig":  "d69013c0520d8aebf23d7f0cacd88dd771b163e0cf4b16137438358eaadb85ef",
                   "test/win32/restore-paced.ps1":  "5474dd0dd6f76009b7c695b65958ee7b9e6039359d42cb312e4b87e96f5b48af"
-              }
+              },
+    "code":  {
+                 "test/win32/restore-paced.ps1":  "code1:4d8ab1b1eb33dc855edb745a02d0aba96708a70853bb210196beba77844207a4"
+             }
 }

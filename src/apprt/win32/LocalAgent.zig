@@ -827,14 +827,28 @@ pub fn adoptIfUp(self: *LocalAgent) ?*connection.Connection {
 
     // Warm and healthy: nothing to adopt, and the caller's question ("can I
     // talk to an agent?") is already answered yes.
-    if (self.shared) |d| {
-        if (d.conn.state() != .dead) return d.conn;
-        // Same rule as `sharedConnection`: retire, never free — surfaces still
-        // hold the raw pointer.
-        self.retire(d);
-        self.shared = null;
-        self.shared_pid = 0;
-    }
+    //
+    // T4670: by the same rule a new pane is judged by. A link that is down, or
+    // whose agent process has exited, is not an agent that is up: answering yes
+    // spent the caller's one pass on a link nothing could be attached over.
+    if (self.shared) |d| switch (agent_recovery.newSurfaceVerdict(
+        d.conn.state(),
+        self.shared_pid,
+        self.sharedAgentAlive(),
+    )) {
+        .hand_over => return d.conn,
+        // Alive but not answering: the recovery retry is working that link.
+        .exec_fallback => return null,
+        // Its process is gone. Kept until a successor answers, below.
+        .recover_first => {},
+        .re_resolve => {
+            // Same rule as `sharedConnection`: retire, never free — surfaces
+            // still hold the raw pointer.
+            self.retire(d);
+            self.shared = null;
+            self.shared_pid = 0;
+        },
+    };
 
     // Same re-entrancy rule as `sharedConnection` (T188): the dial below pumps
     // IPC, and a request served from inside it must not start a second resolve.
@@ -846,6 +860,7 @@ pub fn adoptIfUp(self: *LocalAgent) ?*connection.Connection {
     const dialed = self.dialExisting() orelse return null;
     gui_pump.pump();
 
+    if (self.shared) |old| self.retire(old);
     self.shared = dialed;
     self.noteSharedAgent();
     self.last_failure_ms = null;

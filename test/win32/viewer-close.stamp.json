@@ -1,15 +1,15 @@
 {
     "guard":  "viewer-close",
     "script":  "test/win32/viewer-close.ps1",
-    "generated":  "2026-12-31T15:56:45-08:00",
-    "commit":  "051671aff8",
+    "generated":  "2026-12-31T18:57:05-08:00",
+    "commit":  "56f8f7fd46",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerPane.zig"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
                   "src/apprt/win32/ViewerPane.zig":  "7b09c017d78dd2322ad0a65173f9d696360ecf03719705dcae4ca42765f585d0",
-                  "src/apprt/win32/Window.zig":  "42bd9c77091990e878e60a2543a443bd49c832300628d30e1053486a75fc7bfb",
+                  "src/apprt/win32/Window.zig":  "7e206d6f0d5eeb585cae92e04538e839170deeb3684078536edb689098e73c12",
                   "src/apprt/win32/window_split_actions.zig":  "2eb27de29ec546e4bbf3601fa508a79774e8a1e63db51b047176a2afa291bc25",
                   "src/apprt/win32/window_tab_open.zig":  "080335771224b0dc4c7ff1ae0fa926e1b1175d77f492eac26494c31e42de443a",
                   "src/apprt/win32/window_wndproc.zig":  "8ea3c0073b62f3b2f07d90606a8c3919961049eb2ebc2e4bce03d64bbac6f719",

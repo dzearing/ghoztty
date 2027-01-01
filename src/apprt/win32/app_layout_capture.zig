@@ -248,6 +248,18 @@ pub fn workspaceOrigin() window_placement.Origin {
     return .{ .x = work.left, .y = work.top };
 }
 
+/// The session a pane shows, or the one it was told to ATTACH and has not
+/// reached yet (T4670). Recovery can capture a pane the restore built moments
+/// before its agent died; with no id for it, the rebuild opens a fresh shell
+/// and the pane's own is left running with nothing showing it.
+fn paneSessionId(surface: *const Surface) ?[]const u8 {
+    if (surface.core_surface.remoteSessionId()) |live| return live;
+    return switch (surface.core_surface.io.backend) {
+        .remote => |*r| if (r.session_restored_elsewhere) null else r.session_id,
+        else => null,
+    };
+}
+
 /// Capture one leaf's restore metadata: the agent session id to re-ATTACH to
 /// (null when the pane is not agent-backed — it restores as an exited pane),
 /// the pane's stable id (T113), the current title, the sticky banner (T422),
@@ -261,10 +273,7 @@ pub fn captureLeaf(
     budget: *session_layout.SnapshotBudget,
     screens: ScreenCapture,
 ) !session_layout.Leaf {
-    const sid: ?[]const u8 = if (surface.core_surface_ready)
-        surface.core_surface.remoteSessionId()
-    else
-        null;
+    const sid: ?[]const u8 = if (surface.core_surface_ready) paneSessionId(surface) else null;
     // T1410: the `+list` fallback (the pane's own id) is not a name.
     const ipc_name = session_layout.paneNameToRecord(
         if (surface.pane_view) |pv| self.ipcNameOf(.{ .pane = pv }) else null,
@@ -872,12 +881,92 @@ pub const AttachProbe = struct {
         return m.contains(id);
     }
 
+    /// Read the roster again on `conn`, a link that took this probe's place
+    /// (T4670). False ⇒ it did not land and nothing changed: an unknown roster
+    /// would have the caller attempt every session, held ones included.
+    pub fn refresh(self: *AttachProbe, gpa: Allocator, conn: *remote_connection.Connection) bool {
+        const next = take(gpa, conn, .skip_live_holders);
+        if (next.roster == null) return false;
+        self.succeedBy(next);
+        return true;
+    }
+
+    /// Replace this probe with `next`, keeping every session this one saw a
+    /// live viewer holding withheld. A new agent starts with nobody bound, and
+    /// the instance that was showing those sessions takes seconds to come back
+    /// for them (its own settle watch): until then they read as free, and
+    /// attaching would take them off its screen.
+    fn succeedBy(self: *AttachProbe, next: AttachProbe) void {
+        var fresh = next;
+        if (self.held) |was| {
+            var it = was.keyIterator();
+            while (it.next()) |id| fresh.withhold(id.*);
+        }
+        self.deinit();
+        self.* = fresh;
+    }
+
+    /// Treat `id` as held by a live viewer although this roster shows it free.
+    /// `id` may be freed afterwards: the key kept is this roster's own.
+    pub fn withhold(self: *AttachProbe, id: []const u8) void {
+        if (self.set) |*set| if (self.held) |*held| {
+            const own = set.getKey(id) orelse return;
+            held.put(own, {}) catch {};
+            _ = set.remove(own);
+        };
+    }
+
     pub fn deinit(self: *AttachProbe) void {
         if (self.set) |*m| m.deinit();
         if (self.held) |*m| m.deinit();
         if (self.roster) |*s| s.deinit();
     }
 };
+
+pub fn testRoster(gpa: Allocator, rows: []const struct { []const u8, bool }) !remote_connection.OwnedSessions {
+    const out = try gpa.alloc(remote_connection.OwnedSession, rows.len);
+    for (rows, out) |row, *s| s.* = .{
+        .id = try gpa.dupe(u8, row[0]),
+        .alive = true,
+        .exit_code = null,
+        .attached = row[1],
+        .activity = try gpa.dupe(u8, "idle"),
+        .pid = 1,
+        .title = null,
+        .cwd = null,
+        .argv = null,
+        .created_at = 0,
+        .last_activity = 0,
+        .pinned = true,
+    };
+    return .{ .sessions = out, .alloc = gpa };
+}
+
+test "T4670: a session another instance held stays withheld on the successor's roster" {
+    const gpa = std.testing.allocator;
+    var probe = AttachProbe.fromRoster(gpa, try testRoster(gpa, &.{
+        .{ "ours", false }, .{ "theirs", true }, .{ "ended", true },
+    }), .skip_live_holders);
+    defer probe.deinit();
+
+    // The new agent has nobody bound yet, so `theirs` reads as free.
+    probe.succeedBy(.fromRoster(gpa, try testRoster(gpa, &.{
+        .{ "ours", false }, .{ "theirs", false }, .{ "new", false },
+    }), .skip_live_holders));
+    try std.testing.expect(probe.attachSet().?.contains("ours"));
+    try std.testing.expect(probe.attachSet().?.contains("new"));
+    try std.testing.expect(!probe.attachSet().?.contains("theirs"));
+    try std.testing.expect(probe.heldSet().?.contains("theirs"));
+    // One the successor does not know is gone, not held.
+    try std.testing.expect(!probe.heldSet().?.contains("ended"));
+
+    // And it holds across a second replacement (the first roster is freed).
+    probe.succeedBy(.fromRoster(gpa, try testRoster(gpa, &.{
+        .{ "ours", false }, .{ "theirs", false },
+    }), .skip_live_holders));
+    try std.testing.expect(!probe.attachSet().?.contains("theirs"));
+    try std.testing.expect(probe.heldSet().?.contains("theirs"));
+}
 
 /// The session id one restored leaf will ATTACH to: its recorded id iff the
 /// roster says attachable (alive or a relaunchable tombstone), or the roster is

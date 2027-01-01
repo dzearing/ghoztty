@@ -3072,6 +3072,13 @@ pub const InitOptions = struct {
     /// buffer); ignored when malformed. Null ⇒ generate.
     layout_uuid: ?[]const u8 = null,
 
+    /// The local agent link a RESTORED window's panes ride (T4670), for a
+    /// window whose first pane is a viewer and so carries no override to read
+    /// it from. Resolving one instead could answer another link, or none, and
+    /// leave the window's terminals on a link the window does not know it has.
+    /// Null ⇒ the first pane's own, else resolve.
+    restore_local_conn: ?*remote_connection.Connection = null,
+
     /// Single-window mode (T3191): this workspace starts PARKED - no HWND of
     /// its own (`hwnd` stays null), its panes created under the app's park
     /// host, until it adopts the shared window. Decided by
@@ -3082,9 +3089,6 @@ pub const InitOptions = struct {
 /// The UI thread already holds `resize_paint.present_gate` for an outer
 /// layout pass (T2418 experiment), so a nested pass must not take it again.
 pub threadlocal var present_gate_held: bool = false;
-
-
-
 
 /// Which pane header the pointer is inside, and which part of it (T1530).
 pub const RearrangeHover = struct {
@@ -3272,8 +3276,6 @@ pub fn moveUndoBegin(self: *Window, source_tab: usize, drop: RearrangeDrag.Drop,
     return MoveUndo.begin(self.app.core_app.alloc, places[0..n]) catch null;
 }
 
-
-
 /// Flags a layout pass adds to every pane placement while it runs (T2577:
 /// `SWP_NOREDRAW` on a live pass with no redirection surface). UI thread only.
 pub var place_extra_flags: u32 = 0;
@@ -3299,7 +3301,6 @@ pub var rgn_probe: struct {
     }
 } = .{};
 
-
 /// The panes' WM_SIZE work inside one live batch's `EndDeferWindowPos`
 /// (T2732), stack trace only: UI thread, reset at each batch.
 pub var batch_cost: struct { sizes: u32 = 0, size_qpc: i64 = 0, fill_qpc: i64 = 0 } = .{};
@@ -3317,7 +3318,6 @@ pub var sink_stamps: struct { in: i64 = 0, up: i64 = 0, mirror: i64 = 0, rects: 
 /// T2947: the glass slices `syncGlassBackdrops` sent during the stamps above,
 /// and what sending them cost (QPC ticks), terminals and viewers apart.
 pub var glass_send_stats: struct { terms: u32 = 0, term_ticks: i64 = 0, viewers: u32 = 0, viewer_ticks: i64 = 0 } = .{};
-
 
 /// Mount every pane tab behind another (T4303, Mac `PaneGrid.slots` with
 /// tabs): hidden, at its place's frame - the frame the tab on show there

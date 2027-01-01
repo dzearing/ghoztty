@@ -540,6 +540,9 @@ pub fn recoverLocalAgentInPlace(self: *App) ?usize {
     }
     self.agent_recovering = true;
     defer self.agent_recovering = false;
+    // T4670: a launch restore may be under us, its claims on these very panes.
+    const claims_were = self.restore_claims.pause();
+    defer self.restore_claims.unpause(claims_were);
 
     // Before the capture, never after (T723): the rebuild restores each leaf's
     // banner FROM the capture (`restoreLeafPresentation`), so a give-up notice

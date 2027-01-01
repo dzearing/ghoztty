@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-31T17:52:37-08:00",
-    "commit":  "67e06020b5",
+    "generated":  "2026-12-31T19:41:32-08:00",
+    "commit":  "e4806b1c63",
     "uncommitted":  [
-                        "test/win32/agent-handoff-convert.ps1"
+                        "test/win32/restore-agent-swap.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -454,6 +454,7 @@
                   "test/win32/resize-flicker.ps1":  "386e7d0e94612cb0efde8ca846e9fb5864ae238a02949040e3366f28f9c09027",
                   "test/win32/resolve-window-persist.ps1":  "1e4386ee3b89a7e8ebb39eb53263a8c596ca2d405c2ccc9ed8716e013fad5958",
                   "test/win32/restart-pane.ps1":  "190f6da70f3e7b7d7b097958fa632852bbcbc2240defce082a1e3845a9a79479",
+                  "test/win32/restore-agent-swap.ps1":  "0c2327cee5b7f27926bf6af3d04cea933973e013339a905638832d28d5b925c1",
                   "test/win32/restore-dead-sessions.ps1":  "1d5198eaeeac331ff71bd510e3e8025ddeec1ce71abb7a3e2e705b210a14d11b",
                   "test/win32/restore-dpi-frame.ps1":  "d108aa2a21aa785326a2f845906c3d9a7f252f1dd5711cb9d33f28a7fb6fdcbe",
                   "test/win32/restore-late-agent.ps1":  "e6bd4e7d1f5af84e8bc0ce9103fe7ad45dc47ef65a00eab9b4580e61e8cce670",

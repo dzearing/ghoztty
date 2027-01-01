@@ -346,6 +346,7 @@ pub const claimRestoreSession = app_layout_sync.claimRestoreSession;
 pub const SessionClaims = app_layout_sync.SessionClaims;
 
 const app_restore = @import("app_restore.zig");
+const app_restore_link = @import("app_restore_link.zig");
 pub const RestoreTransport = app_restore.RestoreTransport;
 pub const restoreSessionLayout = app_restore.restoreSessionLayout;
 pub const restorePass = app_restore.restorePass;
@@ -354,6 +355,7 @@ pub const frontmostLastOrder = app_restore.frontmostLastOrder;
 pub const PacedRestore = app_restore.PacedRestore;
 pub const startPacedRestore = app_restore.startPacedRestore;
 pub const pacedIntervalMs = app_restore.pacedIntervalMs;
+pub const restoreYieldStall = app_restore.restoreYieldStall;
 pub const tickPacedRestore = app_restore.tickPacedRestore;
 pub const finishPacedRestore = app_restore.finishPacedRestore;
 pub const cancelPacedRestore = app_restore.cancelPacedRestore;
@@ -1424,6 +1426,9 @@ restore_retry_armed: bool = false,
 /// this flag is what tells the deferred pass to go and ask. Cleared once the
 /// deferred pass has asked, or has given up.
 restore_agent_unasked: bool = false,
+
+/// What a restore pass that lost its agent link leaves for the next (T4670).
+restore_unfinished: app_restore_link.Unfinished = .{},
 
 /// The blank window this launch opened because its restore could not finish
 /// (T1003), kept only while the deferred pass is still pending. When that pass

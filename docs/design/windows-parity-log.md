@@ -9,6 +9,12 @@ task (why a decision was made, what a past validation actually proved).
 Append newest-first: `YYYY-MM-DD â€” <tasks touched> â€” <what happened, what's
 next, any surprises>`.
 
+- 2026-12-31: T4670 closed - **saved windows all come back even when the
+  session process is replaced during the launch.** The task named a stale
+  roster; the larger cause was that recovery was only armed after the restore.
+  The new harness needed the other instance frozen before it could show that
+  its shells are not taken.
+
 - 2026-12-31: T4664 closed, T4696 landed - **a page opened in a background
   workspace no longer freezes later splits there.** The user's report was first
   blamed on GHOZTTY_VIEWER_COMP, wrongly; that setting was removed. The cause

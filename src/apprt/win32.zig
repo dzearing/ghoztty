@@ -284,6 +284,9 @@ test {
     _ = @import("win32/app_run.zig");
     // Keep the nested restore and handoff regressions filterable (T4667).
     _ = @import("win32/app_restore_build.zig");
+    _ = @import("win32/app_restore_link.zig");
+    _ = @import("win32/app_layout_capture.zig");
+    _ = @import("win32/app_layout_sync.zig");
     _ = @import("win32/app_workspace.zig");
     // Window.zig's chrome theme plane (T3465), and with it the T2993
     // chromePaletteFor memo test. Named here so

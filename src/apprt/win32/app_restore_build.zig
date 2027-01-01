@@ -617,6 +617,7 @@ pub fn restoreWindowWhole(
     const creation = self.createWindow(.{
         .surface_overrides = if (first_viewer) null else &ov0.value,
         .viewer_open = if (first_viewer) restoreViewerOpen(first_leaf) else null,
+        .restore_local_conn = if (first_viewer and tr.local_agent) tr.conn else null,
         // A local restore re-adopts its persisted target (a held one falls back
         // to a fresh name in `Window.init`); a cross-machine one mints fresh,
         // since that name is the far machine's (T1883). Either way every pane

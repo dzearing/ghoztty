@@ -57,6 +57,28 @@ test "intervalFromEnv: unset, junk and out-of-range values keep the default" {
     try std.testing.expectEqual(@as(u32, 2500), intervalFromEnv(" 2500 "));
 }
 
+/// The test seam for a swap at the restore's first IPC yield (T4670): a DEBUG
+/// build sleeps this many milliseconds right before the launch pass answers
+/// queued requests ahead of its first window, so an acceptance run can end the
+/// agent and queue a request inside that gap every time. Never read in a
+/// release build (`App.restoreYieldStall`).
+pub const env_yield_stall = "GHOZTTY_RESTORE_YIELD_STALL_MS";
+
+/// The stall `env_yield_stall` asks for, 0 (none) for unset, junk or anything
+/// over 30 seconds.
+pub fn yieldStallFromEnv(value: ?[]const u8) u32 {
+    const v = value orelse return 0;
+    const n = std.fmt.parseInt(u32, std.mem.trim(u8, v, " \t"), 10) catch return 0;
+    return if (n > 30_000) 0 else n;
+}
+
+test "yieldStallFromEnv: unset, junk and out-of-range values stall nothing (T4670)" {
+    try std.testing.expectEqual(@as(u32, 0), yieldStallFromEnv(null));
+    try std.testing.expectEqual(@as(u32, 0), yieldStallFromEnv("soon"));
+    try std.testing.expectEqual(@as(u32, 0), yieldStallFromEnv("60000"));
+    try std.testing.expectEqual(@as(u32, 4000), yieldStallFromEnv(" 4000 "));
+}
+
 /// How long a paced restore waits for the local-agent link to come back after
 /// it drops mid-restore (T3216), before it leaves the windows it has not built
 /// for the next launch. An update's relaunch meets exactly this: the agent

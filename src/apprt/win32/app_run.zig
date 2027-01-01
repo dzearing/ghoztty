@@ -211,6 +211,13 @@ pub fn run(self: *App) !void {
     // what the applier is waiting for.
     if (self.maybeAutoApplyUpdate(.launch)) return;
 
+    // T145: watch the shared local-agent link, so a dead agent is NOTICED and
+    // the local windows rebuild in place instead of sitting frozen until the
+    // user relaunches. Before the first window and the restore (T4670), not
+    // after them: an agent that died inside the restore was never replaced
+    // there, and its one link-down edge had already passed unseen.
+    self.installLocalAgentWatch();
+
     var startup_window: ?*Window = null;
     if (launch_command) {
         startup_window = try self.createWindow(.{});
@@ -326,11 +333,6 @@ pub fn run(self: *App) !void {
         self.showStartupWarningsIfAny(diag_owner);
     }
 
-    // T145: start watching the shared local-agent link, now that the startup
-    // windows (restored or blank) have resolved a connection. From here a dead
-    // agent is NOTICED and the local windows rebuild in place, instead of the
-    // panes sitting frozen until the user quits and relaunches.
-    self.installLocalAgentWatch();
     gui_pump.pump();
 
     // T147: restore has settled, so this is a safe moment to adopt a newer
@@ -869,6 +871,7 @@ pub fn terminate(self: *App) void {
     // T590: the carried-window keys are gpa-owned dupes of manifest keys.
     self.clearCarriedLayouts();
     self.carried_layout_windows.deinit(alloc);
+    self.restore_unfinished.deinit(alloc);
 
     // T1684: same shape — gpa-owned dupes of session ids.
     self.restore_claims.deinit(alloc);

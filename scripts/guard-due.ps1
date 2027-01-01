@@ -4283,6 +4283,19 @@ $GuardTable = @(
             'src\apprt\win32\restore_pacing.zig'
         )
     },
+    # The agent is replaced while a launch restore is answering IPC (T4670):
+    # every saved window still comes back with its own shell. The link and its
+    # roster live in `app_restore_link.zig`; `App.zig` is left off as above.
+    [pscustomobject]@{
+        Name   = 'restore-agent-swap'
+        Script = 'test\win32\restore-agent-swap.ps1'
+        Stamp  = 'test\win32\restore-agent-swap.stamp.json'
+        Covers = @(
+            'test\win32\restore-agent-swap.ps1',
+            'src\apprt\win32\app_restore_link.zig',
+            'src\apprt\win32\restore_pacing.zig'
+        )
+    },
     # Viewer panes survive a restore, with the agent and without it (T2015).
     # The harness had no row, so it sat red for weeks: a T1797 contract change
     # stale in its fixture, and every agentless-restored viewer dead on a

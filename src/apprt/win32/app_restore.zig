@@ -161,6 +161,7 @@ const app_lifecycle = @import("app_lifecycle.zig");
 const app_launch = @import("app_launch.zig");
 const app_layout_capture = @import("app_layout_capture.zig");
 const app_layout_sync = @import("app_layout_sync.zig");
+const RestoreLink = @import("app_restore_link.zig").RestoreLink;
 
 const Allocator = App.Allocator;
 const AttachProbe = App.AttachProbe;
@@ -224,7 +225,7 @@ pub const RestoreTransport = struct {
     /// to, so terminal leaves open fresh local panes and viewer leaves restore
     /// normally. Only the launch-time path builds one — the chooser's Restore
     /// All starts from a connection by definition.
-    fn agentless() RestoreTransport {
+    pub fn agentless() RestoreTransport {
         return .{ .conn = null };
     }
 };
@@ -419,11 +420,14 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
     // leaf); a present set holds every session we can ATTACH: alive (same-PID
     // re-attach) OR a relaunchable tombstone (RELAUNCH per policy).
     // Genuinely-exited/unknown ids are absent → their leaves re-open fresh.
-    var probe = if (conn) |c|
-        AttachProbe.take(gpa, c, .skip_live_holders)
-    else
-        AttachProbe.agentless(gpa);
-    defer probe.deinit();
+    var link: RestoreLink = .{
+        .conn = conn,
+        .probe = if (conn) |c|
+            AttachProbe.take(gpa, c, .skip_live_holders)
+        else
+            AttachProbe.agentless(gpa),
+    };
+    defer link.probe.deinit();
     gui_pump.pump();
 
     // T851, the SETTLE. `.skip_live_holders` leaves out every session the agent
@@ -440,30 +444,37 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
     // window alone, and carry it to the next launch.
     if (conn) |c| {
         var waited: u64 = 0;
-        while (anyRestoreWindowHeld(pass_windows, probe.heldSet()) and
+        while (anyRestoreWindowHeld(pass_windows, link.probe.heldSet()) and
             waited < restore_attach_settle_budget_ns)
         {
             std.Thread.sleep(restore_attach_settle_interval_ns);
             waited += restore_attach_settle_interval_ns;
             gui_pump.pump();
-            const next = AttachProbe.take(gpa, c, .skip_live_holders);
-            probe.deinit();
-            probe = next;
+            var next = AttachProbe.take(gpa, c, .skip_live_holders);
+            // T4670: the agent went away under the wait. Keep what the last
+            // roster said about holders; the loop below settles the link.
+            if (next.roster == null) {
+                next.deinit();
+                break;
+            }
+            link.probe.deinit();
+            link.probe = next;
             gui_pump.pump();
         }
         if (waited > 0) log.info(
             "session-restore: waited {d}ms for attach flags to settle; {s}",
             .{
                 waited / std.time.ns_per_ms,
-                if (anyRestoreWindowHeld(pass_windows, probe.heldSet()))
+                if (anyRestoreWindowHeld(pass_windows, link.probe.heldSet()))
                     "a running instance still holds them"
                 else
                     "they cleared (the holder was gone)",
             },
         );
     }
-    const attach_ptr = probe.attachSet();
-    const held_ptr = probe.heldSet();
+
+    // T4670: after the settle, which must not wait on these.
+    self.restore_unfinished.apply(&link.probe);
 
     // T411: track which agent sessions the restored panes actually attach to,
     // so the launch can say — in the same breath as "restored N window(s)" —
@@ -472,15 +483,6 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
     var attached_ids = std.StringHashMap(void).init(gpa);
     defer attached_ids.deinit();
     var attached_panes: usize = 0;
-
-    // T590: a window this restore drops is only FORGOTTEN when the drop is a
-    // positive adjudication — the agent answered AND the roster probe landed,
-    // so its every session is known gone. With no agent (or a failed probe)
-    // the drop says nothing about the sessions, so the window's manifest entry
-    // is carried forward through the coming rewrites instead of being erased
-    // by the blank startup window's first sync (Mac: "agent unreachable;
-    // keeping N manifest entries for next launch").
-    const positively_adjudicated = conn != null and probe.roster != null;
 
     // T976: the deferred pass re-decides the carried set from scratch, so it
     // hands the map back empty and the loop below re-fills it with whatever it
@@ -521,7 +523,12 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
         // one is half-built, and each window costs an ATTACH per pane. A caller
         // that lands mid-restore sees the windows built so far, which is a
         // truthful partial answer; before this it saw no answer at all.
+        if (pos == 0 and !deferred) self.restoreYieldStall();
         gui_pump.pump();
+        // T4670: what the yield served may have replaced the agent. Settle that
+        // before anything below reads the roster.
+        link.ensure(self);
+        const attach_ptr = link.probe.attachSet();
         // Carrying keeps a MANIFEST entry alive through the next rewrite, so it
         // only means anything for a window the manifest holds. A window the
         // deferred pass found only in the agent's store (T1002) has no entry to
@@ -531,6 +538,11 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
             containsKey(keys, session_layout.windowKey(win))
         else
             true;
+        if (link.blocks(win)) {
+            if (carryable) self.carryUnrestoredWindow(win);
+            link.left_any = true;
+            continue;
+        }
         if (!restoreWindowHasAttachableLeaf(win, attach_ptr)) {
             // T851: two drops that look identical here and mean opposite
             // things. "Every session is gone" is an adjudication and the
@@ -538,12 +550,19 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
             // window" is not — the window is alive on somebody's screen, so it
             // is carried forward rather than erased by this launch's first
             // manifest rewrite.
-            const held = restoreWindowHeldByLiveViewer(win, held_ptr);
+            const held = restoreWindowHeldByLiveViewer(win, link.probe.heldSet());
             if (held) log.info(
                 "session-restore: '{s}' is open in another running instance; leaving it there",
                 .{win.id},
             );
-            switch (deadWindowDisposition(held, positively_adjudicated, windowListHasKey(local_windows, win))) {
+            // T590: a drop only FORGETS a window when it is a positive
+            // adjudication - the agent answered AND the roster landed, so its
+            // every session is known gone. Otherwise the drop says nothing
+            // about the sessions, and the manifest entry is carried through the
+            // coming rewrites instead of being erased by the blank startup
+            // window's first sync (Mac: "agent unreachable; keeping N manifest
+            // entries for next launch").
+            switch (deadWindowDisposition(held, link.adjudicated(), windowListHasKey(local_windows, win))) {
                 .carry => {
                     if (carryable) self.carryUnrestoredWindow(win);
                     continue;
@@ -563,12 +582,12 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
         if (!deferred and restored > 0) {
             if (paced.append(gpa, win)) |_| continue else |_| {}
         }
-        const tr: RestoreTransport = if (conn) |c| .local(c) else .agentless();
         // T3187: in single-window mode the first window built loads the one
         // window and is on show (the front sorts first); every later one is
         // a workspace parked behind it, never a switch away from it.
-        const built = self.restoreWindowShown(win, tr, attach_ptr, self.restoreParksBehindShown()) catch |err| {
+        const built = self.restoreWindowShown(win, link.transport(), attach_ptr, self.restoreParksBehindShown()) catch |err| {
             log.warn("session-restore: window '{s}' failed err={}", .{ win.id, err });
+            if (err == error.StaleLocalAgentConnection) link.left_any = true;
             // A build failure is never an adjudication: keep the entry so the
             // next launch can try again (Mac keeps entries on any non-dead
             // failure too).
@@ -578,17 +597,17 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
         if (lead == null) lead = built;
         restored += 1;
         collectAttachedLeaves(win, attach_ptr, &attached_ids, &attached_panes);
-        logPaneRestoreVerdicts(win, attach_ptr, if (probe.roster) |r| r.sessions else null);
+        logPaneRestoreVerdicts(win, attach_ptr, if (link.probe.roster) |r| r.sessions else null);
     }
-    if (!deferred) self.armDeferredRestore(union_set.windows, positively_adjudicated);
+    if (!deferred) self.armDeferredRestore(union_set.windows, link.adjudicated() and !link.left_any);
 
     // T1163: the rest follow one at a time - or, when they cannot be paced
     // (no live agent to attach them over later, the deferred pass waiting on
     // one, the copy failing), right now, exactly as before.
     if (paced.items.len > 0) {
-        const pace_ok = conn != null and
+        const pace_ok = link.conn != null and
             restore_pacing.shouldPace(paced.items.len, self.restore_retry_armed) and
-            self.startPacedRestore(paced.items, &probe, conn.?, lead, restored, attached_panes);
+            self.startPacedRestore(paced.items, &link.probe, link.conn.?, lead, restored, attached_panes);
         if (pace_ok) {
             log.info(
                 "session-restore: restored the last-focused window '{s}'; {d} more follow one every {d}ms",
@@ -597,19 +616,34 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
             if (union_set.adopted > 0) self.markLayoutDirty();
             return true;
         }
+        const left_before = link.left_any;
         for (paced.items) |win| {
             gui_pump.pump();
-            const tr: RestoreTransport = if (conn) |c| .local(c) else .agentless();
-            _ = self.restoreWindowShown(win, tr, attach_ptr, self.restoreParksBehindShown()) catch |err| {
+            link.ensure(self);
+            const attach_ptr = link.probe.attachSet();
+            // The roster may be newer than the one that queued this window, so
+            // both reasons to leave it alone are asked again (T4670).
+            const held = !restoreWindowHasAttachableLeaf(win, attach_ptr) and
+                restoreWindowHeldByLiveViewer(win, link.probe.heldSet());
+            if (held or link.blocks(win)) {
+                if (!held) link.left_any = true;
+                self.carryUnrestoredWindow(win);
+                continue;
+            }
+            _ = self.restoreWindowShown(win, link.transport(), attach_ptr, self.restoreParksBehindShown()) catch |err| {
                 log.warn("session-restore: window '{s}' failed err={}", .{ win.id, err });
+                if (err == error.StaleLocalAgentConnection) link.left_any = true;
                 self.carryUnrestoredWindow(win);
                 continue;
             };
             restored += 1;
             collectAttachedLeaves(win, attach_ptr, &attached_ids, &attached_panes);
-            logPaneRestoreVerdicts(win, attach_ptr, if (probe.roster) |r| r.sessions else null);
+            logPaneRestoreVerdicts(win, attach_ptr, if (link.probe.roster) |r| r.sessions else null);
         }
+        if (link.left_any and !left_before) self.armDeferredRestore(union_set.windows, false);
     }
+    // Before the return: a pass that built nothing is still unfinished.
+    if (link.left_any or link.conn == null) self.restore_unfinished.note(gpa, &link.probe);
     if (restored == 0) return false;
     log.info("session-restore: restored {d} window(s)", .{restored});
 
@@ -625,7 +659,7 @@ pub fn restorePass(self: *App, only: ?[]const []const u8) bool {
             "session-restore: attached 0 pane(s); no local agent, so every restored terminal pane is a fresh local shell",
             .{},
         );
-    } else if (probe.roster) |roster| {
+    } else if (link.probe.roster) |roster| {
         const unattached = countUnattachedLive(roster.sessions, &attached_ids);
         if (unattached > 0) {
             log.warn(
@@ -780,6 +814,18 @@ pub fn pacedIntervalMs(self: *App) u32 {
     return restore_pacing.intervalFromEnv(v);
 }
 
+/// The T4670 test seam: hold the launch restore still just before its first
+/// IPC yield (`restore_pacing.env_yield_stall`). Nothing in a release build.
+pub fn restoreYieldStall(self: *App) void {
+    if (comptime !build_config.is_debug) return;
+    const v = std.process.getEnvVarOwned(self.core_app.alloc, restore_pacing.env_yield_stall) catch return;
+    defer self.core_app.alloc.free(v);
+    const ms = restore_pacing.yieldStallFromEnv(v);
+    if (ms == 0) return;
+    log.warn("session-restore: TEST SEAM holding {d}ms before the first IPC yield", .{ms});
+    std.Thread.sleep(@as(u64, ms) * std.time.ns_per_ms);
+}
+
 /// One pacer tick (T1163): build the next window behind the first, then arm
 /// the next tick or finish. One-shot per tick, so a slow build never queues a
 /// second tick behind itself. GUI thread.
@@ -828,9 +874,19 @@ pub fn tickPacedRestore(self: *App) void {
         },
         .reprobe => {
             const conn = live_conn.?;
-            const fresh = AttachProbe.take(gpa, conn, .skip_live_holders);
-            p.probe.deinit();
-            p.probe = fresh;
+            // T4670: a roster that does not land leaves the old one standing,
+            // and the link is asked again next tick, inside the same budget.
+            if (!p.probe.refresh(gpa, conn)) {
+                if (p.link_wait_since_ms == null) p.link_wait_since_ms = now_ms;
+                if ((waited orelse 0) >= restore_pacing.link_wait_ms) {
+                    log.warn("session-restore: the local agent's roster could not be read; keeping {d} window(s) for the next launch", .{p.windows().len - p.next});
+                    self.finishPacedRestore();
+                    return;
+                }
+                if (self.msg_hwnd) |hwnd|
+                    _ = w32.SetTimer(hwnd, PACED_RESTORE_TIMER_ID, self.pacedIntervalMs(), null);
+                return;
+            }
             p.conn = conn;
             p.link_wait_since_ms = null;
             log.info(
@@ -854,6 +910,14 @@ pub fn tickPacedRestore(self: *App) void {
         // that pane a fresh shell, exactly as the one-burst restore does.
         if (live.keys.contains(session_layout.windowKey(win))) {
             self.uncarryWindow(win);
+            continue;
+        }
+        // T4670: a fresh probe can find it on another instance's screen by now.
+        // It stays carried, as the launch pass leaves such a window.
+        if (!restoreWindowHasAttachableLeaf(win, p.probe.attachSet()) and
+            restoreWindowHeldByLiveViewer(win, p.probe.heldSet()))
+        {
+            log.info("session-restore: '{s}' is open in another running instance; leaving it there", .{win.id});
             continue;
         }
         const built = self.restoreWindowShown(win, .local(p.conn), p.probe.attachSet(), true) catch |err| {
