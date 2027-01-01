@@ -159,13 +159,14 @@ public sealed class GfcAccount {
     public long Skipped;        // composed frames the capture never delivered (net, see Compare)
     public int CaptureOnly;     // capture frames the first pass could not pair
     public int Rescued;         // unpaired/hidden presents a nearby capture-only frame carried
+    public long LateDelivered;  // presents first read as skipped whose frame arrived in a late burst (Unpaired)
     public long OffsetTicks;    // capture stamp minus present stamp, as paired
     public List<long> UnmatchedQpc = new List<long>();
     public List<long> CaptureOnlyQpc = new List<long>();
     public List<long> SkippedQpc = new List<long>(); // WHEN each Skipped frame was due, on the capture's clock (T4675)
     public override string ToString() {
-        return string.Format("captured={0} dda_presents={1} dda_composed={2} matched={3} unmatched={4} hidden={5} capture_only={6} rescued={7} skipped={8} offset_ticks={9}",
-            Captured, DdaPresents, DdaComposed, Matched, Unmatched, Hidden, CaptureOnly, Rescued, Skipped, OffsetTicks);
+        return string.Format("captured={0} dda_presents={1} dda_composed={2} matched={3} unmatched={4} hidden={5} capture_only={6} rescued={7} skipped={8} offset_ticks={9} late_delivered={10}",
+            Captured, DdaPresents, DdaComposed, Matched, Unmatched, Hidden, CaptureOnly, Rescued, Skipped, OffsetTicks, LateDelivered);
     }
 }
 
@@ -267,6 +268,61 @@ public static class GfcAccounting {
             if (best >= 0) { taken[best] = true; a.Rescued++; } else { left++; a.SkippedQpc.Add(d); }
         }
         a.Skipped = left;
+        return a;
+    }
+
+    // The presents that NO one-to-one assignment to capture frames can carry
+    // (T4675). Compare pairs on arrival alone, and when the recorder's own
+    // callback stalls, frames 1..n arrive in one burst after n: duplication
+    // reports them as one present with AccumulatedFrames = n, Compare looks for
+    // them where they were due, and reads n frames it holds as lost
+    // (2027-01-01: refreshes 53.7/62.0/70.4 ms arrived at 76/78/81 ms).
+    // So a frame that arrived later than tol past the usual latency (median
+    // arrival - slot) may carry any present from its own refresh up to its
+    // arrival. A punctual frame gets no more room than in Compare, and a hidden
+    // present, whose time is an estimate, the same 1.5 refreshes as the rescue
+    // pass. Every frame still carries at most one present, so a frame really
+    // lost leaves one over: a maximum matching, not a wider tolerance.
+    public static List<long> Unpaired(long[] slot, long[] arrival, long[] ddaPresent, int[] ddaAccum, long t0, long t1, long tol, long offset, long period) {
+        List<long> lat = new List<long>(), lo = new List<long>(), hi = new List<long>();
+        for (int i = 0; i < arrival.Length; i++) if (arrival[i] >= t0 && arrival[i] <= t1) lat.Add(arrival[i] - slot[i]);
+        lat.Sort();
+        long usual = lat.Count > 0 ? lat[lat.Count / 2] : 0;
+        for (int i = 0; i < arrival.Length; i++) {
+            if (arrival[i] < t0 || arrival[i] > t1) continue;
+            bool late = arrival[i] - (slot[i] + usual) > tol;
+            lo.Add((late ? slot[i] + usual : arrival[i]) - tol); hi.Add(arrival[i] + tol);
+        }
+        List<long> due = new List<long>(), slack = new List<long>();
+        for (int i = 0; i < ddaPresent.Length; i++) {
+            if (ddaPresent[i] < t0 || ddaPresent[i] > t1) continue;
+            int acc = (ddaAccum != null && i < ddaAccum.Length) ? Math.Max(1, ddaAccum[i]) : 1;
+            for (int h = acc - 1; h >= 0; h--) { due.Add(ddaPresent[i] + offset - h * period); slack.Add(h > 0 ? period + period / 2 - tol : 0); }
+        }
+        int[] carries = new int[lo.Count];
+        for (int k = 0; k < carries.Length; k++) carries[k] = -1;
+        List<long> left = new List<long>();
+        for (int d = 0; d < due.Count; d++)
+            if (!Carry(d, due, slack, lo, hi, carries, new bool[lo.Count])) left.Add(due[d]);
+        left.Sort();
+        return left;
+    }
+
+    static bool Carry(int d, List<long> due, List<long> slack, List<long> lo, List<long> hi, int[] carries, bool[] seen) {
+        for (int k = 0; k < carries.Length; k++) {
+            if (seen[k] || lo[k] > due[d] + slack[d] || hi[k] < due[d] - slack[d]) continue;
+            seen[k] = true;
+            if (carries[k] < 0 || Carry(carries[k], due, slack, lo, hi, carries, seen)) { carries[k] = d; return true; }
+        }
+        return false;
+    }
+
+    // Compare, then give what it calls skipped to frames that arrived late.
+    public static GfcAccount CompareLate(long[] slot, long[] arrival, long[] ddaPresent, int[] ddaAccum, long t0, long t1, long tol, long period) {
+        GfcAccount a = Compare(arrival, ddaPresent, ddaAccum, t0, t1, tol, long.MinValue, period);
+        if (a.Skipped == 0) return a;
+        List<long> left = Unpaired(slot, arrival, ddaPresent, ddaAccum, t0, t1, tol, a.OffsetTicks, period);
+        if (left.Count < a.Skipped) { a.LateDelivered = a.Skipped - left.Count; a.Skipped = left.Count; a.SkippedQpc = left; }
         return a;
     }
 }
@@ -776,7 +832,11 @@ public sealed class GfcSession : IDisposable {
     // arrival is what lines up with a present. Qpc stays the frame's display
     // slot, which is what the motion metrics want.
     public GfcAccount Account(double tolMs) {
-        long[] cap; lock (Timeline) { cap = new long[Timeline.Count]; for (int i = 0; i < cap.Length; i++) cap[i] = Timeline[i].ArrivalQpc; }
+        long[] cap, slot;
+        lock (Timeline) {
+            cap = new long[Timeline.Count]; slot = new long[cap.Length];
+            for (int i = 0; i < cap.Length; i++) { cap[i] = Timeline[i].ArrivalQpc; slot[i] = Timeline[i].Qpc; }
+        }
         long[] dp; int[] da;
         lock (DdaPresentQpc) { dp = DdaPresentQpc.ToArray(); da = DdaAccum.ToArray(); }
         // tolMs <= 0: three quarters of a refresh. Half a refresh left 3-4
@@ -789,7 +849,7 @@ public sealed class GfcSession : IDisposable {
         // here too - correctly: nobody scored them. Stats.QueueDropped says
         // which side of the engine lost them.
         long period = GfcClock.Frequency / (Stats.RefreshHz > 0 ? Stats.RefreshHz : 60);
-        return GfcAccounting.Compare(cap, dp, da, Stats.StartQpc, Stats.StopQpc, tol, long.MinValue, period);
+        return GfcAccounting.CompareLate(slot, cap, dp, da, Stats.StartQpc, Stats.StopQpc, tol, period);
     }
 
     public void Dispose() {

@@ -1,16 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2027-01-01T02:19:18-08:00",
-    "commit":  "d65bc10950",
+    "generated":  "2027-01-01T04:01:12-08:00",
+    "commit":  "3ac2b5089a",
     "uncommitted":  [
+                        "test/win32/frame-capture.ps1",
                         "test/win32/lib/FrameCapture.ps1",
-                        "test/win32/lib/SwitchExposure.ps1",
-                        "test/win32/lib/SwitchFilm.ps1",
-                        "test/win32/lib/SwitchFilmLive.ps1",
-                        "test/win32/lib/SwitchInk.ps1",
-                        "test/win32/switch-exposure.ps1",
-                        "test/win32/switch-timing.ps1"
+                        "test/win32/lib/SwitchFilmLive.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -210,7 +206,7 @@
                   "test/win32/font-inherit.ps1":  "9f902fed34143670ae2c8389aacea423898828b7cc9b760dbd27e05a70783dbf",
                   "test/win32/foreground-audit.ps1":  "c87c30403fef2645ca7c705d9ad115adcd95ee9ace9301c459c453123676be36",
                   "test/win32/fork-identity.ps1":  "df30a89bb4f346f495f6c7ab761ed0e43bb6345750252150eb6059cf8b2c6c28",
-                  "test/win32/frame-capture.ps1":  "0f406149133b370c728969e4c9799b1267666cbf2ca14f394cd5e117f0fc5070",
+                  "test/win32/frame-capture.ps1":  "0ea0983348b2f1343b284ee335e177ae4c30d44190d82ef722969e0e25ee8f79",
                   "test/win32/frame-clock.ps1":  "13ca72073810fb9b5d0eca9ca7972be167c572ed0fdbe749f7fb31dc9bb2da57",
                   "test/win32/frame-lab.ps1":  "6f6ef484922acae0d02aafc3e84b5bb3b861c4ef0b73ff6403adf18936f3c2a1",
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
@@ -341,7 +337,7 @@
                   "test/win32/lib/FixtureNames.ps1":  "41183ca1b976e2539d6937a88601900d1a92b11dd90fc51a74f3ad96055d5ff7",
                   "test/win32/lib/FloorFixture.ps1":  "611e147e4952afa5dd6e8ce56bea31b86f2ae932ec656e7cd489a886b59783cc",
                   "test/win32/lib/ForegroundAudit.ps1":  "9f8510d743352462e127567e8804ba122240d5cb43ac02d89b52779eb974f5f3",
-                  "test/win32/lib/FrameCapture.ps1":  "bba46059cc4a6f3c06704c8ea739d11c975a580c222c4068da85f4428c093bec",
+                  "test/win32/lib/FrameCapture.ps1":  "c4191ed59608321ab440ece84d91ee56d2a85c481e15a96aec573e71e6469303",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
                   "test/win32/lib/FrameLabCatalogue.ps1":  "44d20a445230024b65900d274f960648ef8311ec33db01e2f80dae0ba9d83168",
                   "test/win32/lib/FrameLabDriver.ps1":  "1653ff7df4798b3cd367226e5bd1a279fda165e089f0ca82b2701ed9f989133e",
@@ -395,7 +391,7 @@
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/lib/SwitchExposure.ps1":  "f96904f36bcfc1a489fbd8ddc6f6875845bced107dec651187e8cfaa65ba41a5",
                   "test/win32/lib/SwitchFilm.ps1":  "3565d7f8582b00e053d765e7b61a6423953fb63647fe782a6605599de086594a",
-                  "test/win32/lib/SwitchFilmLive.ps1":  "70a5fe46f99682a2d3184d5b7d9a814630008a3701297cfb418727cf5e7d453c",
+                  "test/win32/lib/SwitchFilmLive.ps1":  "c40357139f26878db33d0e17f004563c2a3531fcf1a602dc52909408459c7bbb",
                   "test/win32/lib/SwitchInk.ps1":  "dc38f33fce415fbbad730c352c5f98797aa25270ad87815582ab59cf80736edf",
                   "test/win32/lib/TestClient.ps1":  "2540c6af1c32c497f17c0e4fe04fc49480072ef7b54d464b12d0bd252897a3c5",
                   "test/win32/lib/TestDesktop.ps1":  "704fbded764e083e9ca0d5383339b574f7fa74b767362c344eda32d5eee35720",

@@ -1,11 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2027-01-01T01:26:22-08:00",
-    "commit":  "d65bc10950",
+    "generated":  "2027-01-01T02:49:16-08:00",
+    "commit":  "3ac2b5089a",
     "uncommitted":  [
-                        "test/win32/switch-exposure.ps1",
-                        "test/win32/switch-timing.ps1"
+                        "test/win32/frame-capture.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -202,7 +201,7 @@
                   "test/win32/font-inherit.ps1":  "9f902fed34143670ae2c8389aacea423898828b7cc9b760dbd27e05a70783dbf",
                   "test/win32/foreground-audit.ps1":  "c87c30403fef2645ca7c705d9ad115adcd95ee9ace9301c459c453123676be36",
                   "test/win32/fork-identity.ps1":  "df30a89bb4f346f495f6c7ab761ed0e43bb6345750252150eb6059cf8b2c6c28",
-                  "test/win32/frame-capture.ps1":  "0f406149133b370c728969e4c9799b1267666cbf2ca14f394cd5e117f0fc5070",
+                  "test/win32/frame-capture.ps1":  "0ea0983348b2f1343b284ee335e177ae4c30d44190d82ef722969e0e25ee8f79",
                   "test/win32/frame-clock.ps1":  "13ca72073810fb9b5d0eca9ca7972be167c572ed0fdbe749f7fb31dc9bb2da57",
                   "test/win32/frame-lab.ps1":  "6f6ef484922acae0d02aafc3e84b5bb3b861c4ef0b73ff6403adf18936f3c2a1",
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",

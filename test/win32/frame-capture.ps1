@@ -195,6 +195,25 @@ try {
     Assert 'B10 a spare frame 80 refreshes away does not hide a real skip (counts are equal, skipped is still 1)' `
         ($a.Captured -eq 400 -and $a.Skipped -eq 1 -and @($a.UnmatchedQpc)[0] -eq $tl.P[120]) "$a"
 
+    # T4675: the recorder stalls. Frames 100..103 are handed over in one burst
+    # after 103 was composed, and duplication reports them as one present of 4.
+    $per = Ticks 8.3333
+    $slotL = [long[]]@(0..199 | ForEach-Object { (Ticks 1000) + $_ * $per })
+    $capL = [long[]]@(0..199 | ForEach-Object { $slotL[$_] - (Ticks 4) + $_ % 3 * (Ticks 0.3) })
+    0..3 | ForEach-Object { $capL[100 + $_] = $slotL[103] + (Ticks (2 + 2 * $_)) }
+    $ix = @(0..99) + @(103..199)
+    $preL = [long[]]@($ix | ForEach-Object { if ($_ -eq 103) { $slotL[103] + (Ticks 2) } else { $slotL[$_] - (Ticks 4) } })
+    $accL = [int[]]@($ix | ForEach-Object { if ($_ -eq 103) { 4 } else { 1 } })
+    $a = [GfcAccounting]::Compare($capL, $preL, $accL, $T0, $T1, $tol, [long]::MinValue, $per)
+    Assert 'B11 control: on arrivals alone a late burst reads as lost frames' ($a.Skipped -gt 0 -and $a.Captured -eq $a.DdaComposed) "$a"
+    $a = [GfcAccounting]::CompareLate($slotL, $capL, $preL, $accL, $T0, $T1, $tol, $per)
+    Assert 'B12 a late burst that delivered every frame lost none' ($a.Skipped -eq 0 -and $a.LateDelivered -gt 0) "$a"
+    $missed = @(0..199 | Where-Object {
+        $gone = $_; $keep = @(0..199 | Where-Object { $_ -ne $gone })
+        [GfcAccounting]::CompareLate([long[]]$slotL[$keep], [long[]]$capL[$keep], $preL, $accL, $T0, $T1, $tol, $per).Skipped -ne 1
+    })
+    Assert 'B13 any one frame really lost, in the burst or out of it, still reads as exactly one' ($missed.Count -eq 0) "missed=$($missed -join ',')"
+
     # ---- C. the scoring worker ---------------------------------------------
     'C. scoring worker'
     $W = 40; $H = 30

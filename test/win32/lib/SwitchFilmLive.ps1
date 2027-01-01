@@ -276,6 +276,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             Start-Sleep -Milliseconds $(if ($Preflight) { 400 } else { 150 })
             if (-not $Preflight) {
                 $film = Stop-FrameCapture -Session $capture
+                $ddaQpc = $capture.DdaPresentQpc.ToArray(); $ddaAccum = $capture.DdaAccum.ToArray()
                 $capture.Dispose(); $capture = $null
                 Save-OwnInputLedger
             }
@@ -318,6 +319,10 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
                 # When each missed frame was due, ms from the click, beside the film's own ends.
                 Accounting="$($film.Account)"; SkippedMs=@($film.Account.SkippedQpc | ForEach-Object { [math]::Round(($_ - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1) });
                 FrameMs=@($film.Kept | ForEach-Object { [math]::Round(($_.Qpc - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1) });
+                # The raw stamps the accounting paired, in ticks from the click, so a
+                # skip can be re-judged from the kept film (T4675).
+                SlotTicks=@($film.Timeline | ForEach-Object { $_.Qpc - $clickQpc }); ArrivalTicks=@($film.Timeline | ForEach-Object { $_.ArrivalQpc - $clickQpc });
+                DdaTicks=@($ddaQpc | ForEach-Object { $_ - $clickQpc }); DdaAccum=$ddaAccum; StartTicks=($film.Stats.StartQpc - $clickQpc); StopTicks=($film.Stats.StopQpc - $clickQpc);
                 StopMs=[math]::Round(($film.Stats.StopQpc - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1);
                 DdaPresents=$film.Stats.DdaPresents; RefreshHz=$film.Stats.RefreshHz;
                 FadeStarted=($swlog.Count-$fadesBefore); Timing=$timing; NarrowMinimized=$narrowMinimized; Clean=$score.Clean;
