@@ -6,11 +6,19 @@
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -Placement restored
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -Placement maximized
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -CutControl
+# T4675 controls, each removing one suspect (either mode):
+#   -Variant noshrink    hidden panes keep their swap chain buffers
+#   -Variant redirected  the window keeps its redirection surface
 param([switch]$Live, [switch]$Preflight, [switch]$NoStamp, [switch]$CutControl,
     [ValidateSet('restored','maximized')][string]$Placement = 'restored',
+    [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade',
     [int]$WarmClicks = 10)
 $ErrorActionPreference = 'Stop'
 if ($Live -and $Preflight) { throw '-Live and -Preflight are mutually exclusive' }
+if ($CutControl) {
+    if ($Variant -notin @('fade','cut')) { throw '-CutControl and -Variant name different controls' }
+    $Variant = 'cut'
+}
 if ($Live) {
     # D104 first: checking may wake a display, so no desktop, input, or app
     # action may occur above this point. The live driver checks user presence
@@ -200,6 +208,18 @@ try {
     $cropped = Get-SwitchFilmCrop $back 16 0 16 16
     Assert 'backing control is cropped at the actual measured window bounds' ($cropped.W -eq 16 -and $cropped.H -eq 16 -and $cropped.Px[0] -eq $back.Px[16])
     Assert 'backing too small for measured window fails closed' (Refused { Get-SwitchFilmCrop $back 40 0 16 16 } 'backing does not cover')
+    # T4675: a control whose knob did nothing must not pass as a comparison.
+    $shrunk = "debug(gl_comp_present): hidden pane's swap chain shrunk from 900x600"
+    $released = 'debug(generic_renderer): released hidden render targets'
+    $noredir = 'info(win32): window created with no redirection surface (T2548)'
+    Assert 'the normal film needs both the shrink and the no-surface window' ($null -eq (Get-SwitchFilmVariantFault 'fade' @($noredir,$released,$shrunk)))
+    Assert 'a normal film without a shrink is refused' ((Get-SwitchFilmVariantFault 'fade' @($noredir,$released)) -match 'no hidden pane shrank')
+    Assert 'a normal film on a redirected window is refused' ((Get-SwitchFilmVariantFault 'fade' @($released,$shrunk)) -match 'redirection surface')
+    Assert 'the no-shrink control passes when panes hid and none shrank' ($null -eq (Get-SwitchFilmVariantFault 'noshrink' @($noredir,$released)))
+    Assert 'the no-shrink control refuses a shrink' ((Get-SwitchFilmVariantFault 'noshrink' @($noredir,$released,$shrunk)) -match 'still shrank')
+    Assert 'the no-shrink control refuses a run where no pane hid' ((Get-SwitchFilmVariantFault 'noshrink' @($noredir)) -match 'no pane was hidden')
+    Assert 'the redirected control passes only with the surface kept' ($null -eq (Get-SwitchFilmVariantFault 'redirected' @($released,$shrunk)))
+    Assert 'the redirected control refuses a no-surface window' ((Get-SwitchFilmVariantFault 'redirected' @($noredir,$released,$shrunk)) -match 'redirection surface')
     Complete-TestBody
 } finally { }
 if (($Live -or $Preflight) -and $script:failures -eq 0) {
@@ -207,11 +227,11 @@ if (($Live -or $Preflight) -and $script:failures -eq 0) {
         . (Join-Path $PSScriptRoot 'lib\SwitchFilmLive.ps1')
         $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
         if ($Preflight) {
-            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -CutControl ([bool]$CutControl) -Preflight)
+            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -Preflight)
         } else {
             # D104 was checked before entering this branch; prove absence again.
             Assert-UserAbsent -CarryOwnInput
-            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -CutControl ([bool]$CutControl))
+            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant)
         }
         Assert 'every first and repeat switch completed with full coverage' ($reports.Count -eq (4 + $WarmClicks) -and @($reports | Where-Object { -not $_.Clean -or ($Live -and ($_.SlotGaps -or $_.QueueDropped -or $_.DdaSkipped)) }).Count -eq 0)
     } catch {

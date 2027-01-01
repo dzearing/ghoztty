@@ -156,6 +156,18 @@
             "unset": "unreachable",
             "note": "unset is the default lineage - the endpoints the user's live agent owns. A dev build must never join them."
         },
+        "GHOZTTY_COMP_NOREDIR": {
+            "class": "non-default",
+            "unset": "armed",
+            "unsetArm": "test\\win32\\lib\\SwitchFilmLive.ps1::Remove-Item Env:GHOZTTY_COMP_NOREDIR",
+            "note": "T4675: the normal switch film requires the no-surface window every build opens by default. Only -Variant redirected turns it off, to compare."
+        },
+        "GHOZTTY_HIDDEN_SWAP_SHRINK": {
+            "class": "non-default",
+            "unset": "armed",
+            "unsetArm": "test\\win32\\lib\\SwitchFilmLive.ps1::Remove-Item Env:GHOZTTY_HIDDEN_SWAP_SHRINK",
+            "note": "T4675: the normal switch film requires hidden panes to shrink their swap chains, as every build does by default. Only -Variant noshrink turns it off, to compare."
+        },
         "GHOZTTY_RUN_KEY": {
             "class": "isolation",
             "unset": "unreachable",

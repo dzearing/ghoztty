@@ -177,3 +177,20 @@ function Measure-SwitchFilm($Film, $Backing, $Before, $After, [hashtable]$Region
         Bad=@($bad); Exposure=$exposure
     }
 }
+
+# T4675: what the app's own log must say for a film to count as its variant.
+# Returns why it does not, or $null. Every variant differs from 'fade' in one
+# thing only, so the rest is held to the normal film's state.
+function Get-SwitchFilmVariantFault([string]$Variant, [string[]]$Log) {
+    $shrunk = @($Log | Where-Object { $_ -match "hidden pane's swap chain shrunk from" }).Count
+    $hidden = @($Log | Where-Object { $_ -match 'released hidden render targets' }).Count
+    $noSurface = @($Log | Where-Object { $_ -match 'window created with no redirection surface' }).Count
+    if ($hidden -eq 0) { return 'no pane was hidden and released' }
+    if ($Variant -eq 'noshrink') {
+        if ($shrunk -gt 0) { return "$shrunk hidden pane(s) still shrank" }
+    } elseif ($shrunk -eq 0) { return 'no hidden pane shrank' }
+    if ($Variant -eq 'redirected') {
+        if ($noSurface -gt 0) { return 'the window has no redirection surface' }
+    } elseif ($noSurface -eq 0) { return 'the window kept its redirection surface' }
+    return $null
+}

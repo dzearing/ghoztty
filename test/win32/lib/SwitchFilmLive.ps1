@@ -79,16 +79,22 @@ function Save-SwitchFilmBadFrames($Film, $Result, [string]$Dir) {
     }
 }
 function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClicks,
-    [bool]$CutControl, [switch]$Preflight) {
+    [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade', [switch]$Preflight) {
     $exe = Join-Path $Repo 'zig-out\bin\ghoztty.exe'
     [void](Assert-GhozttyIsolatedBuild -Exe $exe -Announce)
     if ($WarmClicks -lt 10) { throw 'ten warm A/B switches required' }
     $env:GHOZTTY_PIPE_SUFFIX = "-t4626-$PID"
     $env:ZIG_GLOBAL_CACHE_DIR = 'D:\zig-global-cache'
+    $CutControl = $Variant -eq 'cut'
     if ($CutControl) { $env:GHOZTTY_TEST_PANE_CUT = '1' }
     else { Remove-Item Env:GHOZTTY_TEST_PANE_CUT -ErrorAction SilentlyContinue }
+    # T4675: one suspect removed per variant, in this isolated app only.
+    if ($Variant -eq 'noshrink') { $env:GHOZTTY_HIDDEN_SWAP_SHRINK = '0' }
+    else { Remove-Item Env:GHOZTTY_HIDDEN_SWAP_SHRINK -ErrorAction SilentlyContinue }
+    if ($Variant -eq 'redirected') { $env:GHOZTTY_COMP_NOREDIR = '0' }
+    else { Remove-Item Env:GHOZTTY_COMP_NOREDIR -ErrorAction SilentlyContinue }
     if ($Preflight -and $env:GHOZTTY_TEST_INTERACTIVE -eq '1') { throw 'preflight requires a background test desktop' }
-    $out = Join-Path $Repo ("temp\scratch\T4626-{0}-{1}-{2}" -f $PID,$Placement, $(if ($Preflight) { 'preflight' } elseif ($CutControl) { 'cut' } else { 'fade' }))
+    $out = Join-Path $Repo ("temp\scratch\T4626-{0}-{1}-{2}" -f $PID,$Placement, $(if ($Preflight) { "$Variant-preflight" } else { $Variant }))
     [void](New-Item -ItemType Directory -Force -Path $out)
     $log = Join-Path $out 'app.log'
     $backdrop = $null; $app = $null; $td = $null; $capture = $null; $ownInputUnsafe = $false
@@ -286,11 +292,13 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
         $fades = @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'workspace pane cross-fade started' })
         if ($CutControl -and $fades.Count -ne 0) { throw "pane-cut control actually started $($fades.Count) fades" }
         if (-not $CutControl -and $fades.Count -lt $plan.Count) { throw "only $($fades.Count) pane fades started for $($plan.Count) switches" }
+        $unproven = Get-SwitchFilmVariantFault $Variant @(Get-Content -LiteralPath $log)
+        if ($unproven) { throw "variant $Variant did not take effect: $unproven" }
         if (-not $Preflight) {
             $worst = @($reports | Sort-Object -Property ExposedFrames -Descending | Select-Object -First 1)[0]
             Write-Host "WORST EXPOSURE switch=$($worst.Switch) exposed-frames=$($worst.ExposedFrames) first=$($worst.FirstExposed) regions=$($worst.ExposedRegions -join ',')"
         }
-        Write-Host "SWITCH FILM: $($reports.Count) switch(es), $($fades.Count) actual fades, evidence $out"
+        Write-Host "SWITCH FILM ($Variant): $($reports.Count) switch(es), $($fades.Count) actual fades, evidence $out"
         return $reports.ToArray()
     } finally {
         if ($capture) { try { [void](Stop-FrameCapture -Session $capture) } catch {}; $capture.Dispose() }
@@ -299,5 +307,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
         if ($backdrop) { $backdrop.Form.Dispose(); $backdrop.Bitmap.Dispose() }
         if ($td) { Remove-TestDesktop }
         Remove-Item Env:GHOZTTY_TEST_PANE_CUT -ErrorAction SilentlyContinue
+        Remove-Item Env:GHOZTTY_HIDDEN_SWAP_SHRINK -ErrorAction SilentlyContinue
+        Remove-Item Env:GHOZTTY_COMP_NOREDIR -ErrorAction SilentlyContinue
     }
 }
