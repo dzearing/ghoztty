@@ -1,19 +1,20 @@
 {
     "guard":  "update-failure-visible",
     "script":  "test/win32/update-failure-visible.ps1",
-    "generated":  "2026-12-08T12:31:02-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2027-01-01T11:37:06-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
-                        "src/apprt/win32/update_install.zig"
+                        "src/apprt/win32/update_apply.zig",
+                        "test/win32/update-failure-visible.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
+                  "src/apprt/win32/update_apply.zig":  "83f5ba65bc7d39d43ded29bb1f171d22b57cb054cd317ac2af72386925f2864c",
                   "src/apprt/win32/update_install.zig":  "9bb2ef8f7bfaa0280f97335d65d2273e90cd94682dbe2b4210e173806ea18a90",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
-                  "test/win32/update-failure-visible.ps1":  "d74635ae29d85fa767b62d2eff51f8e798eddfc1a3780a05694c94bb460d5a07"
+                  "test/win32/update-failure-visible.ps1":  "8d07c425aecb7710882e727ec4d4dd0fa67bceee5b09543bf0bbe0716990a5e0"
               },
     "code":  {
                  "test/win32/lib/ApplierSandbox.ps1":  "code1:3d41e1bfcdd50de97efd44c8aea391dee98a6858f650e0895d2717466a551476",
-                 "test/win32/update-failure-visible.ps1":  "code1:a30a3ca26e5fa463e0b62bd9ec579f4a322f5b700b517c71044cbdab841a84cc"
+                 "test/win32/update-failure-visible.ps1":  "code1:9d3b16e9d18f4da273c4a8b8c72d7c1c477b21f8721d996ddd35f3b8d041ae19"
              }
 }

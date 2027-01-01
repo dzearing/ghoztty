@@ -1,13 +1,13 @@
 {
     "guard":  "agent-handoff-rename",
     "script":  "test/win32/agent-handoff-rename.ps1",
-    "generated":  "2026-12-31T17:07:29-08:00",
-    "commit":  "67e06020b5",
+    "generated":  "2027-01-01T11:02:54-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
-                        "src/remote/agent/handoff.zig"
+                        "src/apprt/win32/update_apply.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
+                  "src/apprt/win32/update_apply.zig":  "83f5ba65bc7d39d43ded29bb1f171d22b57cb054cd317ac2af72386925f2864c",
                   "src/remote/agent/handoff.zig":  "b3ed7f1f694494fd4d13f3b87423530b6ea7f2da05760e688000b8234d8f6616",
                   "test/win32/agent-handoff-rename.ps1":  "e92bac83fcbde3a3ae3a134ee6227ebfabe1ecfe84b69027c9ed2439ade6d06e"
               },

@@ -1264,6 +1264,7 @@ $GuardTable = @(
         Stamp  = 'test\win32\sbs-apply.stamp.json'
         Covers = @(
             'test\win32\sbs-apply.ps1',
+            'src\apprt\win32\held_file.zig',
             'src\apprt\win32\update_sbs.zig',
             'src\apprt\win32\sbs_layout.zig'
         )
@@ -1278,6 +1279,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\sbs-update.stamp.json'
         Covers = @(
             'test\win32\sbs-update.ps1',
+            'src\apprt\win32\held_file.zig',
+            'src\apprt\win32\sbs_apply_job.zig',
+            'src\apprt\win32\update_apply.zig',
             'src\apprt\win32\update_sbs.zig',
             'src\apprt\win32\update_install.zig',
             'src\apprt\win32\relaunch_guard.zig'
@@ -1291,6 +1295,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\portable-update.stamp.json'
         Covers = @(
             'test\win32\portable-update.ps1',
+            'src\apprt\win32\held_file.zig',
+            'src\apprt\win32\sbs_apply_job.zig',
             'src\apprt\win32\portable_migrate.zig',
             'src\apprt\win32\update_sbs.zig',
             'src\apprt\win32\app_update_apply.zig'
@@ -1340,6 +1346,7 @@ $GuardTable = @(
         Stamp  = 'test\win32\msi-update.stamp.json'
         Covers = @(
             'test\win32\msi-update.ps1',
+            'src\apprt\win32\held_file.zig',
             'src\apprt\win32\msi_migrate.zig',
             'src\apprt\win32\update_sbs.zig'
         )

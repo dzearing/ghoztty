@@ -50,6 +50,7 @@ const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
 const layout = @import("sbs_layout.zig");
+const held_file = @import("held_file.zig");
 const update_sbs = @import("update_sbs.zig");
 
 const log = std.log.scoped(.win32_portable_migrate);
@@ -151,7 +152,7 @@ pub const Outcome = struct {
 
 const Moved = struct { name: []const u8, aside: []const u8 };
 
-pub fn convert(arena: Allocator, root: []const u8, zip: []const u8, version: []const u8) ConvertError!Outcome {
+pub fn convert(arena: Allocator, root: []const u8, zip: []const u8, version: []const u8, opts: update_sbs.Options) ConvertError!Outcome {
     if (layout.parseVersion(version) == null) return error.BadVersion;
 
     var root_dir = try std.fs.cwd().openDir(root, .{ .iterate = true });
@@ -166,7 +167,7 @@ pub fn convert(arena: Allocator, root: []const u8, zip: []const u8, version: []c
     log.info("portable update: converting {s} to the side-by-side layout at {s}", .{ root, version });
 
     // 1. The new version beside the flat files.
-    const outcome = try update_sbs.apply(arena, root, zip, version);
+    const outcome = try update_sbs.applyWith(arena, root, zip, version, opts);
     log.info("portable update: release {s}: {t}", .{ version, outcome });
     for (update_sbs.root_images) |img| {
         if (!fileNonEmpty(root_dir, app_name, img.payload_name)) {
@@ -197,7 +198,8 @@ pub fn convert(arena: Allocator, root: []const u8, zip: []const u8, version: []c
     for (files.items) |name| {
         var buf: [std.fs.max_path_bytes]u8 = undefined;
         const aside = try arena.dupe(u8, try asideName(&buf, name, pid));
-        renameRetrying(root_dir, name, aside) catch |err| {
+        renameRetrying(root_dir, name, aside, opts.wait) catch |err| {
+            if (held_file.isRefusal(err)) held_file.giveUp(arena, "portable update: moving a file", root_dir, name, err, opts.holder);
             log.err("portable update: {s} could not be moved aside: {}; putting the portable copy back", .{ name, err });
             moveBack(root_dir, moved.items);
             undoApply(root_dir, app_name);
@@ -257,10 +259,10 @@ pub fn isPortableCopy(arena: Allocator, exe_path: []const u8) bool {
 }
 
 /// The app's update worker's call (`SbsApplyJob.run`).
-pub fn runJob(alloc: Allocator, root: []const u8, zip: []const u8, version: []const u8) !void {
+pub fn runJob(alloc: Allocator, root: []const u8, zip: []const u8, version: []const u8, opts: update_sbs.Options) !void {
     var arena_state = std.heap.ArenaAllocator.init(alloc);
     defer arena_state.deinit();
-    const out = try convert(arena_state.allocator(), root, zip, version);
+    const out = try convert(arena_state.allocator(), root, zip, version, opts);
     log.warn("update: the portable copy at {s} now runs win-v{s} side-by-side ({d} file(s), {d} folder(s) left for a later start)", .{
         root, version, out.aside_left, out.legacy_folders,
     });
@@ -317,33 +319,16 @@ fn placeRootImages(root_dir: std.fs.Dir, app_name: []const u8) !void {
     }
 }
 
-/// How long a refused rename is retried: a scanner reading a freshly written
-/// image holds it without FILE_SHARE_DELETE for moments (msi_migrate's T4165).
-const rename_retry_ms: u64 = 10_000;
-const rename_retry_step_ms: u64 = 250;
-
-fn renameRetrying(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {
-    const move_image = @import("move_image.zig");
-    var waited: u64 = 0;
-    while (true) {
-        move_image.moveIn(root_dir, from, to, .{}) catch |err| switch (err) {
-            error.AccessDenied, error.FileBusy => {
-                if (waited >= rename_retry_ms) return err;
-                std.Thread.sleep(rename_retry_step_ms * std.time.ns_per_ms);
-                waited += rename_retry_step_ms;
-                continue;
-            },
-            else => return err,
-        };
-        return;
-    }
+/// Move a file that may be a running image, waiting out a scanner.
+fn renameRetrying(root_dir: std.fs.Dir, from: []const u8, to: []const u8, wait: held_file.Wait) !void {
+    return held_file.retry("portable update: moving a file", wait, held_file.MoveImage{ .dir = root_dir, .from = from, .to = to });
 }
 
 fn moveBack(root_dir: std.fs.Dir, moved: []const Moved) void {
     var i = moved.len;
     while (i > 0) {
         i -= 1;
-        renameRetrying(root_dir, moved[i].aside, moved[i].name) catch |err|
+        renameRetrying(root_dir, moved[i].aside, moved[i].name, .{}) catch |err|
             log.err("portable update: {s} could not be put back as {s}: {}", .{ moved[i].aside, moved[i].name, err });
     }
 }
@@ -383,7 +368,7 @@ pub fn runFromEnv(alloc: Allocator) ?u8 {
         stderr.writeAll("PORTABLE MIGRATE MALFORMED\n") catch {};
         return 2;
     };
-    const out = convert(arena, spec.root, spec.zip, spec.version) catch |err| {
+    const out = convert(arena, spec.root, spec.zip, spec.version, .{}) catch |err| {
         var buf: [256]u8 = undefined;
         const line = std.fmt.bufPrint(&buf, "PORTABLE MIGRATE FAILED {s}\n", .{@errorName(err)}) catch "PORTABLE MIGRATE FAILED\n";
         stderr.writeAll(line) catch {};
@@ -447,8 +432,8 @@ test "convert: a folder already side-by-side is refused untouched" {
     defer testing.allocator.free(root);
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
-    try testing.expectError(error.AlreadySideBySide, convert(arena_state.allocator(), root, "C:\\nope.zip", "1.0.1"));
-    try testing.expectError(error.BadVersion, convert(arena_state.allocator(), root, "C:\\nope.zip", "..\\x"));
+    try testing.expectError(error.AlreadySideBySide, convert(arena_state.allocator(), root, "C:\\nope.zip", "1.0.1", .{}));
+    try testing.expectError(error.BadVersion, convert(arena_state.allocator(), root, "C:\\nope.zip", "..\\x", .{}));
 }
 
 test "sweepLegacy: listed folders go once the root is side-by-side; a flat root keeps them" {

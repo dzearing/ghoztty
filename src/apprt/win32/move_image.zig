@@ -45,10 +45,13 @@ pub const Error = error{
 extern "kernel32" fn MoveFileExW(from: [*:0]const u16, to: ?[*:0]const u16, flags: u32) callconv(.winapi) std.os.windows.BOOL;
 
 const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
 
 pub const Options = struct {
     /// Replace `to` if it exists (MOVEFILE_REPLACE_EXISTING).
     replace: bool = false,
+    /// Return only once the move is on disk (MOVEFILE_WRITE_THROUGH).
+    write_through: bool = false,
 };
 
 /// Move the absolute path `from` to the absolute path `to`, on the same
@@ -59,7 +62,8 @@ pub fn moveAbsolute(from: []const u8, to: []const u8, opts: Options) Error!void 
     var tw: [std.os.windows.PATH_MAX_WIDE:0]u16 = undefined;
     const f = try toWide(&fw, from);
     const t = try toWide(&tw, to);
-    const flags: u32 = if (opts.replace) MOVEFILE_REPLACE_EXISTING else 0;
+    const flags: u32 = (if (opts.replace) MOVEFILE_REPLACE_EXISTING else 0) |
+        (if (opts.write_through) MOVEFILE_WRITE_THROUGH else 0);
     if (MoveFileExW(f, t, flags) != 0) return;
     return switch (std.os.windows.GetLastError()) {
         .ACCESS_DENIED => error.AccessDenied,

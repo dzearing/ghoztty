@@ -19,6 +19,12 @@
 #   6. Refusals that leave the old version current: a payload missing an image,
 #      an entry that climbs out of the folder (zip-slip), a file that is not a
 #      ZIP, a malformed spec (exit 2).
+#   7. T4704, another program reading one unpacked file (what a scanner does):
+#      let go after 2 s, the update waits and lands; held past the limit, the
+#      update fails with current.json untouched and the program named, and the
+#      next try lands from the kept unpack without the ZIP being read again.
+#      current.json held open is waited out too. An older version's abandoned
+#      unpack is removed by the update that succeeds.
 #
 # No window is opened and no instance is started. Safe beside a live session.
 #
@@ -238,6 +244,94 @@ try {
     $r = Invoke-Apply "$root|$z1|..\evil"
     Assert "a malformed spec exits 2 and touches nothing" (($r.Code -eq 2) -and ($r.Err -match 'SBS APPLY MALFORMED') -and ((Get-Current) -eq $before))
     Assert "the launcher still runs 1.0.3 after every refusal" ((Get-RanVersion) -eq '1.0.3')
+
+    "== 7: another program has an unpacked file open (T4704)"
+    # The reader is its own process, so the name Windows gives for it is not
+    # ours. It opens with every share flag, as a scanner does, the moment the
+    # file appears, and lets go after HoldMs or when the stop file exists.
+    $readerPs = Join-Path $work 'reader.ps1'
+    [IO.File]::WriteAllText($readerPs, @'
+param([string]$Target, [int]$HoldMs, [string]$Base)
+$end = (Get-Date).AddSeconds(30)
+$f = $null
+while (-not $f -and (Get-Date) -lt $end) {
+    try { $f = [IO.File]::Open($Target, 'Open', 'Read', 'ReadWrite,Delete') } catch { Start-Sleep -Milliseconds 2 }
+}
+if (-not $f) { exit 3 }
+[IO.File]::WriteAllText("$Base.held", 'x')
+$until = (Get-Date).AddMilliseconds($HoldMs)
+while ((Get-Date) -lt $until -and -not (Test-Path "$Base.stop")) { Start-Sleep -Milliseconds 20 }
+$f.Dispose()
+'@)
+    function Start-Reader([string]$File, [int]$HoldMs, [string]$Base) {
+        $p = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Target "{1}" -HoldMs {2} -Base "{3}"' -f $readerPs, $File, $HoldMs, $Base)
+        $null = $p.Handle
+        return $p
+    }
+    function Wait-Held([string]$Base) {
+        for ($t = 0; $t -lt 15000 -and -not (Test-Path "$Base.held"); $t += 50) { Start-Sleep -Milliseconds 50 }
+        return (Test-Path "$Base.held")
+    }
+    $z7 = Join-Path $work 'Ghoztty-portable-1.0.7-x64.zip'
+    New-Zip $z7 (New-PayloadEntries 'Ghoztty/')
+    $app7 = Join-Path $root 'app-1.0.7'
+    $ready7 = Join-Path $root 'app-1.0.7.partial\payload.ready'
+
+    # Held past the limit. The payload is laid out by hand with its ready file
+    # so the reader is certainly inside it before the apply starts.
+    function New-KeptPayload([string]$Version, [string]$Zip) {
+        $pd = Join-Path $root "app-$Version.partial\Ghoztty"
+        New-Item -ItemType Directory -Force $pd | Out-Null
+        foreach ($i in $images) { Copy-Item $cmdExe (Join-Path $pd $i) -Force }
+        $zi = Get-Item $Zip
+        $ns = ($zi.LastWriteTimeUtc.Ticks - 621355968000000000) * 100
+        [IO.File]::WriteAllText((Join-Path $root "app-$Version.partial\payload.ready"), "$($zi.Length) $ns Ghoztty`n")
+        return $pd
+    }
+    $before = Get-Current
+    $pd = New-KeptPayload '1.0.7' $z7
+    $base = Join-Path $work 'long'
+    $rd = Start-Reader (Join-Path $pd 'ghoztty-agent.exe') 60000 $base
+    Assert "the reader is inside the unpacked payload" (Wait-Held $base)
+    $r = Invoke-Apply "$root|$z7|1.0.7" @{ GHOZTTY_SBS_WAIT_MS = '1000' }
+    Assert "held past the limit: UpdateFilesHeld (code=$($r.Code))" (($r.Code -eq 1) -and ($r.Err -match 'SBS APPLY FAILED UpdateFilesHeld'))
+    Assert "  the program is named, not us" (($r.Err -match "holder='[^']*PowerShell[^']*'"))
+    Assert "  and logged with its pid and the file" (($r.Err -match "held by .*\(pid $($rd.Id)\)") -and ($r.Err -match 'first .*\\ghoztty-agent\.exe'))
+    Assert "  current.json is byte-identical and no app-1.0.7 appeared" (((Get-Current) -eq $before) -and -not (Test-Path $app7))
+    Assert "  the unpacked payload is kept for the next try" (Test-Path $ready7)
+    [IO.File]::WriteAllText("$base.stop", 'x'); [void]$rd.WaitForExit(10000)
+    # GHOZTTY_SBS_FAIL_AFTER=0 fails any unpack, so landing proves there was none.
+    $r = Invoke-Apply "$root|$z7|1.0.7" @{ GHOZTTY_SBS_FAIL_AFTER = '0' }
+    Assert "the next try lands without unpacking again (code=$($r.Code))" (($r.Code -eq 0) -and ($r.Err -match 'already unpacked') -and (Test-Complete '1.0.7'))
+    Assert "  current.json names 1.0.7 and nothing is left over" (((Get-Current) -match '"version":"1\.0\.7"') -and (@(Get-Leftovers).Count -eq 0))
+
+    # Let go after 2 s, with an older version's abandoned unpack beside it.
+    $z8 = Join-Path $work 'Ghoztty-portable-1.0.8-x64.zip'
+    New-Zip $z8 (New-PayloadEntries 'Ghoztty/')
+    New-Item -ItemType Directory -Force (Join-Path $root 'app-1.0.6.partial\Ghoztty') | Out-Null
+    $pd8 = New-KeptPayload '1.0.8' $z8
+    $base = Join-Path $work 'short'
+    $rd = Start-Reader (Join-Path $pd8 'ghoztty.exe') 2000 $base
+    Assert "the second reader is inside the payload" (Wait-Held $base)
+    $r = Invoke-Apply "$root|$z8|1.0.8"
+    Assert "let go after 2 s: the update waits and lands (code=$($r.Code))" (($r.Code -eq 0) -and (Test-Complete '1.0.8'))
+    Assert "  and it did have to wait" ($r.Err -match 'putting the new version in place: went through after \d+ms')
+    Assert "  the abandoned unpack of 1.0.6 is gone" (@(Get-Leftovers).Count -eq 0)
+    [void]$rd.WaitForExit(10000)
+
+    # The stale payload of another ZIP is cleared, not trusted.
+    $z9 = Join-Path $work 'Ghoztty-portable-1.0.9-x64.zip'
+    New-Zip $z9 (New-PayloadEntries 'Ghoztty/')
+    $pd9 = New-KeptPayload '1.0.9' $z8
+    $r = Invoke-Apply "$root|$z9|1.0.9" @{ GHOZTTY_SBS_FAIL_AFTER = '0' }
+    Assert "a payload kept from a different ZIP is unpacked again, not used" (($r.Code -eq 1) -and ($r.Err -match 'ForcedFailure'))
+
+    $base = Join-Path $work 'cur'
+    $rd = Start-Reader (Join-Path $root 'current.json') 1500 $base
+    Assert "the third reader has current.json open" (Wait-Held $base)
+    $r = Invoke-Apply "$root|$z9|1.0.9"
+    Assert "current.json being read does not fail the update (code=$($r.Code))" (($r.Code -eq 0) -and ((Get-Current) -match '"version":"1\.0\.9"'))
+    [void]$rd.WaitForExit(10000)
 
     Complete-TestBody
 } catch {

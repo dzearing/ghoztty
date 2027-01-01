@@ -431,7 +431,8 @@ Assert (-not (Test-Path (Join-Path $keepDir 'ghoztty.exe'))) 'restore: and nothi
 # table (installed dir vs portable vs zig-out vs a child of the install) is
 # covered by the zig unit tests in install_location.zig; these arms hold the
 # WIRING, which no compiler checks.
-$appSrc = [IO.File]::ReadAllText((Join-Path $repo 'src\apprt\win32\App.zig'))
+# App.zig and the files split out of it (app_*.zig).
+$appSrc = (Get-ChildItem (Join-Path $repo 'src\apprt\win32') -Filter 'app*.zig' -File | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
 $provSrc = [IO.File]::ReadAllText((Join-Path $repo 'src\apprt\win32\provenance.zig'))
 $verSrc = [IO.File]::ReadAllText((Join-Path $repo 'src\cli\version.zig'))
 $locSrc = [IO.File]::ReadAllText((Join-Path $repo 'src\apprt\win32\install_location.zig'))

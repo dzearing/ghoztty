@@ -1,14 +1,17 @@
 {
     "guard":  "msi-update",
     "script":  "test/win32/msi-update.ps1",
-    "generated":  "2026-12-31T17:06:13-08:00",
-    "commit":  "67e06020b5",
+    "generated":  "2027-01-01T10:33:41-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
-                        "src/apprt/win32/msi_migrate.zig"
+                        "src/apprt/win32/held_file.zig",
+                        "src/apprt/win32/msi_migrate.zig",
+                        "src/apprt/win32/update_sbs.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/msi_migrate.zig":  "e48d4ec3c6e48274532f6f26d5f25b4adae80a9fb3998e6a99967adb9ed5d93b",
-                  "src/apprt/win32/update_sbs.zig":  "ae2310701120037fa3558a0c46fbad07ccd7c5c07b817f1122c78102a5a5e2ec",
+                  "src/apprt/win32/held_file.zig":  "27b2fa5a020efdc51ceaa75c5fac7e1a8051e5cc8946d7974b528a2ad3652775",
+                  "src/apprt/win32/msi_migrate.zig":  "6c36103ae705fad1ad70ddb86f180d180c0a124aed58f2ef5c86bd3fcfc70c29",
+                  "src/apprt/win32/update_sbs.zig":  "176cefd0b8161765b600ae555471f59f76a005d983ee71ca66ba61e2f09ef041",
                   "test/win32/msi-update.ps1":  "beebd44a03cd0f0216561dc1f34970d88234930a82d9ec0ca1403452d65f1521"
               },
     "code":  {

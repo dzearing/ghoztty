@@ -422,7 +422,8 @@ try {
     # startup and tells an automatic failure with a balloon and the menu flag.
     Assert "D6 the failure marker is left before the terminal is relaunched" `
         ($instSrc -match '(?s)leaveFailureMarker\(arena, code, log_path\).*?const relaunched = relaunch\(arena, spec\.exe\);')
-    $appSrc = [IO.File]::ReadAllText((Join-Path $repo 'src\apprt\win32\App.zig'))
+    # App.zig and the files split out of it (app_*.zig).
+    $appSrc = (Get-ChildItem (Join-Path $repo 'src\apprt\win32') -Filter 'app*.zig' -File | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
     Assert "D7 the reopened app consumes it at startup, and an automatic failure gets the balloon and the menu flag" `
         (($appSrc -match 'self\.announceUpdateFailure\(\);') -and
          ($appSrc -match '(?s)fn announceUpdateFailure.*?self\.markInstallFailed\(\);.*?\.balloon => \{.*?update_apply\.auto_failure_title'))

@@ -486,10 +486,22 @@ pub fn armFailureCause(err_name: []const u8) []const u8 {
     // running one, and these are its refusals.
     if (std.mem.eql(u8, err_name, "IncompletePayload") or std.mem.eql(u8, err_name, "NoPayload"))
         return "The downloaded update is missing part of Ghoztty, so it was not installed.";
+    if (std.mem.eql(u8, err_name, "InstallFolderRefused"))
+        return "Windows would not let Ghoztty write to the folder it is installed in.";
+    if (filesHeld(err_name))
+        return "Another program - often an antivirus scan - had the update's files " ++
+            "open, so Windows would not let Ghoztty put them in place.";
     if (std.mem.eql(u8, err_name, "RelaunchNotArmed"))
         return "The new version is in place, but Ghoztty could not arrange to reopen " ++
             "itself, so it did not close. It starts the new version the next time you open it.";
     return "Ghoztty could not prepare the installer.";
+}
+
+/// The update's files were held open by another program for longer than the
+/// retries last (T4704): putting the new version in place, or moving the old
+/// copy's files out of its way.
+fn filesHeld(err_name: []const u8) bool {
+    return std.mem.eql(u8, err_name, "UpdateFilesHeld") or std.mem.eql(u8, err_name, "MoveAsideFailed");
 }
 
 /// What to do next. Retrying cannot help a copy that is not the install
@@ -506,12 +518,21 @@ fn armFailureNextStep(err_name: []const u8) []const u8 {
 /// Same order as `describeFailure`: first what the user still has (their
 /// terminal never closed), then the cause, then what to do, and the error name
 /// last - the one part a bug report is matched on.
-pub fn describeArmFailure(buf: []u8, err_name: []const u8) []const u8 {
+///
+/// `holder` is the program that had the files open, when Windows named one
+/// (T4704); empty otherwise.
+pub fn describeArmFailure(buf: []u8, err_name: []const u8, holder: []const u8) []const u8 {
+    var cause_buf: [320]u8 = undefined;
+    const cause = if (holder.len > 0 and filesHeld(err_name))
+        std.fmt.bufPrint(&cause_buf, "{s} had the update's files open, so Windows would not " ++
+            "let Ghoztty put them in place.", .{holder}) catch armFailureCause(err_name)
+    else
+        armFailureCause(err_name);
     return std.fmt.bufPrint(
         buf,
         "The update was not installed, and Ghoztty is still running the version " ++
             "you already had.\n\n{s}\n\n{s}\n\n(Error: {s})",
-        .{ armFailureCause(err_name), armFailureNextStep(err_name), err_name },
+        .{ cause, armFailureNextStep(err_name), err_name },
     ) catch buf[0..0];
 }
 
@@ -778,7 +799,7 @@ test "describeAutoFailure fits the tray balloon and carries the code (T2344)" {
 
 test "describeArmFailure: says the terminal is untouched, the cause, the way forward and the error (T2322)" {
     var buf: [max_failure_message]u8 = undefined;
-    const t = describeArmFailure(&buf, "AccessDenied");
+    const t = describeArmFailure(&buf, "AccessDenied", "");
     try testing.expect(std.mem.indexOf(u8, t, "still running the version") != null);
     try testing.expect(std.mem.indexOf(u8, t, "earlier update is still finishing") != null);
     try testing.expect(std.mem.indexOf(u8, t, "Try again from Ghoztty's menu") != null);
@@ -786,15 +807,36 @@ test "describeArmFailure: says the terminal is untouched, the cause, the way for
     try testing.expect(std.mem.endsWith(u8, t, "(Error: AccessDenied)"));
 
     // An error this path has no words for still gets a cause and its name.
-    const g = describeArmFailure(&buf, "Unexpected");
+    const g = describeArmFailure(&buf, "Unexpected", "");
     try testing.expect(std.mem.indexOf(u8, g, "could not prepare the installer") != null);
     try testing.expect(std.mem.endsWith(u8, g, "(Error: Unexpected)"));
     try testing.expect(g.len < max_failure_message);
 }
 
+test "describeArmFailure: files held open are blamed on the program that held them, not on an earlier update (T4704)" {
+    var buf: [max_failure_message]u8 = undefined;
+    const named = describeArmFailure(&buf, "UpdateFilesHeld", "Antimalware Service Executable");
+    try testing.expect(std.mem.indexOf(u8, named, "\n\nAntimalware Service Executable had the update's files open") != null);
+    try testing.expect(std.mem.indexOf(u8, named, "earlier update") == null);
+    try testing.expect(std.mem.indexOf(u8, named, "Try again from Ghoztty's menu") != null);
+    try testing.expect(std.mem.endsWith(u8, named, "(Error: UpdateFilesHeld)"));
+
+    const unnamed = describeArmFailure(&buf, "UpdateFilesHeld", "");
+    try testing.expect(std.mem.indexOf(u8, unnamed, "Another program - often an antivirus scan") != null);
+
+    // A name means nothing beside a failure that is not about held files.
+    const other = describeArmFailure(&buf, "InstallFolderRefused", "Notepad");
+    try testing.expect(std.mem.indexOf(u8, other, "Notepad") == null);
+    try testing.expect(std.mem.indexOf(u8, other, "folder it is installed in") != null);
+
+    // The longest holder name still fits.
+    const long = describeArmFailure(&buf, "MoveAsideFailed", "x" ** 96);
+    try testing.expect(std.mem.endsWith(u8, long, "(Error: MoveAsideFailed)"));
+}
+
 test "describeArmFailure: a copy that is not the install is sent to the releases page, not told to retry (T3393)" {
     var buf: [max_failure_message]u8 = undefined;
-    const t = describeArmFailure(&buf, "NotTheInstalledCopy");
+    const t = describeArmFailure(&buf, "NotTheInstalledCopy", "");
     try testing.expect(std.mem.indexOf(u8, t, "still running the version") != null);
     try testing.expect(std.mem.indexOf(u8, t, "not the installed one") != null);
     try testing.expect(std.mem.indexOf(u8, t, "download the new version from the Ghoztty releases page") != null);

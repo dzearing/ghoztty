@@ -1,17 +1,20 @@
 {
     "guard":  "sbs-apply",
     "script":  "test/win32/sbs-apply.ps1",
-    "generated":  "2026-12-31T17:00:48-08:00",
-    "commit":  "67e06020b5",
+    "generated":  "2027-01-01T10:26:41-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
-                        "src/apprt/win32/sbs_layout.zig"
+                        "src/apprt/win32/held_file.zig",
+                        "src/apprt/win32/update_sbs.zig",
+                        "test/win32/sbs-apply.ps1"
                     ],
     "files":  {
+                  "src/apprt/win32/held_file.zig":  "27b2fa5a020efdc51ceaa75c5fac7e1a8051e5cc8946d7974b528a2ad3652775",
                   "src/apprt/win32/sbs_layout.zig":  "0eab6ca8177e0c7d1b159d4146b6bda99228c22e6f659e150c82a5b0de04620a",
-                  "src/apprt/win32/update_sbs.zig":  "ae2310701120037fa3558a0c46fbad07ccd7c5c07b817f1122c78102a5a5e2ec",
-                  "test/win32/sbs-apply.ps1":  "f9863068381583975e8726b7f4cadfbbcb0281665d14388380aba224e11df8eb"
+                  "src/apprt/win32/update_sbs.zig":  "176cefd0b8161765b600ae555471f59f76a005d983ee71ca66ba61e2f09ef041",
+                  "test/win32/sbs-apply.ps1":  "c57aba1ab9458a0809ff8ca906d30bff275b3e71f3313f5aa19380feff81c3e9"
               },
     "code":  {
-                 "test/win32/sbs-apply.ps1":  "code1:17429d78d3b0fbe21235c766a7dd0b6df2a68c81d45231eae977e0fe355e855a"
+                 "test/win32/sbs-apply.ps1":  "code1:6afc9050e039163eae57e9af482b19a98901a7017c4574852626811dd5f618d6"
              }
 }

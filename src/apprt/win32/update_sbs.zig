@@ -23,6 +23,13 @@
 //!  5. Write `current.json` to a temp file, flush it, and
 //!     `MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH)` it over the old one.
 //!
+//! Windows refuses a folder rename while any program has a file inside it open,
+//! and a scanner opens new executables the moment they are written. So the
+//! clears, step 4 and step 5 are retried (`held_file.zig`, T4704). If step 4 is
+//! still refused, the error is `UpdateFilesHeld`, the holder is named, and the
+//! complete payload stays under `.partial` with a `ready_file` beside it, so
+//! the next try goes straight to the rename.
+//!
 //! A failure at any step before 5 leaves `current.json` untouched, so the old
 //! version stays current and runnable: the T4088 guarantee "a failed extract
 //! leaves the old version current". Step 5 itself is one rename.
@@ -40,6 +47,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
+const held_file = @import("held_file.zig");
 const layout = @import("sbs_layout.zig");
 
 const log = std.log.scoped(.win32_update_sbs);
@@ -60,6 +68,13 @@ pub const env_var = "GHOZTTY_SBS_APPLY";
 /// DEBUG-ONLY seam: fail the extract after this many entries, standing in for
 /// a killed or crashed extract (T4088 acceptance: "kill the extract midway").
 pub const fail_after_seam_var = "GHOZTTY_SBS_FAIL_AFTER";
+
+/// DEBUG-ONLY seam: how long a refused step is retried, in milliseconds.
+pub const wait_seam_var = "GHOZTTY_SBS_WAIT_MS";
+
+/// Written into `app-<v>.partial` when its payload is whole but could not be
+/// renamed: what `readyBytes` says about the ZIP it came from.
+pub const ready_file = "payload.ready";
 
 pub const ApplySpec = struct {
     root: []const u8,
@@ -347,14 +362,29 @@ pub const Outcome = enum {
     reflipped,
 };
 
+pub const Options = struct {
+    /// How long a step another program refuses is retried.
+    wait: held_file.Wait = .{},
+    /// Filled with who was holding the files when the result is
+    /// `UpdateFilesHeld`.
+    holder: ?*held_file.Holder = null,
+};
+
+/// `applyWith` the default options.
+pub fn apply(alloc: Allocator, root: []const u8, zip: []const u8, version: []const u8) ApplyError!Outcome {
+    return applyWith(alloc, root, zip, version, .{});
+}
+
 /// Install `zip` as `app-<version>` under `root` and make it current. See the
 /// file comment for the order and what each failure leaves behind.
-pub fn apply(alloc: Allocator, root: []const u8, zip: []const u8, version: []const u8) ApplyError!Outcome {
+pub fn applyWith(alloc: Allocator, root: []const u8, zip: []const u8, version: []const u8, options: Options) ApplyError!Outcome {
     if (layout.parseVersion(version) == null) return error.BadVersion;
 
     var arena_state = std.heap.ArenaAllocator.init(alloc);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
+    var opts = options;
+    if (forcedWaitMs(arena)) |ms| opts.wait.total_ms = ms;
 
     var root_dir = try std.fs.cwd().openDir(root, .{});
     defer root_dir.close();
@@ -366,20 +396,28 @@ pub fn apply(alloc: Allocator, root: []const u8, zip: []const u8, version: []con
     // 1. Already there and complete: a re-apply only flips.
     if (hasAllImages(root_dir, app_name)) {
         log.info("sbs apply: {s} already complete; flipping only", .{app_name});
-        try flip(arena, root_dir, version);
+        try flip(arena, root_dir, version, opts);
         return .reflipped;
     }
     // An incomplete app-<v> was not made by `apply` (step 4 renames only a
     // complete payload); clear it so the rename below has somewhere to land.
-    root_dir.deleteTree(app_name) catch |err| {
-        log.err("sbs apply: an incomplete {s} could not be cleared: {}", .{ app_name, err });
-        return err;
-    };
+    try step(arena, "clearing an incomplete version", app_name, opts, held_file.DeleteTree{ .dir = root_dir, .path = app_name });
 
-    // 2. Extract, into a name the launcher cannot see. A leftover from an
-    //    earlier interrupted attempt is cleared first.
-    try root_dir.deleteTree(partial_name);
-    try root_dir.makeDir(partial_name);
+    // 2. Extract, into a name the launcher cannot see - unless an earlier try
+    //    left the whole payload there (`ready_file`).
+    if (readyPayload(arena, root_dir, partial_name, zip)) |common_root| {
+        log.info("sbs apply: {s} is already unpacked; going straight to the rename", .{partial_name});
+        try promoteRooted(arena, root_dir, partial_name, common_root, app_name, zip, opts);
+        try flip(arena, root_dir, version, opts);
+        dropOldPartials(root, version);
+        log.warn("sbs apply: installed {s} and made it current", .{app_name});
+        return .installed;
+    }
+    try step(arena, "clearing an earlier unpack", partial_name, opts, held_file.DeleteTree{ .dir = root_dir, .path = partial_name });
+    root_dir.makeDir(partial_name) catch |err| {
+        log.err("sbs apply: {s} could not be created in {s}: {}", .{ partial_name, root, err });
+        return if (err == error.AccessDenied) error.InstallFolderRefused else err;
+    };
     var partial_dir = try root_dir.openDir(partial_name, .{});
     var partial_open = true;
     defer if (partial_open) partial_dir.close();
@@ -411,24 +449,116 @@ pub fn apply(alloc: Allocator, root: []const u8, zip: []const u8, version: []con
 
     // 4. Promote with one rename.
     switch (at) {
-        .top => try root_dir.rename(partial_name, app_name),
-        .rooted => {
-            const from = try std.fs.path.join(arena, &.{ partial_name, common_root });
-            try root_dir.rename(from, app_name);
-            root_dir.deleteTree(partial_name) catch |err|
-                log.warn("sbs apply: the emptied {s} was not removed: {}", .{ partial_name, err });
-        },
+        .top => try step(arena, promote_step, partial_name, opts, held_file.Rename{ .dir = root_dir, .from = partial_name, .to = app_name }),
+        .rooted => try promoteRooted(arena, root_dir, partial_name, common_root, app_name, zip, opts),
     }
 
     // 5. Flip.
-    try flip(arena, root_dir, version);
+    try flip(arena, root_dir, version, opts);
+    dropOldPartials(root, version);
     log.warn("sbs apply: installed {s} and made it current", .{app_name});
     return .installed;
 }
 
+/// Whether `name` is the unpack of a version older than `installed`: an update
+/// that never landed and now never will.
+pub fn isOldPartial(name: []const u8, installed: []const u8) bool {
+    if (!std.ascii.endsWithIgnoreCase(name, partial_suffix)) return false;
+    const v = layout.appDirVersion(name[0 .. name.len - partial_suffix.len]) orelse return false;
+    return layout.order(layout.parseVersion(v) orelse return false, layout.parseVersion(installed) orelse return false) == .lt;
+}
+
+/// Remove them, best-effort.
+fn dropOldPartials(root: []const u8, installed: []const u8) void {
+    var dir = std.fs.cwd().openDir(root, .{ .iterate = true }) catch return;
+    defer dir.close();
+    var it = dir.iterate();
+    while (it.next() catch return) |e| {
+        if (e.kind != .directory or !isOldPartial(e.name, installed)) continue;
+        dir.deleteTree(e.name) catch |err| {
+            log.info("sbs apply: the old {s} could not be removed: {}", .{ e.name, err });
+            continue;
+        };
+        log.info("sbs apply: removed the old {s}", .{e.name});
+    }
+}
+
+const promote_step = "putting the new version in place";
+
+/// One file operation under the root, retried while a program has `path` (or
+/// anything in it) open. Still refused at the end: logged with who holds it,
+/// and `UpdateFilesHeld`.
+fn step(arena: Allocator, what: []const u8, path: []const u8, opts: Options, op: anytype) !void {
+    const root_dir: std.fs.Dir = op.dir;
+    held_file.retry(what, opts.wait, op) catch |err| {
+        if (!held_file.isRefusal(err)) {
+            log.err("sbs apply: {s} failed on {s}: {}", .{ what, path, err });
+            return err;
+        }
+        held_file.giveUp(arena, what, root_dir, path, err, opts.holder);
+        return error.UpdateFilesHeld;
+    };
+}
+
+/// Step 4 for a payload under the ZIP's own top folder: rename it out, and
+/// drop the emptied extraction folder. Refused to the end, the payload stays
+/// for the next try.
+fn promoteRooted(arena: Allocator, root_dir: std.fs.Dir, partial_name: []const u8, common_root: []const u8, app_name: []const u8, zip: []const u8, opts: Options) !void {
+    const from = try std.fs.path.join(arena, &.{ partial_name, common_root });
+    step(arena, promote_step, from, opts, held_file.Rename{ .dir = root_dir, .from = from, .to = app_name }) catch |err| {
+        if (err == error.UpdateFilesHeld) keepPayload(arena, root_dir, partial_name, common_root, zip);
+        return err;
+    };
+    root_dir.deleteTree(partial_name) catch |err|
+        log.warn("sbs apply: the emptied {s} was not removed: {}", .{ partial_name, err });
+}
+
+/// What `ready_file` holds: the ZIP's size and write time, then the payload's
+/// folder. Another download of the same version never matches by accident.
+pub fn readyBytes(buf: []u8, size: u64, mtime: i128, common_root: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{d} {d} {s}\n", .{ size, mtime, common_root });
+}
+
+/// The payload folder a `ready_file` names, or null unless it was written for
+/// exactly this ZIP and names one plain folder.
+pub fn parseReady(bytes: []const u8, size: u64, mtime: i128) ?[]const u8 {
+    var it = std.mem.splitScalar(u8, std.mem.trimRight(u8, bytes, "\r\n"), ' ');
+    const got_size = std.fmt.parseUnsigned(u64, it.next() orelse return null, 10) catch return null;
+    const got_mtime = std.fmt.parseInt(i128, it.next() orelse return null, 10) catch return null;
+    if (got_size != size or got_mtime != mtime) return null;
+    const folder = it.rest();
+    if (folder.len == 0 or std.mem.eql(u8, folder, ".") or std.mem.eql(u8, folder, "..")) return null;
+    if (std.mem.indexOfAny(u8, folder, "\\/:\r\n") != null) return null;
+    return folder;
+}
+
+fn keepPayload(arena: Allocator, root_dir: std.fs.Dir, partial_name: []const u8, common_root: []const u8, zip: []const u8) void {
+    keepPayloadErr(arena, root_dir, partial_name, common_root, zip) catch |err|
+        log.warn("sbs apply: the unpacked payload could not be kept for the next try: {}", .{err});
+}
+
+fn keepPayloadErr(arena: Allocator, root_dir: std.fs.Dir, partial_name: []const u8, common_root: []const u8, zip: []const u8) !void {
+    const st = try std.fs.cwd().statFile(zip);
+    var buf: [std.fs.max_path_bytes + 96]u8 = undefined;
+    const path = try std.fs.path.join(arena, &.{ partial_name, ready_file });
+    try root_dir.writeFile(.{ .sub_path = path, .data = try readyBytes(&buf, st.size, st.mtime, common_root) });
+    log.info("sbs apply: {s} is whole and stays for the next try", .{partial_name});
+}
+
+/// The payload folder inside `partial_name` when an earlier try unpacked this
+/// very ZIP there in full and every image is still present.
+fn readyPayload(arena: Allocator, root_dir: std.fs.Dir, partial_name: []const u8, zip: []const u8) ?[]const u8 {
+    var partial_dir = root_dir.openDir(partial_name, .{}) catch return null;
+    defer partial_dir.close();
+    const bytes = partial_dir.readFileAlloc(arena, ready_file, 4096) catch return null;
+    const st = std.fs.cwd().statFile(zip) catch return null;
+    const folder = parseReady(bytes, st.size, st.mtime) orelse return null;
+    return if (hasAllImages(partial_dir, folder)) folder else null;
+}
+
 /// Write `current.json` atomically: temp file, flushed, then one
 /// `MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH)` over the old file.
-fn flip(arena: Allocator, root_dir: std.fs.Dir, version: []const u8) !void {
+fn flip(arena: Allocator, root_dir: std.fs.Dir, version: []const u8, opts: Options) !void {
     const previous: ?[]const u8 = blk: {
         const bytes = root_dir.readFileAlloc(arena, layout.current_file, layout.max_current_bytes + 1) catch break :blk null;
         break :blk previousFor(arena, bytes, version);
@@ -449,13 +579,12 @@ fn flip(arena: Allocator, root_dir: std.fs.Dir, version: []const u8) !void {
     errdefer root_dir.deleteFile(tmp_name) catch {};
 
     if (comptime builtin.os.tag == .windows) {
-        const windows = std.os.windows;
-        const from = try root_dir.realpathAlloc(arena, tmp_name);
-        const root_path = try root_dir.realpathAlloc(arena, ".");
-        const to = try std.fs.path.join(arena, &.{ root_path, layout.current_file });
-        const from_w = try std.unicode.wtf8ToWtf16LeAllocZ(arena, from);
-        const to_w = try std.unicode.wtf8ToWtf16LeAllocZ(arena, to);
-        try windows.MoveFileExW(from_w.ptr, to_w.ptr, windows.MOVEFILE_REPLACE_EXISTING | windows.MOVEFILE_WRITE_THROUGH);
+        try step(arena, "making the new version current", layout.current_file, opts, held_file.MoveImage{
+            .dir = root_dir,
+            .from = tmp_name,
+            .to = layout.current_file,
+            .opts = .{ .replace = true, .write_through = true },
+        });
     } else {
         try root_dir.rename(tmp_name, layout.current_file);
     }
@@ -495,6 +624,12 @@ fn forcedFailAfter(arena: Allocator) ?usize {
     return std.fmt.parseUnsigned(usize, std.mem.trim(u8, raw, " \t\r\n"), 10) catch null;
 }
 
+fn forcedWaitMs(arena: Allocator) ?u64 {
+    if (comptime builtin.mode != .Debug) return null;
+    const raw = std.process.getEnvVarOwned(arena, wait_seam_var) catch return null;
+    return std.fmt.parseUnsigned(u64, std.mem.trim(u8, raw, " \t\r\n"), 10) catch null;
+}
+
 fn fileNonEmpty(dir: std.fs.Dir, sub: []const u8, name: []const u8) bool {
     var path_buf: [std.fs.max_path_bytes]u8 = undefined;
     const path = if (sub.len == 0) name else std.fmt.bufPrint(&path_buf, "{s}\\{s}", .{ sub, name }) catch return false;
@@ -525,9 +660,10 @@ pub fn runFromEnv(alloc: Allocator) ?u8 {
         stderr.writeAll("SBS APPLY MALFORMED\n") catch {};
         return 2;
     };
-    const outcome = apply(alloc, spec.root, spec.zip, spec.version) catch |err| {
+    var holder: held_file.Holder = .{};
+    const outcome = applyWith(alloc, spec.root, spec.zip, spec.version, .{ .holder = &holder }) catch |err| {
         var buf: [256]u8 = undefined;
-        const line = std.fmt.bufPrint(&buf, "SBS APPLY FAILED {s}\n", .{@errorName(err)}) catch "SBS APPLY FAILED\n";
+        const line = std.fmt.bufPrint(&buf, "SBS APPLY FAILED {s} holder='{s}'\n", .{ @errorName(err), holder.name() }) catch "SBS APPLY FAILED\n";
         stderr.writeAll(line) catch {};
         return 1;
     };
@@ -733,6 +869,59 @@ test "root_images: each root file once, from a payload image that is not an app 
         // start the app directly, pinned to one version.
         for (required_images) |app| try testing.expect(!std.ascii.eqlIgnoreCase(a.payload_name, app));
     }
+}
+
+test "isOldPartial: only the unpack of an older version" {
+    try testing.expect(isOldPartial("app-1.0.1.partial", "1.0.2"));
+    try testing.expect(!isOldPartial("app-1.0.2.partial", "1.0.2"));
+    try testing.expect(!isOldPartial("app-1.0.3.partial", "1.0.2"));
+    for ([_][]const u8{ "app-1.0.1", "app-.partial", "share.partial", ".partial", "app-..\\x.partial" }) |n|
+        try testing.expect(!isOldPartial(n, "1.0.2"));
+}
+
+test "parseReady: only for the same ZIP, and only a plain folder name" {
+    var buf: [256]u8 = undefined;
+    const b = try readyBytes(&buf, 1234, -5, "My Ghoztty");
+    try testing.expectEqualStrings("My Ghoztty", parseReady(b, 1234, -5).?);
+    try testing.expect(parseReady(b, 1235, -5) == null);
+    try testing.expect(parseReady(b, 1234, 5) == null);
+    for ([_][]const u8{ "", "1234", "1234 -5", "1234 -5 ", "1234 -5 ..", "1234 -5 a\\b", "1234 -5 a/b", "1234 -5 C:x", "x -5 G" }) |bad|
+        try testing.expect(parseReady(bad, 1234, -5) == null);
+}
+
+test "T4704: a kept payload is promoted without the ZIP being unpacked again; a held one is kept" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.makePath("app-1.0.1.partial\\Ghoztty");
+    for (required_images) |img| {
+        var b: [96]u8 = undefined;
+        try tmp.dir.writeFile(.{ .sub_path = try std.fmt.bufPrint(&b, "app-1.0.1.partial\\Ghoztty\\{s}", .{img}), .data = "MZ" });
+    }
+    const old = "{\"version\":\"1.0.0\"}";
+    try tmp.dir.writeFile(.{ .sub_path = "current.json", .data = old });
+    // Not a ZIP: any attempt to unpack it fails, so success proves it was not.
+    try tmp.dir.writeFile(.{ .sub_path = "p.zip", .data = "not a zip" });
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const root = try tmp.dir.realpathAlloc(arena, ".");
+    const zip = try tmp.dir.realpathAlloc(arena, "p.zip");
+    try keepPayloadErr(arena, tmp.dir, "app-1.0.1.partial", "Ghoztty", zip);
+
+    var holder: held_file.Holder = .{};
+    {
+        const reader = try tmp.dir.openFile("app-1.0.1.partial\\Ghoztty\\ghoztty.exe", .{});
+        defer reader.close();
+        try testing.expectError(error.UpdateFilesHeld, applyWith(arena, root, zip, "1.0.1", .{ .wait = .{ .total_ms = 2, .step_ms = 1 }, .holder = &holder }));
+    }
+    try testing.expectEqualStrings("Ghoztty itself", holder.name());
+    try testing.expectEqualStrings(old, try tmp.dir.readFileAlloc(arena, "current.json", 4096));
+    try testing.expectError(error.FileNotFound, tmp.dir.access("app-1.0.1", .{}));
+
+    try testing.expectEqual(Outcome.installed, try apply(arena, root, zip, "1.0.1"));
+    try testing.expectEqualStrings("{\"version\":\"1.0.1\",\"previous\":\"1.0.0\"}\n", try tmp.dir.readFileAlloc(arena, "current.json", 4096));
+    try testing.expectError(error.FileNotFound, tmp.dir.access("app-1.0.1.partial", .{}));
 }
 
 test "apply: a complete app-<v> is only re-flipped, atomically, naming previous" {

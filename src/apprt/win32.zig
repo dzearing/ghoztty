@@ -37,6 +37,8 @@ test {
     _ = @import("win32/portable_migrate.zig");
     // ...and the rename every one of those uses on a running image (T4166).
     _ = @import("win32/move_image.zig");
+    // ...and the retry, and the naming of the holder, when one is refused (T4704).
+    _ = @import("win32/held_file.zig");
     // The update-download progress panel (T1195). Its LAYOUT is the part a
     // lane can check - the paint needs a desktop - and a panel whose rows
     // overlap at 1.5x is a panel nobody can read the status line off.

@@ -199,7 +199,7 @@ const setNotifyIconVersion = App.setNotifyIconVersion;
 /// A refusal here is loud and NON-destructive: if the applier cannot be armed
 /// the app does not quit, so the user keeps the terminal they have.
 pub fn applyStagedUpdate(self: *App) void {
-    const msi = self.update_staged_msi orelse return self.reportInstallNotStarted(error.NothingStaged);
+    const msi = self.update_staged_msi orelse return self.reportInstallNotStarted(error.NothingStaged, "");
     if (update_apply.isStagedZip(msi)) {
         self.startSbsUpdate(.manual);
         return;
@@ -208,7 +208,7 @@ pub fn applyStagedUpdate(self: *App) void {
         .origin = .manual,
         .from_version = WhatsNewWindow.currentVersion(),
     }) catch |err| {
-        self.reportInstallNotStarted(err);
+        self.reportInstallNotStarted(err, "");
         return;
     };
     log.warn("update: applier armed, quitting to install", .{});
@@ -254,69 +254,7 @@ pub fn downloadExpect(url: []const u8, digest: ?[]const u8) update_install.Expec
 /// finished. wparam = *SbsApplyJob, owned by the handler.
 pub const WM_APP_SBS_APPLIED: u32 = w32.WM_APP + 60;
 
-/// One side-by-side install, from the GUI thread to the worker and back.
-pub const SbsApplyJob = struct {
-    root: []u8,
-    zip: []u8,
-    version: []u8,
-    origin: update_apply.Origin,
-    /// Set for an MSI-installed copy (T4165): the product `msi_migrate`
-    /// retires while it converts `root` to the side-by-side layout.
-    product_code: ?[]u8 = null,
-    /// Set for a portable copy (T3403): `portable_migrate` converts `root`.
-    portable: bool = false,
-    /// Set by the worker: null = installed and current.json flipped.
-    err: ?anyerror = null,
-
-    pub fn destroy(self: *SbsApplyJob, alloc: Allocator) void {
-        alloc.free(self.root);
-        alloc.free(self.zip);
-        alloc.free(self.version);
-        if (self.product_code) |c| alloc.free(c);
-        alloc.destroy(self);
-    }
-
-    /// The install itself: `update_sbs.apply` beside the running version, or
-    /// for an MSI-installed copy the whole in-place migration.
-    fn run(self: *SbsApplyJob, alloc: Allocator) !void {
-        if (self.portable) return portable_migrate.runJob(alloc, self.root, self.zip, self.version);
-        const code = self.product_code orelse {
-            const outcome = try update_sbs.apply(alloc, self.root, self.zip, self.version);
-            log.info("update: side-by-side apply {t} for win-v{s}", .{ outcome, self.version });
-            return;
-        };
-        var arena_state = std.heap.ArenaAllocator.init(alloc);
-        defer arena_state.deinit();
-        const arena = arena_state.allocator();
-        const out = try msi_migrate.migrate(arena, .{ .start_menu = try msi_migrate.startMenuPrograms(arena) }, .{
-            .root = self.root,
-            .zip = self.zip,
-            .version = self.version,
-            .product_code = code,
-        });
-        log.warn("update: {s} migrated to the side-by-side layout at win-v{s} (msiexec={d}, {d} file(s) left for a later start)", .{
-            self.root, self.version, out.msiexec_code, out.aside_left,
-        });
-    }
-
-    /// Where the relaunch starts the new version. The root launcher, unless a
-    /// migration retired the product but could not place the root (T4165):
-    /// then the new version's own exe, whose first start finishes the
-    /// placement (`msi_migrate.tidyRoot`).
-    fn relaunchExe(self: *const SbsApplyJob, buf: []u8) ![]const u8 {
-        if (self.err) |e| if (e == error.PlaceFailed)
-            return update_sbs.payloadImagePath(buf, self.root, self.version, "ghoztty.exe");
-        return update_sbs.launcherPath(buf, self.root);
-    }
-
-    /// Whether the new version is now the one to run, so the app should quit
-    /// for it: the install landed, or a migration got past the point of no
-    /// return (the product is gone) before failing.
-    fn landed(self: *const SbsApplyJob) bool {
-        const e = self.err orelse return true;
-        return e == error.PlaceFailed;
-    }
-};
+pub const SbsApplyJob = @import("sbs_apply_job.zig").SbsApplyJob;
 
 /// The job for the staged ZIP, or null (with the reason logged) when this
 /// copy is neither running from a side-by-side layout, nor the exe of an
@@ -374,7 +312,7 @@ fn makeSbsJobOrError(self: *App, origin: update_apply.Origin) !*SbsApplyJob {
 pub fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
     if (self.update_sbs_applying) return log.warn("update-click: side-by-side install already running ({t})", .{origin});
     const job = self.makeSbsJob(origin) orelse {
-        self.sbsUpdateFailed(origin, error.NotTheInstalledCopy);
+        self.sbsUpdateFailed(origin, error.NotTheInstalledCopy, "");
         return;
     };
     self.update_sbs_applying = true;
@@ -388,7 +326,7 @@ pub fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
     const t = std.Thread.spawn(thread_stack.config, sbsApplyThread, .{ self, job }) catch |err| {
         self.update_sbs_applying = false;
         job.destroy(self.core_app.alloc);
-        self.sbsUpdateFailed(origin, err);
+        self.sbsUpdateFailed(origin, err, "");
         return;
     };
     t.detach();
@@ -411,16 +349,16 @@ pub fn finishSbsUpdate(self: *App, job: *SbsApplyJob) void {
     self.update_sbs_applying = false;
     if (!job.landed()) {
         log.err("update: side-by-side install of win-v{s} FAILED ({t}); the running version stays current", .{ job.version, job.err.? });
-        self.sbsUpdateFailed(job.origin, job.err.?);
+        self.sbsUpdateFailed(job.origin, job.err.?, job.holder.name());
         return;
     }
     if (job.err) |err| log.err("update: the migration to win-v{s} retired the MSI product but could not place the root ({t}); relaunching into the new version, whose start finishes it", .{ job.version, err });
     var lbuf: [std.fs.max_path_bytes]u8 = undefined;
     const target = job.relaunchExe(&lbuf) catch |err| {
-        self.sbsUpdateFailed(job.origin, err);
+        self.sbsUpdateFailed(job.origin, err, "");
         return;
     };
-    self.quitForSbsRelaunch(target, job.origin) catch |err| self.sbsUpdateFailed(job.origin, err);
+    self.quitForSbsRelaunch(target, job.origin) catch |err| self.sbsUpdateFailed(job.origin, err, "");
 }
 
 /// The new version is current; quit so the relaunch guard starts it through
@@ -448,22 +386,23 @@ pub fn quitForSbsRelaunch(self: *App, launcher: []const u8, origin: update_apply
 pub fn applySbsAtLaunch(self: *App) bool {
     const alloc = self.core_app.alloc;
     const job = self.makeSbsJob(.auto) orelse {
-        self.sbsUpdateFailed(.auto, error.NotTheInstalledCopy);
+        self.sbsUpdateFailed(.auto, error.NotTheInstalledCopy, "");
         return false;
     };
     defer job.destroy(alloc);
+    job.wait = .{}; // no window yet, so the start waits with it
     job.run(alloc) catch |err| {
         job.err = err;
     };
     if (!job.landed()) {
         log.err("update: side-by-side install of win-v{s} at launch FAILED ({t}); starting the running version", .{ job.version, job.err.? });
-        self.sbsUpdateFailed(.auto, job.err.?);
+        self.sbsUpdateFailed(.auto, job.err.?, job.holder.name());
         return false;
     }
     var lbuf: [std.fs.max_path_bytes]u8 = undefined;
     const launcher = job.relaunchExe(&lbuf) catch return false;
     var guard = relaunch_guard.armForExe(alloc, .update_relaunch, launcher) orelse {
-        self.sbsUpdateFailed(.auto, error.RelaunchNotArmed);
+        self.sbsUpdateFailed(.auto, error.RelaunchNotArmed, "");
         return false;
     };
     alloc.free(guard.marker);
@@ -477,9 +416,9 @@ pub fn applySbsAtLaunch(self: *App) bool {
 /// current one (`apply` flips `current.json` last) and the app never closed,
 /// so this is the arm-failure report: a dialog for a click, the menu row for
 /// an automatic try.
-pub fn sbsUpdateFailed(self: *App, origin: update_apply.Origin, err: anyerror) void {
+pub fn sbsUpdateFailed(self: *App, origin: update_apply.Origin, err: anyerror, holder: []const u8) void {
     if (origin == .manual) {
-        self.reportInstallNotStarted(err);
+        self.reportInstallNotStarted(err, holder);
     } else {
         log.err("update: automatic side-by-side install could not finish ({t}); the offer stays up", .{err});
         self.markInstallFailed();
@@ -501,12 +440,13 @@ pub fn markInstallFailed(self: *App) void {
 /// which Do Not Disturb or the notification settings swallow whole, so the
 /// 2026-10-26 report was a click that visibly did nothing. The terminal never
 /// closed, so the dialog's first sentence says that.
-pub fn reportInstallNotStarted(self: *App, err: anyerror) void {
+/// `holder` names the program that had the files open, when that is why.
+pub fn reportInstallNotStarted(self: *App, err: anyerror, holder: []const u8) void {
     self.markInstallFailed();
 
     const alloc = self.core_app.alloc;
     var text_buf: [update_apply.max_failure_message]u8 = undefined;
-    const text = update_apply.describeArmFailure(&text_buf, @errorName(err));
+    const text = update_apply.describeArmFailure(&text_buf, @errorName(err), holder);
     const text_w = std.unicode.utf8ToUtf16LeAllocZ(alloc, text) catch return;
     defer alloc.free(text_w);
 

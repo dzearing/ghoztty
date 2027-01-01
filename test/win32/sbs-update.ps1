@@ -25,6 +25,9 @@
 #   E  GHOZTTY_UPDATE_MODE=msi from the same root takes the MSI
 #   F  a flat copy (not in app-<v>) is a portable copy now and takes the ZIP too
 #   G  a ZIP already staged installs at launch, before any window
+#   H  T4704: a clicked install while another program has an unpacked file open:
+#      the app's own dialog names that program, nothing changes, and a second
+#      click - no restart - lands once the file is free
 #
 #   powershell -NoProfile -File test\win32\sbs-update.ps1
 param([string]$ExePath)
@@ -210,7 +213,12 @@ function Invoke-Case {
         } while ($relaunched.Count -eq 0 -and (Get-Date) -lt $deadline)
     }
     [void](Stop-HarnessGhoztty -Root $work)
-    $log = if (Test-Path $errFile) { [IO.File]::ReadAllText($errFile) } else { '' }
+    # Shared: a process killed a moment ago can still have its log open.
+    $log = ''
+    if (Test-Path $errFile) {
+        $rs = New-Object IO.StreamReader([IO.File]::Open($errFile, 'Open', 'Read', 'ReadWrite,Delete'))
+        try { $log = $rs.ReadToEnd() } finally { $rs.Dispose() }
+    }
     return [pscustomobject]@{ Log = $log; Exited = $exited; Relaunched = $relaunched.Count }
 }
 
@@ -297,6 +305,85 @@ if ($true) {
     Assert $g.Exited 'G: the process ended for the relaunch'
     Assert ((Get-Current) -match '"version":"9\.9\.9"') 'G: 9.9.9 is current'
     Assert ($g.Relaunched -ge 1) "G: and the launcher reopened it out of app-9.9.9 ($($g.Relaunched) process(es))"
+
+    # -- H. another program has the new files open, and a person clicked ----
+    Reset-State
+    $hLog = Join-Path $work 'held.err.txt'
+    function Wait-Until([scriptblock]$Test, [int]$TimeoutMs = 20000) {
+        for ($t = 0; $t -lt $TimeoutMs; $t += 200) {
+            $v = & $Test
+            if ($v) { return $v }
+            Start-Sleep -Milliseconds 200
+        }
+        return $null
+    }
+    function Test-HeldLog([string]$Pattern) {
+        return ((Test-Path $hLog) -and ([string](Get-Content -LiteralPath $hLog -Raw -ErrorAction SilentlyContinue) -match $Pattern))
+    }
+    function Wait-Dialog([string]$Title) {
+        return (Wait-Until { @(Get-TestWindows -ProcessId $h.Pid -Class 'GhozttyConfirmDialog') |
+                    Where-Object { (Get-TestWindowText -Window ([IntPtr]$_.Hwnd)) -eq $Title } | Select-Object -First 1 })
+    }
+    function Invoke-DialogButton($Dialog, [string]$Label) {
+        $b = @(Get-TestChildWindows -Window ([IntPtr]$Dialog.Hwnd) -Class 'Button') |
+            Where-Object { (Get-TestControlText -Control ([IntPtr]$_.Hwnd)) -eq $Label } | Select-Object -First 1
+        if ($b) { [void](Send-TestControlClick -Control ([IntPtr]$b.Hwnd)) }
+        return [bool]$b
+    }
+    # The balloon's click (as update-arm-failure.ps1), then "Install and Restart".
+    function Invoke-InstallClick {
+        $msg = Find-TestMessageWindow -ProcessId $h.Pid
+        if (-not (Send-TestRawMessage -Window $msg -Message ([uint32]0x8003) -WParam ([IntPtr]2) -LParam ([IntPtr]0x0405))) { return $false }
+        $d = Wait-Dialog 'Update Ghoztty'
+        return ($null -ne $d -and (Invoke-DialogButton $d 'Install and Restart'))
+    }
+    $hEnv = @{ GHOZTTY_UPDATE_URL = $feedGood; GHOZTTY_UPDATE_AUTO_APPLY = $null; GHOZTTY_UPDATE_MODE = $null; GHOZTTY_SBS_WAIT_MS = '1000' }
+    $hSaved = @{}
+    foreach ($k in $hEnv.Keys) {
+        $hSaved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+        [Environment]::SetEnvironmentVariable($k, $hEnv[$k], 'Process')
+    }
+    try { $h = Start-OnTestDesktop -Exe (Join-Path $oldDir 'ghoztty.exe') -Arguments @('--session-persistence=false') -StdErr $hLog }
+    finally { foreach ($k in $hSaved.Keys) { [Environment]::SetEnvironmentVariable($k, $hSaved[$k], 'Process') } }
+    Assert ([bool](Wait-Until { Test-HeldLog 'update staged for win-v9\.9\.9' })) 'H: the ZIP was staged'
+
+    # The payload as an earlier try leaves it, so the reader is certainly in it.
+    $kept = "$newDir.partial\Ghoztty"
+    New-Item -ItemType Directory -Force $kept | Out-Null
+    foreach ($i in @($exe, $com, $agent)) { Copy-Item $i $kept -Force }
+    $zi = Get-Item $stagedZip
+    $ns = ($zi.LastWriteTimeUtc.Ticks - 621355968000000000) * 100
+    [IO.File]::WriteAllText("$newDir.partial\payload.ready", "$($zi.Length) $ns Ghoztty`n")
+    $stop = Join-Path $work 'reader.stop'
+    $held = Join-Path $work 'reader.held'
+    $readerPs = Join-Path $work 'reader.ps1'
+    [IO.File]::WriteAllText($readerPs, @'
+param([string]$Target, [string]$Held, [string]$Stop)
+$f = [IO.File]::Open($Target, 'Open', 'Read', 'ReadWrite,Delete')
+[IO.File]::WriteAllText($Held, 'x')
+for ($i = 0; $i -lt 3000 -and -not (Test-Path $Stop); $i++) { Start-Sleep -Milliseconds 20 }
+$f.Dispose()
+'@)
+    $reader = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Target "{1}" -Held "{2}" -Stop "{3}"' -f $readerPs, (Join-Path $kept 'ghoztty.exe'), $held, $stop)
+    Assert ([bool](Wait-Until { Test-Path $held })) 'H: another program has the new ghoztty.exe open'
+
+    Assert (Invoke-InstallClick) 'H: "Install and Restart" was clicked'
+    $dlg = Wait-Dialog 'Ghoztty could not start the update'
+    Assert ($null -ne $dlg) 'H: the app answered in its own dialog'
+    $body = if ($dlg) { (@(Get-TestChildWindows -Window ([IntPtr]$dlg.Hwnd) -Class 'Static') | ForEach-Object { Get-TestControlText -Control ([IntPtr]$_.Hwnd) }) -join "`n" } else { '' }
+    Assert ($body -match "PowerShell[^\r\n]* had the update's files open") "H: it names the program that had the files open ($($body -replace '\s+', ' '))"
+    Assert ($body -notmatch 'earlier update') 'H: it does not blame an earlier update'
+    Assert ($body -match '\(Error: UpdateFilesHeld\)') 'H: it carries the error for a bug report'
+    Assert ((-not $h.Process.HasExited) -and ((Get-Current) -eq $currentOld) -and -not (Test-Path $newDir)) 'H: the app is up and 1.0.0 is still current'
+    if ($dlg) { [void](Invoke-DialogButton $dlg 'Close') }
+
+    [IO.File]::WriteAllText($stop, 'x')
+    [void]$reader.WaitForExit(10000)
+    Assert (Invoke-InstallClick) 'H: clicked again, without restarting the app'
+    Assert ($h.Process.WaitForExit(30000)) 'H: this time the app closed for the relaunch'
+    Assert (Test-HeldLog 'already unpacked; going straight to the rename') 'H: the kept unpack was used'
+    Assert ((Test-NewComplete) -and ((Get-Current) -match '"version":"9\.9\.9"')) 'H: 9.9.9 is installed and current'
+    Assert ([bool](Wait-Until { @(Get-RunningFrom $newDir).Count -ge 1 })) 'H: and the launcher reopened it'
 }
 Reset-State
 [void](Stop-HarnessGhoztty -Root $work)

@@ -1,20 +1,19 @@
 {
     "guard":  "agent-handoff-convert",
     "script":  "test/win32/agent-handoff-convert.ps1",
-    "generated":  "2026-12-31T17:50:53-08:00",
-    "commit":  "67e06020b5",
+    "generated":  "2027-01-01T11:09:37-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
                         "src/apprt/win32/msi_migrate.zig",
-                        "src/apprt/win32/sbs_layout.zig",
-                        "src/remote/agent/handoff.zig",
-                        "test/win32/agent-handoff-convert.ps1"
+                        "src/apprt/win32/portable_migrate.zig",
+                        "src/apprt/win32/update_sbs.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/msi_migrate.zig":  "e48d4ec3c6e48274532f6f26d5f25b4adae80a9fb3998e6a99967adb9ed5d93b",
-                  "src/apprt/win32/portable_migrate.zig":  "956182bca6d68d08b158f90bde834381c47361f7618efca9e20c7fb2b99f99c1",
+                  "src/apprt/win32/msi_migrate.zig":  "6c36103ae705fad1ad70ddb86f180d180c0a124aed58f2ef5c86bd3fcfc70c29",
+                  "src/apprt/win32/portable_migrate.zig":  "4d87f919e33ddff2170dc964e42ba278f0ebd1a181d28a0767c4950daf552727",
                   "src/apprt/win32/sbs_launcher_main.zig":  "c04acebd1c2cc2359dadbc219d5b5f83749e3fb268a327ff8f3b20109b13f2af",
                   "src/apprt/win32/sbs_layout.zig":  "0eab6ca8177e0c7d1b159d4146b6bda99228c22e6f659e150c82a5b0de04620a",
-                  "src/apprt/win32/update_sbs.zig":  "ae2310701120037fa3558a0c46fbad07ccd7c5c07b817f1122c78102a5a5e2ec",
+                  "src/apprt/win32/update_sbs.zig":  "176cefd0b8161765b600ae555471f59f76a005d983ee71ca66ba61e2f09ef041",
                   "src/remote/agent/handoff.zig":  "b3ed7f1f694494fd4d13f3b87423530b6ea7f2da05760e688000b8234d8f6616",
                   "test/win32/agent-handoff-convert.ps1":  "f3065a92458f7cfdd656c5a66853998add3c277d37e51e616181030d85b559e2"
               },

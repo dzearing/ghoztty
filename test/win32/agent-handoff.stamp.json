@@ -1,17 +1,16 @@
 {
     "guard":  "agent-handoff",
     "script":  "test/win32/agent-handoff.ps1",
-    "generated":  "2026-12-31T17:28:27-08:00",
-    "commit":  "67e06020b5",
+    "generated":  "2027-01-01T11:20:08-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
-                        "src/apprt/win32/sbs_layout.zig",
-                        "src/remote/agent/handoff.zig"
+                        "src/apprt/win32/update_sbs.zig"
                     ],
     "files":  {
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/app_agent_upgrade.zig":  "cc243d1e4f1d4c8f0c72e415aaab6767a8610f66e8891542962f4cc0bad67ae0",
                   "src/apprt/win32/sbs_layout.zig":  "0eab6ca8177e0c7d1b159d4146b6bda99228c22e6f659e150c82a5b0de04620a",
-                  "src/apprt/win32/update_sbs.zig":  "ae2310701120037fa3558a0c46fbad07ccd7c5c07b817f1122c78102a5a5e2ec",
+                  "src/apprt/win32/update_sbs.zig":  "176cefd0b8161765b600ae555471f59f76a005d983ee71ca66ba61e2f09ef041",
                   "src/remote/agent/handoff.zig":  "b3ed7f1f694494fd4d13f3b87423530b6ea7f2da05760e688000b8234d8f6616",
                   "src/remote/agent/main.zig":  "4057a799118b53450807dbe66f6f10cb6a476800819dfaec9bd4a4e2cd8acfb3",
                   "src/remote/agent/server.zig":  "0096e36dbc4aae572910aa02e0ada15fdfaf09b0037e58db496e2a4f65a5e2a3",

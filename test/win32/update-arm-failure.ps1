@@ -148,6 +148,9 @@ try {
 
 $env:GHOZTTY_UPDATE_URL = $feedUrl
 $env:GHOZTTY_UPDATE_MSI_CODE = '0'
+# The sandbox copy is a portable one, which takes the release's ZIP; the arm
+# this script fails is the MSI path's (the ZIP path's is sbs-update.ps1 H).
+$env:GHOZTTY_UPDATE_MODE = 'msi'
 # GHOZTTY_URL_SCHEME=off is set by New-ApplierSandbox for the run (T2195).
 Remove-Item Env:GHOZTTY_UPDATE_AUTO_APPLY -ErrorAction SilentlyContinue
 if ($NegativeControl) {
@@ -216,6 +219,7 @@ Complete-TestBody  # T1039
     Write-Host '== teardown'
     Remove-Item Env:GHOZTTY_UPDATE_URL -ErrorAction SilentlyContinue
     Remove-Item Env:GHOZTTY_UPDATE_MSI_CODE -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_UPDATE_MODE -ErrorAction SilentlyContinue
     Remove-Item Env:GHOZTTY_UPDATE_ARM_FAIL -ErrorAction SilentlyContinue
     Restore-ApplierSandboxEnv -Sandbox $sandbox
     # The negative control's app quits to install and is reopened by the

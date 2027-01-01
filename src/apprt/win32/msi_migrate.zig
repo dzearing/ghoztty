@@ -55,7 +55,7 @@ const Allocator = std.mem.Allocator;
 
 const w32 = @import("win32.zig");
 const layout = @import("sbs_layout.zig");
-const move_image = @import("move_image.zig");
+const held_file = @import("held_file.zig");
 const update_sbs = @import("update_sbs.zig");
 const setup_sbs = @import("setup_sbs.zig");
 const job_spawn = @import("job_spawn.zig");
@@ -96,6 +96,7 @@ pub const Spec = struct {
     zip: []const u8,
     version: []const u8,
     product_code: []const u8,
+    opts: update_sbs.Options = .{},
 };
 
 /// Parse `<root>|<zip>|<version>|<code>`. Null when a part is missing, the
@@ -296,7 +297,7 @@ pub fn migrate(arena: Allocator, ctx: Context, spec: Spec) MigrateError!Outcome 
     const app_name = try arena.dupe(u8, try update_sbs.appDirName(&name_buf, spec.version));
 
     // 1. The new version beside the MSI files.
-    const outcome = try update_sbs.apply(arena, spec.root, spec.zip, spec.version);
+    const outcome = try update_sbs.applyWith(arena, spec.root, spec.zip, spec.version, spec.opts);
     log.info("msi migrate: release {s}: {s}", .{ spec.version, @tagName(outcome) });
     for (update_sbs.root_images) |img| {
         if (!fileNonEmpty(root_dir, app_name, img.payload_name)) {
@@ -308,7 +309,7 @@ pub fn migrate(arena: Allocator, ctx: Context, spec: Spec) MigrateError!Outcome 
 
     // 2. Move the MSI's files out of its paths.
     const pid: u32 = std.os.windows.GetCurrentProcessId();
-    const moved = moveAside(arena, root_dir, pid) catch |err| {
+    const moved = moveAside(arena, root_dir, pid, spec.opts) catch |err| {
         log.err("msi migrate: moving the MSI files aside failed: {}; the MSI install is left as it was", .{err});
         undoApply(root_dir, app_name);
         return error.MoveAsideFailed;
@@ -349,7 +350,7 @@ pub fn migrate(arena: Allocator, ctx: Context, spec: Spec) MigrateError!Outcome 
 
 const Moved = struct { name: []const u8, aside: []const u8 };
 
-fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
+fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32, opts: update_sbs.Options) ![]const Moved {
     var names: std.ArrayList([]const u8) = .empty;
     var it = root_dir.iterate();
     while (try it.next()) |e| {
@@ -361,7 +362,8 @@ fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
     for (names.items) |name| {
         var buf: [std.fs.max_path_bytes]u8 = undefined;
         const aside = try arena.dupe(u8, try asideName(&buf, name, pid));
-        renameRetrying(root_dir, name, aside) catch |err| {
+        renameRetrying(root_dir, name, aside, opts.wait) catch |err| {
+            if (held_file.isRefusal(err)) held_file.giveUp(arena, "msi migrate: moving a file", root_dir, name, err, opts.holder);
             log.err("msi migrate: {s} could not be moved aside: {}", .{ name, err });
             moveBack(root_dir, moved.items);
             return err;
@@ -372,44 +374,18 @@ fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
     return moved.items;
 }
 
-/// How long a refused rename is retried. A running image renames fine with
-/// MoveFileExW (DELETE access only; see move_image.zig). What can still refuse
-/// it is a handle opened without FILE_SHARE_DELETE - in practice a scanner
-/// reading a freshly started image - and that passes in moments. (T4165's
-/// ten steady seconds of AccessDenied were std's rename asking for write
-/// access, not a scanner: T4166.)
-const rename_retry_ms: u64 = 10_000;
-const rename_retry_step_ms: u64 = 250;
-
-/// Rename `from` to `to` inside `root_dir`. Through move_image (MoveFileExW),
-/// never `Dir.rename`, which is refused on a running image (T4166).
-fn moveFile(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {
-    return move_image.moveIn(root_dir, from, to, .{});
-}
-
-fn renameRetrying(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {
-    var waited: u64 = 0;
-    while (true) {
-        moveFile(root_dir, from, to) catch |err| switch (err) {
-            error.AccessDenied, error.FileBusy => {
-                if (waited >= rename_retry_ms) return err;
-                if (waited == 0) log.info("msi migrate: {s} is held ({}); retrying for up to {d}ms", .{ from, err, rename_retry_ms });
-                std.Thread.sleep(rename_retry_step_ms * std.time.ns_per_ms);
-                waited += rename_retry_step_ms;
-                continue;
-            },
-            else => return err,
-        };
-        if (waited > 0) log.info("msi migrate: {s} moved after {d}ms", .{ from, waited });
-        return;
-    }
+/// Move a file that may be a running image, waiting out a scanner that holds
+/// it without FILE_SHARE_DELETE. (T4165's ten steady seconds of AccessDenied
+/// were std's rename asking for write access, not a scanner: T4166.)
+fn renameRetrying(root_dir: std.fs.Dir, from: []const u8, to: []const u8, wait: held_file.Wait) !void {
+    return held_file.retry("msi migrate: moving a file", wait, held_file.MoveImage{ .dir = root_dir, .from = from, .to = to });
 }
 
 fn moveBack(root_dir: std.fs.Dir, moved: []const Moved) void {
     var i = moved.len;
     while (i > 0) {
         i -= 1;
-        renameRetrying(root_dir, moved[i].aside, moved[i].name) catch |err|
+        renameRetrying(root_dir, moved[i].aside, moved[i].name, .{}) catch |err|
             log.err("msi migrate: {s} could not be put back as {s}: {}", .{ moved[i].aside, moved[i].name, err });
     }
 }
@@ -901,7 +877,7 @@ test "moveAside / moveBack: MSI files out and back, layout files untouched" {
 
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
-    const moved = try moveAside(arena_state.allocator(), tmp.dir, 77);
+    const moved = try moveAside(arena_state.allocator(), tmp.dir, 77, .{});
     try testing.expectEqual(@as(usize, 3), moved.len);
     try testing.expect(tmp.dir.access("ghoztty.exe", .{}) == error.FileNotFound);
     try tmp.dir.access("ghoztty.exe.msi-old-77", .{});

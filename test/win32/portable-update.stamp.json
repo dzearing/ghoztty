@@ -1,15 +1,21 @@
 {
     "guard":  "portable-update",
     "script":  "test/win32/portable-update.ps1",
-    "generated":  "2026-12-26T04:57:12-08:00",
-    "commit":  "62987d2c3c",
+    "generated":  "2027-01-01T10:30:17-08:00",
+    "commit":  "1d72c24a6d",
     "uncommitted":  [
-                        "src/apprt/win32/app_update_apply.zig"
+                        "src/apprt/win32/app_update_apply.zig",
+                        "src/apprt/win32/held_file.zig",
+                        "src/apprt/win32/portable_migrate.zig",
+                        "src/apprt/win32/sbs_apply_job.zig",
+                        "src/apprt/win32/update_sbs.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/app_update_apply.zig":  "debdaf267b51d6d3c28c3decb569cb3675ee20c4ac89472a4759864fd605c915",
-                  "src/apprt/win32/portable_migrate.zig":  "956182bca6d68d08b158f90bde834381c47361f7618efca9e20c7fb2b99f99c1",
-                  "src/apprt/win32/update_sbs.zig":  "ae2310701120037fa3558a0c46fbad07ccd7c5c07b817f1122c78102a5a5e2ec",
+                  "src/apprt/win32/app_update_apply.zig":  "2fe61e4643020edb87fd5342df90160030fb99d23422b4664a8461fd9965ebb2",
+                  "src/apprt/win32/held_file.zig":  "27b2fa5a020efdc51ceaa75c5fac7e1a8051e5cc8946d7974b528a2ad3652775",
+                  "src/apprt/win32/portable_migrate.zig":  "4d87f919e33ddff2170dc964e42ba278f0ebd1a181d28a0767c4950daf552727",
+                  "src/apprt/win32/sbs_apply_job.zig":  "73c32252711c11100b404789eaa3a1e3163f3195fdce1af0ee09e9443f08d52e",
+                  "src/apprt/win32/update_sbs.zig":  "176cefd0b8161765b600ae555471f59f76a005d983ee71ca66ba61e2f09ef041",
                   "test/win32/portable-update.ps1":  "eb5633504b514822710697259be0b69686766fe7f4f5e1b1002062c9dc51962c"
               },
     "code":  {
