@@ -277,11 +277,18 @@ pub fn endAgentSettleWatch(self: *App) void {
 /// `recoverLocalAgentInPlace`, so every caller of recovery inherits it.
 pub fn armAgentRecoveryRetry(self: *App) void {
     const hwnd = self.msg_hwnd orelse return;
-    const delay = agent_recovery.retryDelayMs(self.agent_retry_attempts) orelse {
+    const scheduled = agent_recovery.retryDelayMs(self.agent_retry_attempts) orelse {
         self.cancelAgentRecoveryRetry();
         self.reportAgentUnreachable();
         return;
     };
+    // Debug builds only: a harness reaches the give-up notice without sitting
+    // out the 89 s schedule. The number of retries is unchanged.
+    const delay: u32 = @intCast(std.math.clamp(
+        App.orphanEnvMs(self.core_app.alloc, "GHOZTTY_TEST_AGENT_RETRY_MS", scheduled),
+        50,
+        scheduled,
+    ));
     self.agent_retry_armed = true;
     _ = w32.SetTimer(hwnd, AGENT_RETRY_TIMER_ID, delay, null);
     log.warn(

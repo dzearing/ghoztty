@@ -1,15 +1,15 @@
 {
     "guard":  "single-window-mode",
     "script":  "test/win32/single-window-mode.ps1",
-    "generated":  "2026-12-31T19:03:51-08:00",
-    "commit":  "56f8f7fd46",
+    "generated":  "2026-12-31T20:25:29-08:00",
+    "commit":  "3768e58cc9",
     "uncommitted":  [
                         "src/apprt/win32/app_restore_build.zig",
                         "src/apprt/win32/app_workspace.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/app_restore_build.zig":  "3149878eebe0cf527d3b925f2d6a31c66338f77e9576a909eb1145d3d9009ff8",
-                  "src/apprt/win32/app_workspace.zig":  "430eeddcc729752a0a773bc31a300cb4a54acad8780d169881fbed1b9245292c",
+                  "src/apprt/win32/app_restore_build.zig":  "afa73be4c7d970295e3315980e9a5f2ba78061155d6d7031c820b5efb95483e0",
+                  "src/apprt/win32/app_workspace.zig":  "a68de1e32712c1d3c0331925abd6d7484f1ae94677a26b2fa3bd7a4eb0ec696a",
                   "src/apprt/win32/ipc_workspaces.zig":  "be13d3022cbf426971ff52b090cc00a0f721b5381627149eae632ddeec0c0c26",
                   "src/apprt/win32/restore_handoff_gate.zig":  "f4d1a01a5ac050cd756f7d179cf4e175e43f49609ec1142988e65531c90e3c2f",
                   "src/apprt/win32/sidebar_refresh.zig":  "f45b11173caa3ed705b598e56d5b2f4c7e05aaab33cb04b6a37e806082b99cb9",

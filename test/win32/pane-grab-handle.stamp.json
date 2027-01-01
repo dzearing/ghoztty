@@ -1,17 +1,16 @@
 {
     "guard":  "pane-grab-handle",
     "script":  "test/win32/pane-grab-handle.ps1",
-    "generated":  "2026-12-31T18:59:30-08:00",
-    "commit":  "56f8f7fd46",
+    "generated":  "2026-12-31T20:20:54-08:00",
+    "commit":  "3768e58cc9",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig",
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "2e0a36cb56da501fae63fd10d813e822bd3de093ca2e307c9c749106f79bb279",
                   "src/apprt/win32/pane_grab_handle.zig":  "329b71f446e6e09b9fa3a81d24bd6549373797fbb4428ff15afd589f90dbb7a8",
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
-                  "src/apprt/win32/Window.zig":  "7e206d6f0d5eeb585cae92e04538e839170deeb3684078536edb689098e73c12",
+                  "src/apprt/win32/Window.zig":  "cb1a0958d780a8cc073bf3cb5cb498f1040324dcc1a0a67d2c0f39678c42e326",
                   "src/apprt/win32/window_drop_commit.zig":  "8c96f501574a60611b24cf770c3cb633b321e540cba748b8a8e91b4dbbc0b3fd",
                   "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
                   "src/apprt/win32/window_pane_handoff.zig":  "df435c7d3bd6349738711141a9091fcbdb431352247b1cad58e8584bb60a2484",

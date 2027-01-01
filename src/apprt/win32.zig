@@ -288,6 +288,7 @@ test {
     _ = @import("win32/app_layout_capture.zig");
     _ = @import("win32/app_layout_sync.zig");
     _ = @import("win32/app_workspace.zig");
+    _ = @import("win32/session_link.zig");
     // Window.zig's chrome theme plane (T3465), and with it the T2993
     // chromePaletteFor memo test. Named here so
     // `-Dtest-filter=window_chrome_theme` reaches the plane.

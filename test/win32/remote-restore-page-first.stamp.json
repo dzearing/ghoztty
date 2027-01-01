@@ -1,0 +1,17 @@
+{
+    "guard":  "remote-restore-page-first",
+    "script":  "test/win32/remote-restore-page-first.ps1",
+    "generated":  "2026-12-31T21:23:52-08:00",
+    "commit":  "3768e58cc9",
+    "uncommitted":  [
+                        "src/apprt/win32/session_link.zig",
+                        "test/win32/remote-restore-page-first.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/session_link.zig":  "3def278a4a6595f9a718f7241345100f072bdd731c589c27eed2b2b449b6def4",
+                  "test/win32/remote-restore-page-first.ps1":  "3e9adf665cdc3a26788285e31fd820d47622810a1f07e814c8d1f15a97ac3b02"
+              },
+    "code":  {
+                 "test/win32/remote-restore-page-first.ps1":  "code1:75cc8d45b88111189b0c8ba37d58088bbb416098f475c85b3608e47b80ba24e5"
+             }
+}

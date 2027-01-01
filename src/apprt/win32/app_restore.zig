@@ -217,6 +217,14 @@ pub const RestoreTransport = struct {
     /// `restore_frame.zig`).
     reanchor: bool = false,
 
+    /// What a window built over this transport records as its own (T4671),
+    /// whatever kind of pane it starts with. A launch with no agent resolves as
+    /// any fresh window does.
+    pub fn sessionLink(self: RestoreTransport) @import("session_link.zig").SessionLink {
+        if (!self.local_agent) return .other_machine;
+        return if (self.conn) |c| .{ .local = c } else .resolve;
+    }
+
     pub fn local(conn: *remote_connection.Connection) RestoreTransport {
         return .{ .conn = conn };
     }

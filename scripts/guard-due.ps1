@@ -4296,6 +4296,17 @@ $GuardTable = @(
             'src\apprt\win32\restore_pacing.zig'
         )
     },
+    # Another machine's window that starts with a page stays that machine's
+    # through a local agent outage (T4671). `session_link.zig` is the rule.
+    [pscustomobject]@{
+        Name   = 'remote-restore-page-first'
+        Script = 'test\win32\remote-restore-page-first.ps1'
+        Stamp  = 'test\win32\remote-restore-page-first.stamp.json'
+        Covers = @(
+            'test\win32\remote-restore-page-first.ps1',
+            'src\apprt\win32\session_link.zig'
+        )
+    },
     # Viewer panes survive a restore, with the agent and without it (T2015).
     # The harness had no row, so it sat red for weeks: a T1797 contract change
     # stale in its fixture, and every agentless-restored viewer dead on a

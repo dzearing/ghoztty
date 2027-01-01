@@ -3072,12 +3072,10 @@ pub const InitOptions = struct {
     /// buffer); ignored when malformed. Null ⇒ generate.
     layout_uuid: ?[]const u8 = null,
 
-    /// The local agent link a RESTORED window's panes ride (T4670), for a
-    /// window whose first pane is a viewer and so carries no override to read
-    /// it from. Resolving one instead could answer another link, or none, and
-    /// leave the window's terminals on a link the window does not know it has.
-    /// Null ⇒ the first pane's own, else resolve.
-    restore_local_conn: ?*remote_connection.Connection = null,
+    /// Which machine's agent this window's panes ride (T4670, T4671). A restore
+    /// states it, since a window that starts with a viewer has no override to
+    /// read it from. `.resolve` ⇒ the first pane's own, else the local agent.
+    session_link: @import("session_link.zig").SessionLink = .resolve,
 
     /// Single-window mode (T3191): this workspace starts PARKED - no HWND of
     /// its own (`hwnd` stays null), its panes created under the app's park
