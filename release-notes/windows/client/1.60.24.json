@@ -1,0 +1,14 @@
+{
+  "version": "1.60.24",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Opening a page in a background workspace no longer freezes later splits." },
+        { "text": "Switching workspaces right after launch no longer shows a hole where the page should be." },
+        { "text": "Switching workspaces no longer flashes the desktop." },
+        { "text": "Saved windows all come back even when the session process is replaced during launch." },
+        { "text": "A local session outage no longer marks another machine's panes as frozen." },
+        { "text": "Back from a website returns to the local page you had open." }
+      ] }
+  ]
+}

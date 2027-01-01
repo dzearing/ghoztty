@@ -1,0 +1,9 @@
+{
+  "version": "1.60.24",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The first update to the new install layout now brings the session process along, shells intact." }
+      ] }
+  ]
+}
