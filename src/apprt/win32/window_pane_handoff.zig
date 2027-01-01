@@ -31,6 +31,7 @@ const viewer_warm_park = @import("viewer_warm_park.zig");
 const adopt_redraw = @import("adopt_redraw.zig");
 const pane_overlay_sync = @import("pane_overlay_sync.zig");
 const restore_handoff_gate = @import("restore_handoff_gate.zig");
+const viewer_reveal_wait = @import("viewer_reveal_wait.zig");
 
 const BUSY_LIGHT_TIMER_ID = Window.BUSY_LIGHT_TIMER_ID;
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
@@ -470,6 +471,7 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
         h.reveal_hold = true;
         self.restore_handoff.started_ms = std.time.milliTimestamp();
         self.restore_handoff.desk_full0 = h.desk_full;
+        self.restore_handoff.terminals = true;
         self.eachPane({}, beginColdScrollbarWait);
     };
     // Whole desk uploads over the adoption (T4640): the host's desk surface
@@ -601,10 +603,39 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     log.info("workspace hand-off paint {s}", .{prof.paint.format(&paint_buf)});
     log.info("workspace hand-off flat {s}", .{prof.flat.format(&paint_buf)});
     log.info("workspace hand-off desk {s}", .{prof.desk.format(&paint_buf)});
-    // A cold front's first commit waits on the frame clock (T4664), never on
-    // this thread.
+    // A cold front's first commit waits on the frame clock (T4664), and so
+    // does a switch that beat a viewer's web view (T4665): never this thread.
+    beginViewerWait(self, desk_full0);
     if (restoreHandoffTick(self)) return;
     finishAdoption(self, hwnd, desk_full0);
+}
+
+/// Viewer pages on show that this window's host still waits for (T4665).
+fn viewersPending(self: *Window) usize {
+    const h = if (self.chrome_host) |*host| host else return 0;
+    if (self.active_tab >= self.tab_count) return 0;
+    var n: usize = 0;
+    var it = self.tab_trees[self.active_tab].iterator();
+    while (it.next()) |entry| {
+        const vp = entry.view.viewer() orelse continue;
+        if (viewer_reveal_wait.pending(vp, h)) n += 1;
+    }
+    return n;
+}
+
+/// The switch beat a viewer's web view: keep holding the leaving frame until
+/// its page can go up with the workspace, or the gate's limit. A cold restore
+/// holds already and counts its viewers in the same wait.
+fn beginViewerWait(self: *Window, desk_full0: u32) void {
+    if (self.restore_handoff.started_ms != null) return;
+    const h = if (self.chrome_host) |*host| host else return;
+    const n = viewersPending(self);
+    if (n == 0) return;
+    h.reveal_hold = true;
+    self.restore_handoff.started_ms = std.time.milliTimestamp();
+    self.restore_handoff.desk_full0 = desk_full0;
+    self.restore_handoff.terminals = false;
+    log.info("workspace handoff waiting for viewers name={s} viewers={d}", .{ self.ipc_name orelse "?", n });
 }
 
 fn finishAdoption(self: *Window, hwnd: w32.HWND, desk_full0: u32) void {
@@ -623,10 +654,11 @@ fn finishAdoption(self: *Window, hwnd: w32.HWND, desk_full0: u32) void {
     });
 }
 
-/// One step of a cold Restore All's held reveal (T4664), from the adoption
-/// and then from the desk fade's frame timer. The hand-off itself is done;
-/// this commits its scene once every terminal on show has its first picture
-/// and its scrollbar in the window's tree, or gives up at the gate's limit.
+/// One step of a held reveal (T4664, T4665), from the adoption and then from
+/// the desk fade's frame timer. The hand-off itself is done; this commits its
+/// scene once every terminal on show (a cold Restore All's) has its first
+/// picture and its scrollbar in the window's tree, and every viewer on show
+/// its page, or gives up at the gate's limit.
 /// False when no reveal is held, so the timer's own fade may step.
 pub fn restoreHandoffTick(self: *Window) bool {
     const started = self.restore_handoff.started_ms orelse return false;
@@ -637,7 +669,7 @@ pub fn restoreHandoffTick(self: *Window) bool {
     var visible: usize = 0;
     var ready: usize = 0;
     var refused = self.closing;
-    if (self.active_tab < self.tab_count) {
+    if (self.restore_handoff.terminals and self.active_tab < self.tab_count) {
         var it = self.tab_trees[self.active_tab].iterator();
         while (it.next()) |entry| {
             const sf = entry.view.surface() orelse continue;
@@ -654,7 +686,8 @@ pub fn restoreHandoffTick(self: *Window) bool {
         }
     }
     const now = std.time.milliTimestamp();
-    const decision = restore_handoff_gate.decide(started, now, visible, ready, refused);
+    const viewers = viewersPending(self);
+    const decision = restore_handoff_gate.decideAll(started, now, visible, ready, viewers, refused);
     if (decision == .pending) {
         if (FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS)) return true;
         log.warn("workspace handoff timer arm failed name={s}", .{self.ipc_name orelse "?"});
@@ -662,7 +695,7 @@ pub fn restoreHandoffTick(self: *Window) bool {
     const name = self.ipc_name orelse "?";
     switch (decision) {
         .ready => log.info("workspace handoff ready name={s} picture={} scrollbar={} panes={d} waited_ms={d}", .{ name, visible != 0, visible != 0, visible, now -| started }),
-        .timed_out => log.warn("workspace handoff timed out name={s} ready={d}/{d}", .{ name, ready, visible }),
+        .timed_out => log.warn("workspace handoff timed out name={s} ready={d}/{d} viewers={d}", .{ name, ready, visible, viewers }),
         .refused => log.warn("workspace handoff renderer refused name={s}", .{name}),
         .pending => {},
     }

@@ -115,6 +115,8 @@ const viewer_comp = @import("viewer_comp.zig");
 const viewer_band_comp = @import("viewer_band_comp.zig");
 const commit_coherence = @import("commit_coherence.zig");
 const viewer_fade_park = @import("viewer_fade_park.zig");
+const viewer_controller_hold = @import("viewer_controller_hold.zig");
+const viewer_reveal_wait = @import("viewer_reveal_wait.zig");
 const viewer_cards_comp = @import("viewer_cards_comp.zig");
 const comp_drag = @import("comp_drag.zig");
 const Window = @import("Window.zig");
@@ -5862,9 +5864,8 @@ fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2
     log.debug("viewer pane {s}: hosting={s} screen_reader=false uia_clients={}", .{ self.paneId(), @tagName(hosting), viewer_uia_host.uiaClientsListening() });
     // A bare test pane has no window, so no tree.
     if (self.pane_view == null) return false;
-    // A parked workspace will adopt the shared host. Check its capability
-    // only: never put a hidden page in the visible workspace's tree (T4633).
-    const win = self.parent_window.sharedWindowWhileParked() orelse self.parent_window;
+    // Capability only: a hidden page never joins the visible one's tree (T4633).
+    const win = viewer_reveal_wait.hostWindow(self.parent_window);
     if (win.chrome_host == null) {
         log.info("viewer pane {s}: no composition host on this window; the page is a child window", .{self.paneId()});
         return false;
@@ -5886,11 +5887,9 @@ fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2
     return true;
 }
 
-fn onCompControllerCompleted(
-    p: *Pending,
-    result: com.HRESULT,
-    cc: ?*iface.ICoreWebView2CompositionController,
-) com.HRESULT {
+pub fn onCompControllerCompleted(p: *Pending, result: com.HRESULT, cc: ?*iface.ICoreWebView2CompositionController) com.HRESULT {
+    // T4665's test seam: held, this runs again later with the same arguments.
+    if (viewer_controller_hold.take(p, result, cc)) return com.S_OK;
     const self = p.pane orelse {
         // The pane went away mid-creation: close what was made.
         if (cc) |c| if (c.queryController()) |ctl| {
@@ -5919,10 +5918,10 @@ fn onCompControllerCompleted(
     // Borrowed for the duration of Invoke; we are keeping it.
     c.addRef();
     self.comp_controller = c;
-    // Restore may finish creating the controller before the first switch.
-    // Navigate now, but leave the visual to the switch's held unpark. If
-    // the switch won the race we already have a host and attach normally.
-    if (self.parent_window.isParked()) {
+    // Parked, or closed and waiting for its undo (T4665): navigate now, but
+    // leave the visual to the switch's held unpark. If the switch won the
+    // race there is a host, and its reveal waits for this attach.
+    if (self.parent_window.hwnd == null) {
         self.comp_parked = true;
     } else if (!self.attachCompPage()) {
         ctl.close();

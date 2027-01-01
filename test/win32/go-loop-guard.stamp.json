@@ -1,11 +1,10 @@
 {
     "guard":  "go-loop",
     "script":  "test/win32/go-loop-guard.ps1",
-    "generated":  "2026-12-27T00:46:58-08:00",
-    "commit":  "00b99b651f",
+    "generated":  "2026-12-31T15:36:31-08:00",
+    "commit":  "051671aff8",
     "uncommitted":  [
-                        "scripts/git-commit-guard.ps1",
-                        "test/win32/go-loop-guard.ps1"
+
                     ],
     "files":  {
                   "scripts/git-commit-guard.ps1":  "d4cd08c3fe2de6fff7e13af9e63b2e8af1e4a61e8ef8a95c3837ee1eba0f6e4a",
@@ -16,7 +15,7 @@
                   "scripts/go-loop-health.ps1":  "c2950bc59bb33c4b262eaa63d846d523fe71d2ca5fcd95e54eff4e3f311f639c",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
-                  "scripts/go-loop-watchdog.ps1":  "61d53584c183402fbccdf8e9ee2ef2d7b69e6c5cf42254003027c2f872c7e8c0",
+                  "scripts/go-loop-watchdog.ps1":  "a62ddb3f2b164b3ca4cb7fad1977415a7d1bb6b7c1e453abcb8bd5357e865833",
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
                   "scripts/lib/LoopMark.ps1":  "c43ed69bcfaec131c5f59aa0f570f9ecdf7cecc7b21027686ae86ff68843d71e",
@@ -24,6 +23,6 @@
                   "scripts/lib/UserAlert.ps1":  "785ec9f42291ab67113193989a0a59f2f576c2cc2801fb26cbf7217edd346563",
                   "scripts/loop-session.ps1":  "fb89a1d7ce57a81967785fe184bcc55cce10991ee55a307a46d6c5f29dac1290",
                   "scripts/stamp-merge.ps1":  "9cac1de32cf4554fbc4070e374cbe163e5b34cf164564499b002c0b3b6a67f3a",
-                  "test/win32/go-loop-guard.ps1":  "905cd1a832e4eca9da794f01ab1a5ad825c7a08889c71c5ab5bdadfd22ef3cee"
+                  "test/win32/go-loop-guard.ps1":  "361c0b71ed5ec174fb4002d2986b1484b95c349d255dab647a3cdf3a218c7b3d"
               }
 }

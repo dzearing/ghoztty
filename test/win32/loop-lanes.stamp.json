@@ -1,8 +1,8 @@
 {
     "guard":  "loop-lanes",
     "script":  "test/win32/loop-lanes.ps1",
-    "generated":  "2026-12-31T14:13:34-08:00",
-    "commit":  "bf46abaec6",
+    "generated":  "2026-12-31T15:59:01-08:00",
+    "commit":  "051671aff8",
     "uncommitted":  [
 
                     ],
@@ -12,7 +12,7 @@
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "f60fdb9fc56184e8dcac91ac65b1832d94ba00effc14cc48caeeaab8e93190ca",
                   "scripts/go-loop-health.ps1":  "c2950bc59bb33c4b262eaa63d846d523fe71d2ca5fcd95e54eff4e3f311f639c",
-                  "scripts/go-loop-watchdog.ps1":  "04648662cfe514c5c4b93f27728aa74bc2735293623408a43e6e694fe25bc0fd",
+                  "scripts/go-loop-watchdog.ps1":  "a62ddb3f2b164b3ca4cb7fad1977415a7d1bb6b7c1e453abcb8bd5357e865833",
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
                   "scripts/lib/LoopLane.ps1":  "5354efc2dee6bfcdce4701e2451b0861f203c024a53e793bfcba5ab7bf2f6bb6",
                   "scripts/morning-owner.ps1":  "a50bd193e397f660dae13fa7e73006a615fd8fc931c464d49d1a061869c22d70",
@@ -27,7 +27,7 @@
                  "scripts/go-loop-boot.ps1":  "code1:3a6f52330144f61ecaa7cdcde3b7a9eb84aa47ba0be12584cf71696f6fc55ba0",
                  "scripts/go-loop-exec.ps1":  "code1:4d84de088d8ae98abc0a326b8acc19828f0b6c87cc601f1de2e90d86be597027",
                  "scripts/go-loop-health.ps1":  "code1:0801491e96f567bc3b89b8de8da0a40e895fff7ba068e6a1f0dab80f4b9bf219",
-                 "scripts/go-loop-watchdog.ps1":  "code1:fea5920f0b6857eafda0fbe1b5c9aee0ea695c95d9eb931025df67fe51f53917",
+                 "scripts/go-loop-watchdog.ps1":  "code1:9ca9d37826d2227302002dbabc983fb9e4df246bd7dcdb901e217e253e89786b",
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",
                  "scripts/lib/LoopLane.ps1":  "code1:8f52f9f1aba575ffa94782c79912d45dd8246f961f716b0dbed9af7b65b3fafe",
                  "scripts/morning-owner.ps1":  "code1:43737babd6bece33b6a1f3b5843a33748f264bf1f16cd5c1a0450751c3c90392",

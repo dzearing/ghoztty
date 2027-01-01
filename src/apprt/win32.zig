@@ -243,6 +243,10 @@ test {
     _ = @import("win32/switch_timing.zig");
     _ = @import("win32/handoff_profile.zig");
     _ = @import("win32/adopt_redraw.zig");
+    // A switch that beats a viewer's web view (T4665): what it waits for, and
+    // the seam that makes the race repeatable.
+    _ = @import("win32/viewer_reveal_wait.zig");
+    _ = @import("win32/viewer_controller_hold.zig");
     _ = @import("win32/tree_shadow_keep.zig");
     _ = @import("win32/provenance.zig");
     _ = @import("win32/restore_retry.zig");

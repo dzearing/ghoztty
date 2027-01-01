@@ -780,6 +780,12 @@
             "unset": "shipped-elsewhere",
             "note": "unset = normal renderer timing, exercised outside single-window-mode M's Restore All process; Debug only (T4664)."
         },
+        "GHOZTTY_TEST_HOLD_VIEWER_CONTROLLER_FILE": {
+            "class": "tuning",
+            "unset": "armed",
+            "unsetArm": "test\\win32\\single-window-mode.ps1::I2/T4633: first show actually adopted the parked workspace",
+            "note": "unset = the browser answers when it answers, which single-window-mode I2 runs; set, I2b chooses when a viewer's controller lands. Debug only (T4665)."
+        },
         "GHOZTTY_RESTORE_PULL_DELAY_MS": {
             "class": "tuning",
             "unset": "shipped-elsewhere",

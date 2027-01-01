@@ -7225,6 +7225,9 @@ $GuardTable = @(
             'src\apprt\win32\app_restore_build.zig',
             'src\apprt\win32\restore_handoff_gate.zig',
             'src\apprt\win32\window_pane_handoff.zig',
+            # I2b: a switch that beats a parked viewer's controller (T4665).
+            'src\apprt\win32\viewer_reveal_wait.zig',
+            'src\apprt\win32\viewer_controller_hold.zig',
             'src\renderer\comp_tree.zig',
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\ipc_workspaces.zig',

@@ -1,14 +1,14 @@
 {
     "guard":  "switch-timing-cut",
     "script":  "test/win32/switch-timing.ps1",
-    "generated":  "2026-12-31T11:54:19-08:00",
-    "commit":  "05bbb5bc8d",
+    "generated":  "2026-12-31T16:02:09-08:00",
+    "commit":  "051671aff8",
     "uncommitted":  [
                         "src/apprt/win32/window_pane_handoff.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_layer_fade.zig":  "f333966369d8324cb03bcdc4058481e7f9c5a899643f24fec8aab1d83edb75f3",
-                  "src/apprt/win32/window_pane_handoff.zig":  "6fac6433ca68a5172dee9655545995016a58adb2f53f2eaad4921d65da82e6a8",
+                  "src/apprt/win32/window_pane_handoff.zig":  "df435c7d3bd6349738711141a9091fcbdb431352247b1cad58e8584bb60a2484",
                   "src/apprt/win32/window_pane_sidebar.zig":  "797c5242b6f0d25adb94472ad2828128c39e83d090be8374ae1aebd448f8034d",
                   "test/win32/switch-timing.ps1":  "869e09d88db949725e1af3a5024a3f4d29f46ec4fb80afdf47b385cf4f31e37a"
               },

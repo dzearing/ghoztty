@@ -1811,6 +1811,143 @@ try {
     }
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'I2: no crash'
 
+    # I2b (T4665): the first switch BEATS the parked viewer's controller. A
+    # debug seam holds the completion, so the order is this test's choice and
+    # not the browser's: `shown:<ms>` lands it that long after the pane goes on
+    # show, `hold` keeps it until the file says otherwise. The switch may wait
+    # for the page (briefly, off the UI thread), never show itself without it.
+    if (-not $ExePath -and -not $hwndI) {
+        $manifestI2 = [System.IO.File]::ReadAllText($manifestPath)
+        $holdFile = Join-Path $work 't4665-hold.txt'
+        function Start-HeldRestore([string]$order, [string]$label) {
+            Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
+            Kill-RepoInstances
+            [System.IO.File]::WriteAllText($manifestPath, $manifestI2)
+            [System.IO.File]::WriteAllText($probeI, '<title>Inert</title>')
+            [System.IO.File]::WriteAllText($holdFile, $order)
+            $env:GHOZTTY_TEST_HOLD_VIEWER_CONTROLLER_FILE = $holdFile
+            try { return (Start-App $label -Persist) }
+            finally { Remove-Item Env:GHOZTTY_TEST_HOLD_VIEWER_CONTROLLER_FILE -ErrorAction SilentlyContinue }
+        }
+        # Every line since $mark, once $until matches one of them (or 8 s).
+        function Wait-LogLines([int]$mark, [string]$until) {
+            $deadline = (Get-Date).AddSeconds(8)
+            do {
+                $l = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark)
+                if (@($l -match $until).Count -gt 0) { break }
+                Start-Sleep -Milliseconds 50
+            } while ((Get-Date) -lt $deadline)
+            return $l
+        }
+        function First-At($lines, [string]$re) {
+            for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $re) { return $i } }
+            return -1
+        }
+        function Wait-HeldViewers([int]$want) {
+            $l = @(Wait-LogLines 0 'controller completion held \(T4665\)')
+            $deadline = (Get-Date).AddSeconds(15)
+            while (@($l -match 'controller completion held \(T4665\)').Count -lt $want -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 100
+                $l = @(Get-Content $errlog -ErrorAction SilentlyContinue)
+            }
+            return @($l -match 'controller completion held \(T4665\)').Count
+        }
+        function Show-Timed([string]$name) {
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $r = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$name")
+            return [pscustomobject]@{ State = $r; Ms = $sw.ElapsedMilliseconds }
+        }
+        $late3 = "viewer page container adopted into the window tree|viewer pane ${idPattern}: (page hosted in the window|address band visual up)"
+
+        # Delayed: the controller lands 150 ms after the switch.
+        $app = Start-HeldRestore 'shown:150' 'launch I2b (delayed controller)'
+        if (-not $app) { exit 1 }
+        $heldN = Wait-HeldViewers 2
+        Assert ($heldN -eq 2) "I2b/T4665: setup: both parked viewers' controllers are in flight ($heldN)"
+        $mark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        $s = Show-Timed 'swm-h3'
+        Assert ($s.State -and [string]$s.State.data.active -eq 'swm-h3') "I2b/T4665: the switch itself is taken at once (active='$($s.State.data.active)', $($s.Ms) ms)"
+        $l = @(Wait-LogLines $mark 'workspace pane cross-fade ended why=done')
+        $adoptAt = First-At $l 'workspace adopted the window name=swm-h3\b'
+        $handed = First-At $l 'held controller completion handed over'
+        $pageAt = First-At $l "viewer pane ${idPattern}: page hosted in the window"
+        $bandAt = First-At $l "viewer pane ${idPattern}: address band visual up"
+        $lateN = if ($adoptAt -ge 0) { @(@($l | Select-Object -Skip ($adoptAt + 1)) -match $late3).Count } else { -1 }
+        Assert ($handed -ge 0 -and $pageAt -gt $handed -and $bandAt -gt $handed -and $adoptAt -gt $pageAt -and $adoptAt -gt $bandAt -and $lateN -eq 0) "I2b/T4665: delayed controller: page and address band join before the workspace is revealed (handed=$handed page=$pageAt band=$bandAt adopted=$adoptAt late=$lateN)"
+        $row = Ws-Row (Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')) 'swm-h3'
+        Assert ($row -and [int]$row.viewer_tree_current -eq 1 -and [int]$row.viewer_tree_stale -eq 0 -and [int]$row.viewer_band_live -eq 1) "I2b/T4665: delayed controller: one live page and one band (tree=$($row.viewer_tree_current)/$($row.viewer_tree_stale) band=$($row.viewer_band_live))"
+        Assert (@($l -match "viewer pane ${idPattern}: (starting web view|web view creating)").Count -eq 0) 'I2b/T4665: delayed controller: the switch started no second web view'
+
+        # Held: the controller never comes while the switches happen.
+        $app = Start-HeldRestore 'hold' 'launch I2b (held controller)'
+        if (-not $app) { exit 1 }
+        $heldN = Wait-HeldViewers 2
+        Assert ($heldN -eq 2) "I2b/T4665: setup: both controllers are held ($heldN)"
+        $h2Row = Ws-Row (Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')) 'swm-h2'
+        $h2Window = [IntPtr]([int64]$h2Row.hwnd)
+
+        # Timeout: revealed without the page inside the limit, UI answering.
+        $mark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        $s = Show-Timed $h1
+        $s2 = Show-Timed $h1
+        $h1Re = [regex]::Escape($h1)
+        $l = @(Wait-LogLines $mark "workspace adopted the window name=$h1Re(\s|$)")
+        $timedAt = First-At $l "workspace handoff timed out name=$h1Re\b.*viewers=1"
+        $adoptAt = First-At $l "workspace adopted the window name=$h1Re(\s|$)"
+        Assert ($timedAt -ge 0 -and $adoptAt -gt $timedAt) "I2b/T4665: a controller that never comes: the workspace is revealed at the limit (timed out=$timedAt adopted=$adoptAt)"
+        Assert ($s.State -and $s2.State -and $s2.Ms -lt 400) "I2b/T4665: the app answers while the reveal waits ($($s.Ms) ms, then $($s2.Ms) ms)"
+
+        # Another selection while h3's controller is pending.
+        [void](Show-Timed 'swm-h2')
+        $mark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        [void](Show-Timed 'swm-h3')
+        [void](Show-Timed 'swm-h2')
+        $l = @(Wait-LogLines $mark 'workspace adopted the window name=swm-h2\b')
+        Assert ((First-At $l 'workspace handoff superseded name=swm-h3\b') -ge 0 -and (First-At $l 'workspace adopted the window name=swm-h3\b') -lt 0) 'I2b/T4665: a second selection supersedes the waiting one, which is never revealed'
+
+        # And h1 is closed while its own is; both controllers then land.
+        $r = Invoke-GhozttyIpc -Action 'close' -Arguments @("--target=$h1")
+        Assert ($r -and $r.success) "I2b/T4665: +close $h1 with its controller pending"
+        $focusBefore = [int64](Get-TestFocusedWindow -Window $h2Window)
+        $mark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        [System.IO.File]::WriteAllText($holdFile, 'go')
+        $deadline = (Get-Date).AddSeconds(8)
+        do {
+            Start-Sleep -Milliseconds 100
+            $l = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark)
+        } while ((Get-Date) -lt $deadline -and (@($l -match 'held controller completion handed over').Count -lt 2 -or @($l -match "viewer pane ${idPattern}: file rendered").Count -lt 1))
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $focusAfter = [int64](Get-TestFocusedWindow -Window $h2Window)
+        Assert (@($l -match 'held controller completion handed over').Count -eq 2) 'I2b/T4665: both held controllers landed'
+        Assert (@($l -match $late3).Count -eq 0 -and [string]$ws.data.active -eq 'swm-h2') "I2b/T4665: neither page surfaced over swm-h2 (attached=$(@($l -match $late3).Count) active='$($ws.data.active)')"
+        Assert (@($l -match 'page is a child window').Count -eq 0) "I2b/T4665: neither fell back to a child-window page ($(@($l -match 'page is a child window') -join ' | '))"
+        Assert ($focusBefore -ne 0 -and $focusAfter -eq $focusBefore) "I2b/T4665: neither took the keyboard (focus $focusBefore -> $focusAfter)"
+
+        # The closed one, undone, and h3 then show whole, each from one view.
+        [void](Set-TestActiveWindow -Window $h2Window)
+        $mark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        Assert (Send-TestKeys -Window $h2Window -Target ([IntPtr][int64](Get-TestFocusedWindow -Window $h2Window)) -Modifiers @('ctrl', 'shift') -Key 'Z') 'I2b/T4665: Ctrl+Shift+Z delivered'
+        $l = @(Wait-LogLines $mark "workspace adopted the window name=$h1Re(\s|$)")
+        $row = Ws-Row (Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')) $h1
+        Assert ($row -and -not $row.parked -and [int]$row.viewer_tree_current -eq 1 -and [int]$row.viewer_band_live -eq 1) "I2b/T4665: undo brings $h1 back with its page in the window's tree (tree=$($row.viewer_tree_current) band=$($row.viewer_band_live))"
+        $mark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        [void](Show-Timed 'swm-h3')
+        $l = @(Wait-LogLines $mark 'workspace pane cross-fade ended why=done')
+        $adoptAt = First-At $l 'workspace adopted the window name=swm-h3\b'
+        $pageAt = First-At $l "viewer pane ${idPattern}: page hosted in the window"
+        $lateN = if ($adoptAt -ge 0) { @(@($l | Select-Object -Skip ($adoptAt + 1)) -match $late3).Count } else { -1 }
+        Assert ($pageAt -ge 0 -and $adoptAt -gt $pageAt -and $lateN -eq 0) "I2b/T4665: swm-h3 then shows whole (page=$pageAt adopted=$adoptAt late=$lateN)"
+        $all = @(Get-Content $errlog -ErrorAction SilentlyContinue)
+        Assert (@($all -match "viewer pane ${idPattern}: web view creating").Count -eq 1) "I2b/T4665: swm-h3's viewer made one web view across all of it ($(@($all -match "viewer pane ${idPattern}: web view creating").Count))"
+        Assert (-not ($app.Process -and $app.Process.HasExited)) 'I2b/T4665: no crash'
+        Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
+        Kill-RepoInstances
+        [System.IO.File]::WriteAllText($manifestPath, $manifestI2)
+    } else {
+        Write-Host 'SKIP  I2b/T4665: needs the app log and a composition-hosted viewer'
+        $script:skipped++
+    }
+
     # I3: the same manifest in `separate` mode - three windows at one frame,
     # swm-h2 on top.
     Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
