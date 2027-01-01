@@ -541,6 +541,24 @@ try {
     Assert 'F2 and the retired publisher is not in the tree to be reached by hand' (
         -not (Test-Path -LiteralPath (Join-Path $Repo 'scripts\publish-windows-release.ps1')))
 
+    "== HD. a hold stops a due publish until the user approves =="
+    $holdFile = "$watermark-hold"
+    $unheld = Invoke-Decider -Extra @('-Check') -DockerCode 0 -GhCode 0
+    AssertEq 'HD0 control: the same run without a hold is due' 10 $unheld.Exit
+    Set-Content -LiteralPath $holdFile -Encoding ASCII -Value 'held'
+    [void](Invoke-Decider -Extra @('-Request', '-Reason', 'T1: waiting') -DockerCode 0 -GhCode 0)
+    foreach ($arm in @(@('plain', @()), @('-Force', @('-Force')))) {
+        $hd = Invoke-Decider -Extra $arm[1] -DockerCode 0 -GhCode 0
+        AssertEq "HD1 held ($($arm[0])): a skip, so the turn goes on" 0 $hd.Exit
+        AssertMatch "HD2 held ($($arm[0])): the log says why" 'SKIP: HELD' $hd.Text
+        Assert "HD3 held ($($arm[0])): nothing published or stamped" (-not (Test-Path -LiteralPath $ranMarker) -and -not (Test-Path -LiteralPath $watermark))
+        Assert "HD4 held ($($arm[0])): the request is kept" (Test-Path -LiteralPath $requestFile)
+    }
+    $hd = Invoke-Decider -Extra @('-Approved', '-NoPublish') -DockerCode 0 -GhCode 0
+    AssertEq 'HD5 an approved run goes through' 10 $hd.Exit
+    Assert 'HD6 and the hold stays for the next one' (Test-Path -LiteralPath $holdFile)
+    Remove-Item -LiteralPath $holdFile, $watermark, $requestFile -Force -ErrorAction SilentlyContinue
+
     "== G. live -NoPublish =="
     $g = Invoke-Decider -Extra @('-NoPublish') -DockerCode 0 -GhCode 0
     AssertEq 'G1 a due publish reports 10' 10 $g.Exit

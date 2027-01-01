@@ -1156,6 +1156,13 @@ Concretely, in order, with no stops in between:
    failed, and nothing was released. **All three end the turn the same way** -
    carry on to step 7. A publish must never be able to stall the loop.
 
+   **`SKIP: HELD` means releases wait for the user's approval** (the hold file
+   beside the watermark). That is the normal answer while it stands: finish the
+   turn. Never pass `-Approved`, delete the hold or run
+   `publish-windows-tag.ps1` directly unless the user has just said to publish.
+   On 2027-01-01 a turn ran this step against its instructions and tagged
+   win-v1.60.24; the script now refuses instead of relying on a note.
+
    Until 2026-08-31 this step ran a morning refresh that replaced the user's
    installed Ghoztty out of a repo build. D85 put the question to them and the
    answer was the option the loop had NOT assumed:

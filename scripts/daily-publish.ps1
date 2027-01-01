@@ -164,6 +164,13 @@
 # walks to the next patch, because a tag naming a commit is not a lie, it is
 # just a build nobody could make.
 #
+# AND A HOLD (2027-01-01). Releases need the user's approval, and a note in a
+# continuation prompt did not enforce that: the loop ran step 6.5 out of habit
+# and tagged win-v1.60.24. While <WatermarkPath>-hold exists, a due publish is a
+# SKIP (exit 0) that stamps nothing and keeps any request. -Force does not pass
+# it. -Approved passes it for one run and leaves it in place; only a session the
+# user has just told to publish may use that.
+#
 # Acceptance: test\win32\daily-publish.ps1
 [CmdletBinding(PositionalBinding = $false)]
 param(
@@ -212,6 +219,8 @@ param(
     [switch]$Check,
     # Ignore the watermark (still stamps it). For a deliberate second publish.
     [switch]$Force,
+    # The user has approved THIS release, in their own words: pass the hold once.
+    [switch]$Approved,
     # Test seam: go as far as the publish and report what WOULD have run.
     [switch]$NoPublish,
     # Passed through to the publish script (everything but the release itself).
@@ -681,6 +690,7 @@ function Read-RequestFile {
         if (Test-Path -LiteralPath $RequestPath) { try { [IO.File]::ReadAllText($RequestPath) } catch { '' } } else { '' }
     )
 }
+$holdPath = "$WatermarkPath-hold"
 function Clear-Request([string]$why) {
     if (Test-Path -LiteralPath $RequestPath) {
         try { Remove-Item -LiteralPath $RequestPath -Force } catch { Log "WARNING: could not clear the publish request $RequestPath ($($_.Exception.Message))" }
@@ -814,6 +824,7 @@ if ($Status) {
         Log "STRANDED: $($strandedLines.Count) commit(s) have landed since $($mark.Tag) and are not in any release:"
         foreach ($line in $strandedLines) { Log "  $line" }
     }
+    if (Test-Path -LiteralPath $holdPath) { Log "HELD: releases wait for the user's approval ($holdPath)" }
     if ($req.Requested) { Log "REQUEST PENDING: $($req.Reason) (recorded $($req.At))" }
     if ($mark.Tag) { Write-ManualCheckLog $mark.Tag }
     exit 0
@@ -968,6 +979,11 @@ $d = Test-DailyPublishDue -Now $nowDt -LastDate $mark.Date -LastAt $mark.At `
 if (-not $d.Due) {
     if ($d.ClearRequest -and -not $Check) { Clear-Request '' }
     Log "NOT DUE: $($d.Why)"
+    exit 0
+}
+
+if (-not $Approved -and (Test-Path -LiteralPath $holdPath)) {
+    Log "SKIP: HELD - due ($($d.Why)) but releases wait for the user's approval ($holdPath). Nothing tagged, the request is kept. Finish the turn; do not pass -Approved unless the user has just said to publish."
     exit 0
 }
 
