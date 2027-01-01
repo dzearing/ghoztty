@@ -12,6 +12,7 @@ const chrome_comp = @import("chrome_comp.zig");
 const chrome_host_handoff = @import("chrome_host_handoff.zig");
 const tree_shadow_keep = @import("tree_shadow_keep.zig");
 const pane_layer_fade = @import("pane_layer_fade.zig");
+const handoff_veil = @import("handoff_veil.zig");
 const viewer_fade_park = @import("viewer_fade_park.zig");
 const window_lifecycle = @import("window_lifecycle.zig");
 const StripFace = @import("StripFace.zig").StripFace;
@@ -106,6 +107,7 @@ pub const window_timer_ids = [_]usize{
     DRAG_QUIET_TIMER_ID,   COMP_DRAG_TIMER_ID,            RESIZE_TRACE_FLUSH_TIMER_ID,
     SIZE_BURST_TIMER_ID,   HELD_TITLE_TIMER_ID,           RESIZE_OVERLAY_TIMER_ID,
     DESK_FADE_TIMER_ID,    chrome_comp.IdleTrim.timer_id, HEADER_SLOT_TIMER_ID,
+    handoff_veil.timer_id,
 };
 
 /// The state that belongs to the top-level HWND, not to the workspace on it:
@@ -179,6 +181,13 @@ fn holdFadingPage(h: *chrome_comp.Host, view: *PaneView) void {
 }
 
 pub fn parkPaneHidden(_: void, view: *PaneView) void {
+    // Under a switch's hold the picture stays up in the leaving layer (T4622),
+    // so let go of it before the window hides: hiding re-places a visual the
+    // pane still has, clipped to nothing, and the leaving panes went blank
+    // (T4675). With no hold the window goes first, so its picture never
+    // leaves it bare.
+    const leaving = if (view.surface()) |sf| (if (sf.parent_window.chrome_host) |*h| h.hold else false) else false;
+    if (leaving) leaveTree(view);
     view.setWindowHidden(true);
     view.setVisible(false);
     if (view.hwnd()) |h| _ = w32.ShowWindow(h, w32.SW_HIDE);
@@ -192,11 +201,14 @@ pub fn parkPaneHidden(_: void, view: *PaneView) void {
     // 6 MB of GPU memory a workspace switch. Adopting re-syncs a fresh one.
     // Its card's shadow picture stays, for that sync to hang again rather
     // than render (T4658); the host outlives the switch since T4607.
-    if (view.surface()) |sf| {
-        tree_shadow_keep.park(sf);
-        sf.dropTreeVisual();
-    }
+    if (!leaving) leaveTree(view);
     if (view.viewer()) |vp| vp.parkCompPage();
+}
+
+fn leaveTree(view: *PaneView) void {
+    const sf = view.surface() orelse return;
+    tree_shadow_keep.park(sf);
+    sf.dropTreeVisual();
 }
 
 fn markWarm(_: void, view: *PaneView) void {
@@ -393,6 +405,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     // The panes leave the window, hidden (the background-tab path: they give
     // back their render targets and draw nothing while parked).
     self.eachPane({}, parkPaneHidden);
+    self.eachPane({}, handoff_veil.parkPane);
     prof.lap(.s_park_hidden);
     self.eachPane(park, reparentPane);
     prof.lap(.s_reparent);
@@ -488,6 +501,8 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.syncTranslucency();
     prof.lap(.a_translucency);
 
+    // Shown by the layout below, but hollow until the commit (T4675).
+    handoff_veil.veil(self);
     self.eachPane(hwnd, reparentPane);
     prof.lap(.a_reparent);
     // Its presenter comes in with its panes (T3195); the layout pass below
@@ -645,6 +660,7 @@ fn finishAdoption(self: *Window, hwnd: w32.HWND, desk_full0: u32) void {
         // (T4622): the switch is a cross-fade, never a cut.
         pane_layer_fade.fadeOut(h);
     }
+    handoff_veil.armLift(self);
     prof.lap(.a_release);
     if (self.desk_fade_from != null) _ = FrameClock.arm(hwnd, DESK_FADE_TIMER_ID, FOCUS_GLOW_TICK_MS);
     log.info("workspace adopted the window name={s} shade_fade={} desk_uploads_full={d}", .{

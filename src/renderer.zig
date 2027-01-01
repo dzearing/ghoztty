@@ -76,6 +76,7 @@ test {
     _ = @import("renderer/gl_window_presenter.zig");
     _ = @import("renderer/comp_overlay.zig");
     _ = @import("renderer/comp_zstack.zig");
+    _ = @import("renderer/comp_hold.zig");
     _ = @import("renderer/comp_tree.zig");
     _ = cursor;
     _ = message;

@@ -27,6 +27,7 @@ const builtin = @import("builtin");
 
 const log = std.log.scoped(.comp_overlay);
 const comp_zstack = @import("comp_zstack.zig");
+const comp_hold = @import("comp_hold.zig");
 pub const Rank = comp_zstack.Rank;
 
 const GUID = std.os.windows.GUID;
@@ -280,7 +281,10 @@ fn comRelease(obj: Obj) void {
     _ = slot(*const fn (Obj) callconv(.winapi) u32, obj, 2)(obj);
 }
 
+/// Every commit here goes through this one: on a window's device that holds
+/// its commits (T4675) it waits for the hold's own.
 fn comCommit(dcomp: Obj) void {
+    if (comp_hold.holds.deferred(dcomp)) return;
     _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, dcomp, slot_dcomp_commit)(dcomp);
 }
 
@@ -935,7 +939,7 @@ pub const Layer = struct {
 
     fn commit(self: *Layer) void {
         const d = self.dev orelse return;
-        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, d.dcomp, slot_dcomp_commit)(d.dcomp);
+        comCommit(d.dcomp);
     }
 
     /// Let go of everything built on the current tree.
@@ -1025,7 +1029,7 @@ pub const RootClip = struct {
         }
         self.last = want;
         self.last_square_top = square_top;
-        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, d.dcomp, slot_dcomp_commit)(d.dcomp);
+        comCommit(d.dcomp);
         return true;
     }
 
@@ -1038,7 +1042,7 @@ pub const RootClip = struct {
         _ = slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, d.root, slot_visual_set_clip_obj)(d.root, null);
         // DCOMPOSITION_BORDER_MODE_INHERIT, the visual's default.
         _ = slot(*const fn (Obj, u32) callconv(.winapi) HRESULT, d.root, slot_visual_set_border_mode)(d.root, 0xffff_ffff);
-        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, d.dcomp, slot_dcomp_commit)(d.dcomp);
+        comCommit(d.dcomp);
     }
 
     /// Let go of the borrowed tree. A clip left on a root is dropped with it.

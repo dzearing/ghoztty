@@ -266,7 +266,9 @@ try {
         Assert ($intent -match "workspace switch from the sidebar name=$targetName(?:\s|$)") "switch to $who`: sidebar click selected the requested workspace"
         $tm = Last-Line $mark 'workspace switch timing click_to_commit_us=' 4000
         if (-not $tm) { Write-Host "  no switch timing line after clicking $who"; return $false }
-        $adopted = Last-Line $mark 'workspace adopted the window name=' 200
+        # A first viewer's adoption waits for its web view, logged after the
+        # timing line: 204 ms on a loaded box. This asks who, not how fast.
+        $adopted = Last-Line $mark 'workspace adopted the window name=' 4000
         Assert ($adopted -match "workspace adopted the window name=$targetName(?:\s|$)") "switch to $who`: requested workspace took the window"
         $ho = Last-Line $mark 'workspace hand-off surrender_us=' 200
         $st = Last-Line $mark 'workspace hand-off steps ' 200

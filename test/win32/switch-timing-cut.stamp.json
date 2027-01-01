@@ -1,18 +1,19 @@
 {
     "guard":  "switch-timing-cut",
     "script":  "test/win32/switch-timing.ps1",
-    "generated":  "2026-12-31T16:02:09-08:00",
-    "commit":  "051671aff8",
+    "generated":  "2027-01-01T01:27:17-08:00",
+    "commit":  "d65bc10950",
     "uncommitted":  [
-                        "src/apprt/win32/window_pane_handoff.zig"
+                        "src/apprt/win32/window_pane_handoff.zig",
+                        "test/win32/switch-timing.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_layer_fade.zig":  "f333966369d8324cb03bcdc4058481e7f9c5a899643f24fec8aab1d83edb75f3",
-                  "src/apprt/win32/window_pane_handoff.zig":  "df435c7d3bd6349738711141a9091fcbdb431352247b1cad58e8584bb60a2484",
+                  "src/apprt/win32/window_pane_handoff.zig":  "37086ea5f042f9fe3312718c005bdafa01d3568eda30277eab891a9c557966eb",
                   "src/apprt/win32/window_pane_sidebar.zig":  "797c5242b6f0d25adb94472ad2828128c39e83d090be8374ae1aebd448f8034d",
-                  "test/win32/switch-timing.ps1":  "869e09d88db949725e1af3a5024a3f4d29f46ec4fb80afdf47b385cf4f31e37a"
+                  "test/win32/switch-timing.ps1":  "0eaff0e7cc92d4b200c1fc10fbac6eb5d4e2c6fc3d8bffd76b10742dc61d249e"
               },
     "code":  {
-                 "test/win32/switch-timing.ps1":  "code1:74330fb5bd69750d2191d997d96fe455db39dff271ec137c9552cd179380e00e"
+                 "test/win32/switch-timing.ps1":  "code1:1b34ec2ac214d3286c4bdea6417ec65922f46d618aff85057e362aeaf54f044d"
              }
 }

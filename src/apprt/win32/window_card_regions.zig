@@ -486,6 +486,13 @@ pub fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void 
                 // A region does not clip a tree pane's visual, so the visual
                 // takes the same shape now (T2570), drag or no drag.
                 s.setTreeShape(plan.treeShape(d));
+                // Arriving in a switch, its window stays cut to nothing until
+                // its picture is up (T4675); the key is stale, so the lift cuts.
+                if (entry.view.veil.on()) {
+                    entry.view.card_region_cut = null;
+                    entry.view.card_region_shown = plan.shown;
+                    continue;
+                }
                 if (defer_tree and s.tree_visual != null) {
                     if (resizeTraceOn() and entry.view.card_region_key != key)
                         resize_trace.line("resize trace region-deferred hwnd={x}", .{@intFromPtr(h)});
@@ -508,6 +515,12 @@ pub fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void 
                     continue;
                 }
                 vp.setCompShape(shape);
+                // Arriving in a switch, as a terminal's above (T4675).
+                if (entry.view.veil.on()) {
+                    entry.view.card_region_cut = null;
+                    entry.view.card_region_shown = plan.shown;
+                    continue;
+                }
                 // Its host is a plain child window, which composes BLACK
                 // wherever the page's container does not cover it (T4511).
                 // A grow drag's host lands a compose before the commit that

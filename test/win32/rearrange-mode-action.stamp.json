@@ -1,10 +1,10 @@
 {
     "guard":  "rearrange-mode-action",
     "script":  "test/win32/rearrange-mode-action.ps1",
-    "generated":  "2026-12-31T20:19:19-08:00",
-    "commit":  "3768e58cc9",
+    "generated":  "2027-01-01T00:57:49-08:00",
+    "commit":  "d65bc10950",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "2e0a36cb56da501fae63fd10d813e822bd3de093ca2e307c9c749106f79bb279",
@@ -14,7 +14,7 @@
                   "src/apprt/win32/window_pane_header_cmds.zig":  "93c0baaede26ecc9602acfde4e8c9d06ac575b4ee15ebc5bf5918366ebf9559e",
                   "src/apprt/win32/window_tab_close.zig":  "b2624820a3974e4c7884d724d833f794a8a74b47dbf78b735f3e9677e30fa64a",
                   "src/apprt/win32/window_titles.zig":  "0c3438a66b6e31645ef62cf19230dee412387f82b41424d1e9e3a2e680d4a404",
-                  "src/apprt/win32/window_wndproc.zig":  "8ea3c0073b62f3b2f07d90606a8c3919961049eb2ebc2e4bce03d64bbac6f719",
+                  "src/apprt/win32/window_wndproc.zig":  "fb45c3a994ea61fa887f8032b079ce659c267ddefaa94ea1b757f523e839eac3",
                   "test/win32/rearrange-mode-action.ps1":  "d7f52cdef91e885ce935c0ae8bb74e656727dbf4f8bebf708aca905b6001a765"
               },
     "code":  {

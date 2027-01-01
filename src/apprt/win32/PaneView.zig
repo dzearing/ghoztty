@@ -84,6 +84,10 @@ tab_shown: bool = false,
 /// did not change, so a divider drag does not re-cut every pane every frame.
 card_region_key: u64 = 0,
 
+/// The pane's window is cut to nothing until the workspace switch that brought
+/// it has its picture on screen (T4675, `handoff_veil.zig`).
+veil: @import("handoff_veil.zig").Veil = .{},
+
 /// The flat style's mid-slide cut this pane's child was last given, in its own
 /// coordinates, or null when it has none (T2415). `Window.applyCardRegions`
 /// owns it: a fold only ever shrinks the cut, and a shrinking cut is set

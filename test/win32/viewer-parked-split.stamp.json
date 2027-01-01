@@ -1,8 +1,8 @@
 {
     "guard":  "viewer-parked-split",
     "script":  "test/win32/viewer-parked-split.ps1",
-    "generated":  "2026-12-31T15:56:08-08:00",
-    "commit":  "051671aff8",
+    "generated":  "2027-01-01T00:54:53-08:00",
+    "commit":  "d65bc10950",
     "uncommitted":  [
                         "src/apprt/win32/window_pane_handoff.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/frame_clock.zig":  "138c7bfeab9f01729e3c1bbdb05cd83d086e9f7cb158860398e2827380981f34",
                   "src/apprt/win32/FrameClock.zig":  "801db46b75f46bf76e3417f69af971d19c9ce4a7665538dac78f98ca0a1450c7",
                   "src/apprt/win32/pane_arrival_comp.zig":  "f42923687b9e83072ad9c5e13200fcab4ce5ca58b2020202d7552efaad01652d",
-                  "src/apprt/win32/window_pane_handoff.zig":  "df435c7d3bd6349738711141a9091fcbdb431352247b1cad58e8584bb60a2484",
+                  "src/apprt/win32/window_pane_handoff.zig":  "37086ea5f042f9fe3312718c005bdafa01d3568eda30277eab891a9c557966eb",
                   "src/apprt/win32/window_stack_slide.zig":  "025ec6a7634167b21951bf94da606d87ff23f623b8ebcc03c85f892128de4707",
                   "test/win32/viewer-parked-split.ps1":  "107863aaf3872f64996dcfe11481e11f0581127593939572b6c3668ce7a96d23"
               },

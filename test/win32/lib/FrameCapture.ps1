@@ -162,6 +162,7 @@ public sealed class GfcAccount {
     public long OffsetTicks;    // capture stamp minus present stamp, as paired
     public List<long> UnmatchedQpc = new List<long>();
     public List<long> CaptureOnlyQpc = new List<long>();
+    public List<long> SkippedQpc = new List<long>(); // WHEN each Skipped frame was due, on the capture's clock (T4675)
     public override string ToString() {
         return string.Format("captured={0} dda_presents={1} dda_composed={2} matched={3} unmatched={4} hidden={5} capture_only={6} rescued={7} skipped={8} offset_ticks={9}",
             Captured, DdaPresents, DdaComposed, Matched, Unmatched, Hidden, CaptureOnly, Rescued, Skipped, OffsetTicks);
@@ -263,7 +264,7 @@ public static class GfcAccounting {
                 long dd = Math.Abs(spare[k] - d);
                 if (dd <= win && dd < bestD) { bestD = dd; best = k; }
             }
-            if (best >= 0) { taken[best] = true; a.Rescued++; } else left++;
+            if (best >= 0) { taken[best] = true; a.Rescued++; } else { left++; a.SkippedQpc.Add(d); }
         }
         a.Skipped = left;
         return a;

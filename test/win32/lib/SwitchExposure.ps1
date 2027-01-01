@@ -64,13 +64,38 @@ public sealed class SwitchStripeProbe {
 '@
 }
 
-function Measure-SwitchExposure($Film, $Backing, $Before, $After, [hashtable]$Regions) {
+# Why a film cannot prove that no frame was missed, or $null. A refresh with
+# no new frame (SlotGaps) is a lost frame only if something was composed for it:
+# DWM misses refreshes itself while duplication runs (FrameCapture.ps1 header).
+# So a gap is excused only by an accounting run that saw presents and lost none.
+# A present due before the film's first frame or after its last is the recorder
+# starting and stopping, not a hole in the film (2027-01-01: all 7 skips of a
+# 14-switch film were there, none between). Accounting runs on arrival stamps.
+# -FromQpc: the click. What was lost before it says nothing about the switch.
+function Get-SwitchFilmIncomplete($Film, [long]$FromQpc = 0) {
+    $s = $Film.Stats; $a = $Film.Account
+    $lost = if ($a) { [long]$a.Skipped } else { 0 }
+    if ($lost -and $a.PSObject.Properties['SkippedQpc'] -and $a.SkippedQpc.Count -eq $lost -and $Film.Timeline.Count) {
+        $from = [math]::Max($FromQpc, [long]$Film.Timeline[0].ArrivalQpc); $to = [long]$Film.Timeline[$Film.Timeline.Count-1].ArrivalQpc
+        $lost = @($a.SkippedQpc | Where-Object { $_ -ge $from -and $_ -le $to }).Count
+    }
+    if ($lost) { return "duplication saw $lost composed frame(s) the capture never delivered (captured=$($s.Captured) gaps=$($s.SlotGaps))" }
+    if ($s.SlotGaps -and -not ($a -and $a.DdaPresents -gt 0)) { return "$($s.SlotGaps) refresh(es) without a frame and no accounting to explain them" }
+    return $null
+}
+
+# -Partial scores a film with missing frames anyway and names the reason in
+# Incomplete: an exposure it caught is real, but it can never be Clean.
+function Measure-SwitchExposure($Film, $Backing, $Before, $After, [hashtable]$Regions, [switch]$Partial) {
     Set-StrictMode -Version Latest
     $s = $Film.Stats
     if ($s.Captured -lt 3 -or $s.Captured -ne $Film.Kept.Count -or $s.Scored -ne $s.Captured -or
         $s.Captured -ne $Film.Timeline.Count -or
-        $s.QueueDropped -or $s.FrameErrors -or $s.ScorerErrors -or $s.PoolRecreated -or $s.SlotGaps -or
-        ($Film.Account -and $Film.Account.Skipped)) { throw 'incomplete switch capture' }
+        $s.QueueDropped -or $s.FrameErrors -or $s.ScorerErrors -or $s.PoolRecreated) {
+        throw "incomplete switch capture: captured=$($s.Captured) kept=$($Film.Kept.Count) scored=$($s.Scored) timeline=$($Film.Timeline.Count) dropped=$($s.QueueDropped) errors=$($s.FrameErrors)/$($s.ScorerErrors) pool=$($s.PoolRecreated)"
+    }
+    $incomplete = Get-SwitchFilmIncomplete $Film
+    if ($incomplete -and -not $Partial) { throw "incomplete switch capture: $incomplete" }
     $w = $Backing.W; $h = $Backing.H
     foreach ($f in $Backing,$Before,$After) {
         if ($f.W -ne $w -or $f.H -ne $h -or $f.Px.Length -ne $w*$h) { throw 'invalid control crop' }
@@ -99,5 +124,5 @@ function Measure-SwitchExposure($Film, $Backing, $Before, $After, [hashtable]$Re
         }
     })
     if ($usable -lt 3) { throw 'incomplete switch capture: fewer than three usable frames' }
-    return [pscustomobject]@{Clean=($hits.Count -eq 0); Frames=$usable; Hits=$hits}
+    return [pscustomobject]@{Clean=($hits.Count -eq 0 -and -not $incomplete); Frames=$usable; Hits=$hits; Incomplete=$incomplete}
 }

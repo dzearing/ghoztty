@@ -121,10 +121,10 @@ public static class SwitchFilmPixel {
 '@
 }
 
-function Measure-SwitchFilm($Film, $Backing, $Before, $After, [hashtable]$Regions) {
+function Measure-SwitchFilm($Film, $Backing, $Before, $After, [hashtable]$Regions, [switch]$Partial) {
     # The existing detector owns capture-accounting, stripe controls and
     # per-region background visibility. It throws rather than blessing gaps.
-    $exposure = Measure-SwitchExposure $Film $Backing $Before $After $Regions
+    $exposure = Measure-SwitchExposure $Film $Backing $Before $After $Regions -Partial:$Partial
     $w = $Before.W; $h = $Before.H
     $counts = [ordered]@{ Old=0; Blend=0; New=0; Bad=0 }
     $bad = [System.Collections.ArrayList]::new()
@@ -169,7 +169,7 @@ function Measure-SwitchFilm($Film, $Backing, $Before, $After, [hashtable]$Region
     $stripeFrames = @($exposure.Hits | Select-Object -ExpandProperty Index -Unique)
     $firstStripe = if ($stripeFrames.Count) { $stripeFrames[0] } else { $null }
     return [pscustomobject]@{
-        Clean=($bad.Count -eq 0); Frames=$exposure.Frames; Counts=$counts
+        Clean=($bad.Count -eq 0 -and -not $exposure.Incomplete); Incomplete=$exposure.Incomplete; Frames=$exposure.Frames; Counts=$counts
         FirstBad=if ($bad.Count) { $bad[0].Index } else { $null }
         Affected=if ($bad.Count) { @($bad[0].Regions) } else { @() }
         ExposureFrames=$stripeFrames.Count; FirstExposure=$firstStripe

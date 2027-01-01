@@ -1,15 +1,14 @@
 {
     "guard":  "blade-shadow",
     "script":  "test/win32/blade-shadow.ps1",
-    "generated":  "2026-12-31T11:38:28-08:00",
-    "commit":  "05bbb5bc8d",
+    "generated":  "2027-01-01T00:55:13-08:00",
+    "commit":  "d65bc10950",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
-                        "src/apprt/win32/window_overlays.zig"
+                        "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/blade_shadow.zig":  "f86a1b8856b64aa638e06107fea9e3ffaf57741165c10f5055d41f36d281b666",
-                  "src/apprt/win32/chrome_comp.zig":  "2f38fb14d43b3a6180ffdec4ac55ead5ce96106443697ebf451feafae3af0279",
+                  "src/apprt/win32/chrome_comp.zig":  "d29b136b5bdc8ea386e2a9b376ae82bf34bd867e1ae6491649964122eb6b0d06",
                   "src/apprt/win32/PaneDesk.zig":  "fe226f1b3998b367bb77bb335db96391d773c9c223312f00f70c6cf26f134075",
                   "src/apprt/win32/window_desk_paint.zig":  "cab92d00bcdba3a74571aa2981f73d8099aa4acac4032b28b634d6e75e5d7047",
                   "src/apprt/win32/window_overlays.zig":  "7e55c0758f551f2168f6fc8424d179e50b026c06ad92ed9ae3ccd3bfc1be0d41",

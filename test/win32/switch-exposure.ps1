@@ -12,7 +12,9 @@
 param([switch]$Live, [switch]$Preflight, [switch]$NoStamp, [switch]$CutControl,
     [ValidateSet('restored','maximized')][string]$Placement = 'restored',
     [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade',
-    [int]$WarmClicks = 10)
+    [int]$WarmClicks = 10,
+    # -Live: save every frame of the first N switches, to look at by eye.
+    [int]$KeepFilms = 0)
 $ErrorActionPreference = 'Stop'
 if ($Live -and $Preflight) { throw '-Live and -Preflight are mutually exclusive' }
 if ($CutControl) {
@@ -34,6 +36,7 @@ if ($Live) {
 . (Join-Path $PSScriptRoot 'lib\SwitchExposure.ps1')
 . (Join-Path $PSScriptRoot 'lib\FrameCapture.ps1')
 . (Join-Path $PSScriptRoot 'lib\SwitchFilm.ps1')
+. (Join-Path $PSScriptRoot 'lib\SwitchInk.ps1')
 $script:passes = 0
 $script:failures = 0
 function Assert($name, $cond) {
@@ -94,8 +97,19 @@ try {
     $film.Kept = @($a,$mid,$b)
     $film.Account = [pscustomobject]@{ Skipped=1 }
     Assert 'a DDA skip disqualifies the film' (Refused { Score } 'incomplete')
-    $film.Account.Skipped = 0
+    $partial = Measure-SwitchExposure -Film $film -Backing $back -Before $a -After $b -Regions $rect -Partial
+    Assert 'a partial score of a film with lost frames is never clean' (-not $partial.Clean -and $partial.Hits.Count -eq 0 -and $partial.Incomplete -match 'never delivered')
     $film.Stats.SlotGaps = 1
+    $film.Account = [pscustomobject]@{ Skipped=0; DdaPresents=3 }
+    Assert 'a refresh nothing was composed for is not a lost frame' (Score).Clean
+    $film.Account = [pscustomobject]@{ Skipped=0; DdaPresents=0 }
+    Assert 'an accounting run that saw no presents excuses no gap' (Refused { Score } 'incomplete')
+    $film.Account = [pscustomobject]@{ Skipped=0; DdaPresents=3 }
+    $film.Kept[1] = New-FixtureFrame 1 0xff00ff00 0xffff00ff
+    $partial = Measure-SwitchExposure -Film $film -Backing $back -Before $a -After $b -Regions $rect -Partial
+    Assert 'an exposure beside an excused gap still fails' (-not $partial.Clean -and $partial.Hits.Count -eq 3 -and $null -eq $partial.Incomplete)
+    $film.Kept[1] = $mid
+    $film.Account = $null
     Assert 'a missing refresh is inconclusive' (Refused { Score } 'incomplete')
     $film.Stats.SlotGaps = 0
     $film.Stats.Captured = 4
@@ -208,6 +222,43 @@ try {
     $cropped = Get-SwitchFilmCrop $back 16 0 16 16
     Assert 'backing control is cropped at the actual measured window bounds' ($cropped.W -eq 16 -and $cropped.H -eq 16 -and $cropped.Px[0] -eq $back.Px[16])
     Assert 'backing too small for measured window fails closed' (Refused { Get-SwitchFilmCrop $back 40 0 16 16 } 'backing does not cover')
+    # T4675: a skip at the film's edge is the recorder starting or stopping; one
+    # between its frames is a hole.
+    $film = Film-From @($old,$blend,$new)
+    $t0 = [long]$film.Timeline[0].ArrivalQpc; $t1 = [long]$film.Timeline[2].ArrivalQpc
+    $film.Account = [pscustomobject]@{ Skipped=2; DdaPresents=3; SkippedQpc=@(($t0-1),($t1+1)) }
+    Assert 'frames lost before the first and after the last are not holes' ($null -eq (Get-SwitchFilmIncomplete $film))
+    $film.Account = [pscustomobject]@{ Skipped=2; DdaPresents=3; SkippedQpc=@(($t0-1),$t0) }
+    Assert 'a frame lost inside the film is a hole' ((Get-SwitchFilmIncomplete $film) -match 'saw 1 composed')
+    Assert 'a frame lost before the click is no hole in the switch' ($null -eq (Get-SwitchFilmIncomplete $film ($t0+1)))
+    $film.Account = [pscustomobject]@{ Skipped=1; DdaPresents=3; SkippedQpc=@($t1) }
+    Assert 'a frame lost after the click is' ((Get-SwitchFilmIncomplete $film ($t0+1)) -match 'saw 1 composed')
+    $film.Account = [pscustomobject]@{ Skipped=2; DdaPresents=3; SkippedQpc=@($t0-1) }
+    Assert 'a skip with no time of its own counts as a hole' ((Get-SwitchFilmIncomplete $film) -match 'saw 2 composed')
+    # T4675: blank panes. Old text in the left half of every cell, new in the right.
+    function New-InkFrame([double]$oldW, [double]$newW) {
+        $px = New-Object int[] (192 * 72); $v = [int[]]@((32+200*$oldW),(32+200*$newW))
+        for ($i = 0; $i -lt $px.Length; $i++) { $c = $v[[int][math]::Floor(($i % 32) / 16)]; $px[$i] = -16777216 -bor ($c * 0x10101) }
+        return [pscustomobject]@{ Index=0; W=192; H=72; Px=$px }
+    }
+    function Ink-Film([object[]]$frames) {
+        $worker = Start-FrameCaptureWorker -W 192 -H 72 -SampleEvery 0 -KeepFrames 12
+        try {
+            $worker.Stats.RefreshHz = 120; $period = [long]([GfcClock]::Frequency / 120)
+            for ($i = 0; $i -lt $frames.Count; $i++) { [void]$worker.Feed($frames[$i].Px, $i * $period) }
+            return Stop-FrameCapture -Session $worker
+        } finally { $worker.Dispose() }
+    }
+    $io = New-InkFrame 1 0; $in = New-InkFrame 0 1; $half = New-InkFrame 0.5 0.5; $none = New-InkFrame 0 0
+    $inkRect = @{ pane=@(0,0,192,72) }
+    $r = Measure-SwitchInk (Ink-Film @($io,$half,$in,$in)) $io $in $inkRect -SettleMs 1
+    Assert 'a cross-fade is never blank' ($r.Blank.Count -eq 0 -and $r.Measured -eq 1 -and $r.Settled -and $r.Lowest -eq 1)
+    $r = Measure-SwitchInk (Ink-Film @($io,$none,$in,$in)) $io $in $inkRect -SettleMs 1
+    Assert 'one blank pane frame is caught, and named' ($r.Blank.Count -eq 1 -and $r.Blank[0].Index -eq 1 -and $r.Blank[0].Region -eq 'pane')
+    $r = Measure-SwitchInk (Ink-Film @($io,$half,$half,$in)) $io $in $inkRect -SettleMs 10
+    Assert 'a film that ends with the leaving picture still up is not settled' (-not $r.Settled)
+    $r = Measure-SwitchInk (Ink-Film @($none,$none,$none)) $none $none $inkRect
+    Assert 'panes with no text of their own measure nothing, and say so' ($r.Measured -eq 0)
     # T4675: a control whose knob did nothing must not pass as a comparison.
     $shrunk = "debug(gl_comp_present): hidden pane's swap chain shrunk from 900x600"
     $released = 'debug(generic_renderer): released hidden render targets'
@@ -231,9 +282,22 @@ if (($Live -or $Preflight) -and $script:failures -eq 0) {
         } else {
             # D104 was checked before entering this branch; prove absence again.
             Assert-UserAbsent -CarryOwnInput
-            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant)
+            $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -KeepFilms $KeepFilms)
         }
-        Assert 'every first and repeat switch completed with full coverage' ($reports.Count -eq (4 + $WarmClicks) -and @($reports | Where-Object { -not $_.Clean -or ($Live -and ($_.SlotGaps -or $_.QueueDropped -or $_.DdaSkipped)) }).Count -eq 0)
+        $all = $reports.Count -eq (4 + $WarmClicks)
+        if ($Preflight) {
+            Assert 'every first and repeat switch completed' ($all -and @($reports | Where-Object { -not $_.Clean }).Count -eq 0)
+        } else {
+            # NOT the strict single-blend Clean: the sidebar's hover and the
+            # header bars swap at the commit while the panes fade (T4622), so
+            # no switch is ever one blend of the whole window. Its count stays
+            # in the report; what the user must never see is asserted here.
+            $all = $reports.Count -ge (4 + $WarmClicks)
+            Assert 'every first visit was filmed whole: no frame lost between its ends, the leaving picture gone before the end' (@($reports | Where-Object { $_.Stage -eq 'first' -and $_.Whole }).Count -eq 4)
+            Assert "$WarmClicks repeat switches were filmed whole" (@($reports | Where-Object { $_.Stage -eq 'repeat' -and $_.Whole }).Count -ge $WarmClicks)
+            Assert 'no frame of any switch shows the desktop' ($all -and @($reports | Where-Object { $_.ExposedFrames }).Count -eq 0)
+            Assert 'no frame of any switch shows a blank pane' ($all -and @($reports | Where-Object { $_.BlankFrames.Count }).Count -eq 0 -and @($reports | Where-Object { $_.InkRegions -gt 0 }).Count -eq $reports.Count)
+        }
     } catch {
         Write-Host "FAIL switch film: $_"
         $script:failures++

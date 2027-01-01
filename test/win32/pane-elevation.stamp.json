@@ -1,20 +1,20 @@
 {
     "guard":  "pane-elevation",
     "script":  "test/win32/pane-elevation.ps1",
-    "generated":  "2026-12-31T12:58:01-08:00",
-    "commit":  "61006311a9",
+    "generated":  "2027-01-01T01:43:10-08:00",
+    "commit":  "d65bc10950",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig",
-                        "src/apprt/win32/window_overlays.zig"
+                        "src/apprt/win32/window_card_regions.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "2f38fb14d43b3a6180ffdec4ac55ead5ce96106443697ebf451feafae3af0279",
+                  "src/apprt/win32/chrome_comp.zig":  "d29b136b5bdc8ea386e2a9b376ae82bf34bd867e1ae6491649964122eb6b0d06",
                   "src/apprt/win32/desk_palette.zig":  "44e761dbe99e39602e4edef53490dad72c205482068bf44a0d29ebaae9b175f0",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
                   "src/apprt/win32/pane_elevation.zig":  "9af0019bdcaac1dd31def64f3fa7e633aaf03ba472ecbcd08aa659372798e0c5",
                   "src/apprt/win32/PaneDesk.zig":  "fe226f1b3998b367bb77bb335db96391d773c9c223312f00f70c6cf26f134075",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
-                  "src/apprt/win32/window_card_regions.zig":  "b4006ac870a2bda32ab0313f4ec1e1a86a91c733ea4c555116581068158a31cd",
+                  "src/apprt/win32/window_card_regions.zig":  "f8728c128dbd19f0c9c5c5f119db6633524d30e97e53b66df22a1f4d633d9f47",
                   "src/apprt/win32/window_desk_paint.zig":  "cab92d00bcdba3a74571aa2981f73d8099aa4acac4032b28b634d6e75e5d7047",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
                   "src/apprt/win32/window_gutter_input.zig":  "87c9252335d1831bb550c76faa78defe18cd0ea97a55019f2e8826f276a818bb",

@@ -57,6 +57,7 @@ const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
+const comp_hold = @import("../../renderer/comp_hold.zig");
 const pane_layer_z = @import("pane_layer_z.zig");
 const pane_layer_fade = @import("pane_layer_fade.zig");
 const commit_coherence = @import("commit_coherence.zig");
@@ -2067,8 +2068,9 @@ pub const Host = struct {
     }
 
     /// Hold every commit until `releaseHold` (T3968), nested batches
-    /// included. A hold already open is left as it is.
+    /// included, and the pane overlays' on this device (T4675).
     pub fn holdCommits(self: *Host) void {
+        comp_hold.holds.begin(self.dcomp);
         self.hold = true;
         self.defer_commit = true;
     }
@@ -2086,7 +2088,7 @@ pub const Host = struct {
         // Under a hold the batch stays open: its owner commits it.
         if (self.hold or self.reveal_hold) return;
         self.defer_commit = false;
-        if (!self.commit_pending) return;
+        if (!comp_hold.holds.end(self.dcomp) and !self.commit_pending) return;
         self.commit_pending = false;
         try self.commit();
     }
@@ -3661,6 +3663,7 @@ pub const Host = struct {
     }
 
     pub fn deinit(self: *Host) void {
+        _ = comp_hold.holds.end(self.dcomp);
         // Detach before the target goes, so the window falls back to its own
         // pixels in the same commit.
         _ = slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, self.target, slot_dcomp_target_set_root)(self.target, null);
@@ -3679,13 +3682,9 @@ pub const Host = struct {
         release(self.target);
         // DComp destroys a released object only at its device's next Commit
         // (T2606/T2772), so commit once after the releases, then let the
-        // device go - the order every sibling host uses. Audit-4 (PA-M19)
-        // inferred the earlier commit-only-before order leaked the desk and
-        // overlay surfaces on every teardown; T3309 measured it here and it
-        // did not (device at 0 refs, GPU memory flat over 40 workspace-switch
-        // teardowns), because this interface is the device's last reference
-        // and its final Release takes the tree with it. The commit stays as
-        // the safe order; comp-chrome.ps1 B5/G6/H guard both readings.
+        // device go - the order every sibling host uses. T3309 measured the
+        // commit-only-before order and it did not leak; this is the safe
+        // one. comp-chrome.ps1 B5/G6/H guard both readings.
         _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
         const left = releaseCount(self.dcomp);
         log.info("chrome composition host torn down: dcomp_refs_left={d}", .{left});
@@ -3801,6 +3800,7 @@ test "T3968: a commit hold keeps every nested batch open until it is released" {
     // No COM is reached: nothing is pending, so neither flush commits.
     var h: Host = undefined;
     h.defer_commit = false;
+    h.dcomp = @ptrFromInt(0x10);
     h.commit_pending = false;
     h.hold, h.reveal_hold = .{ false, false };
     h.holdCommits();

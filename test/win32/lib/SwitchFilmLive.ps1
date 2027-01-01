@@ -46,6 +46,17 @@ function Get-SwitchFilmLogLine([string]$Path, [string]$Pattern) {
     } while ((Get-Date) -lt $deadline)
     throw "missing switch fixture log line: $Pattern"
 }
+# powershell.exe is DPI-unaware: Screen.Bounds and a Form's place come scaled,
+# while the capture and the window's own bounds are physical pixels. At 125% a
+# maximized window then outgrew its backing. Run what places either in a
+# per-monitor-aware thread context.
+function Invoke-SwitchFilmPhysical([scriptblock]$Do) {
+    if (-not ('T4626Dpi' -as [type])) {
+        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class T4626Dpi { [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c); [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i); }'
+    }
+    $old = [T4626Dpi]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    try { & $Do } finally { if ($old -ne [IntPtr]::Zero) { [void][T4626Dpi]::SetThreadDpiAwarenessContext($old) } }
+}
 function New-SwitchFilmBackdrop([int]$X, [int]$Y, [int]$W, [int]$H) {
     Add-Type -AssemblyName System.Windows.Forms
     Add-Type -AssemblyName System.Drawing
@@ -79,7 +90,7 @@ function Save-SwitchFilmBadFrames($Film, $Result, [string]$Dir) {
     }
 }
 function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClicks,
-    [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade', [switch]$Preflight) {
+    [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade', [switch]$Preflight, [int]$KeepFilms = 0) {
     $exe = Join-Path $Repo 'zig-out\bin\ghoztty.exe'
     [void](Assert-GhozttyIsolatedBuild -Exe $exe -Announce)
     if ($WarmClicks -lt 10) { throw 'ten warm A/B switches required' }
@@ -102,8 +113,8 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
     try {
         # Primary monitor, physical pixels. Restored is bounded; maximized
         # covers the monitor. A single source rect is used by ALL controls.
-        Add-Type -AssemblyName System.Windows.Forms
-        $screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+        $screen = Invoke-SwitchFilmPhysical { New-Object Drawing.Rectangle 0,0,([T4626Dpi]::GetSystemMetrics(0)),([T4626Dpi]::GetSystemMetrics(1)) }
         if ($Placement -eq 'maximized') {
             $x = $screen.X; $y = $screen.Y; $w = $screen.Width; $h = $screen.Height
         } else {
@@ -111,7 +122,9 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             $w = [math]::Min(1500,$screen.Width-80); $h = [math]::Min(950,$screen.Height-80)
         }
         if ($w -lt 600 -or $h -lt 200) { throw 'monitor cannot hold switch capture' }
-        if (-not $Preflight -and [math]::Floor(1GB / ([double]$w*$h*4)) -lt 20) {
+        # A 4K frame is 32 MB and a switch's film runs past 30 of them.
+        $budget = if ($Placement -eq 'maximized') { 2GB } else { 1GB }
+        if (-not $Preflight -and [math]::Floor($budget / ([double]$w*$h*4)) -lt 20) {
             throw 'full-window capture exceeds bounded frame budget; cannot certify coverage'
         }
         if (-not $Preflight) {
@@ -120,7 +133,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             $margin = if ($Placement -eq 'restored') { 16 } else { 0 }
             $bx = $x - $margin; $by = $y - $margin
             $bw = $w + 2*$margin; $bh = $h + 2*$margin
-            $backdrop = New-SwitchFilmBackdrop $bx $by $bw $bh
+            $backdrop = Invoke-SwitchFilmPhysical { New-SwitchFilmBackdrop $bx $by $bw $bh }
             $backdrop.Form.Refresh()
             [Windows.Forms.Application]::DoEvents()
             $capture = Start-FrameCapture -X $bx -Y $by -W $bw -H $bh -KeepFrames 2 -SampleEvery 0 -QueueBytes 1GB -Duplication
@@ -155,6 +168,10 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             @($r.Left,$r.Top,$r.Width,$r.Height)
         } else { Get-FrameCaptureWindowRect $top }
         if ($actual[2] -lt 600 -or $actual[3] -lt 200) { throw 'invalid shared-window geometry' }
+        # Whole 4K frames read back too slowly: the first maximized film lost 3
+        # to 16 a switch. The top band holds the chrome, the sidebar and a part
+        # of every pane column, at a size the capture keeps up with.
+        if (-not $Preflight -and $Placement -eq 'maximized') { $actual[3] = [math]::Min($actual[3], 480) }
         if (-not $Preflight) {
             $back = Get-SwitchFilmCrop $back ($actual[0]-$bx) ($actual[1]-$by) $actual[2] $actual[3]
             $bareFilm = $null
@@ -162,7 +179,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
         $x = $actual[0]; $y = $actual[1]; $w = $actual[2]; $h = $actual[3]
         [void](Invoke-SwitchFilmIpc 'new-window' @('--target=t4626-a','--title=SWITCH-A','--focus'))
         [void](Invoke-SwitchFilmIpc 'split' @('--target=t4626-a','--direction=right','--name=t4626-a2'))
-        [void](Invoke-SwitchFilmIpc 'new-window' @('--target=t4626-b','--title=SWITCH-B','--command=cmd /K ping -n 8 127.0.0.1'))
+        [void](Invoke-SwitchFilmIpc 'new-window' @('--target=t4626-b','--title=SWITCH-B','--command=cmd /K ping -n 2 127.0.0.1'))
         [void](Invoke-SwitchFilmIpc 'split' @('--target=t4626-b','--direction=down','--name=t4626-b2'))
         [void](Invoke-SwitchFilmIpc 'new-window' @('--target=t4626-view','--title=SWITCH-VIEW'))
         $view = Join-Path $out 'viewer.md'
@@ -190,11 +207,23 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
         }
         [void](Get-SwitchFilmLogLine $log 'pane sidebar outline mode=expanded')
         if (-not $Preflight) { Save-OwnInputLedger }
+        # B's live output ends before the first film: text that scrolls in the
+        # middle of one is in neither endpoint and reads as a blank pane.
+        $deadline = (Get-Date).AddSeconds(20)
+        while ((Invoke-SwitchFilmIpc 'read' @('--name=t4626-b') | ConvertTo-Json -Depth 6) -notmatch 'Average = ') {
+            if ((Get-Date) -gt $deadline) { throw 'the live pane never finished its output' }
+            Start-Sleep -Milliseconds 250
+        }
         $regions = Get-SwitchFilmRegions $w $h ([int]$sb[0].Width)
         $reports = [System.Collections.ArrayList]::new()
-        $plan = @(Get-SwitchFilmSchedule $WarmClicks)
+        # A film with a hole proves nothing about the frame it lost, so warm
+        # switches go on until -WarmClicks of them were filmed whole (10 more at
+        # most). A retake never forgives: an exposure or a blank pane in ANY film,
+        # whole or not, fails the run.
+        $plan = @(Get-SwitchFilmSchedule $(if ($Preflight) { $WarmClicks } else { $WarmClicks + 10 }))
         for ($i = 0; $i -lt $plan.Count; $i++) {
             Assert-SwitchFilmApp $app
+            if (-not $Preflight -and @($reports | Where-Object { $_.Stage -eq 'repeat' -and $_.Whole }).Count -ge $WarmClicks) { break }
             $target = $plan[$i].Target
             $state = Invoke-SwitchFilmIpc 'workspaces' @('--op=state')
             $leaving = [string]$state.data.active
@@ -206,6 +235,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             # Log IO must not extend the WGC film or consume its frame budget.
             $timingBefore = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace switch timing click_to_commit_us=' }).Count
             $fadesBefore = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade started' }).Count
+            $endedBefore = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade ended' }).Count
             if (-not $Preflight) {
                 # Carry the test's preceding click without treating it as a
                 # person's return; any newer human input still closes the gate.
@@ -214,11 +244,11 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             }
             # Keep WGC running across the before rest, click and after rest.
             if (-not $Preflight) {
-                # At 4K this retains at most 32 full frames (~1 GiB). Capture
+                # At 4K this retains at most 64 full frames (~2 GiB). Capture
                 # a short rest/click/rest span; ordinary cadence is outside it.
-                $keep = [math]::Min(128,[math]::Floor(1GB / ([double]$w*$h*4)))
+                $keep = [math]::Min(128,[math]::Floor($budget / ([double]$w*$h*4)))
                 if ($keep -lt 20) { throw 'full-window capture exceeds bounded frame budget; cannot certify coverage' }
-                $capture = Start-FrameCapture -X $x -Y $y -W $w -H $h -KeepFrames $keep -SampleEvery 0 -QueueBytes 1GB -Duplication
+                $capture = Start-FrameCapture -X $x -Y $y -W $w -H $h -KeepFrames $keep -SampleEvery 0 -QueueBytes 1GB -Buffers 16 -Duplication # a busy GPU lost frames with fewer
                 Start-Sleep -Milliseconds 40
             }
             Assert-SwitchFilmApp $app
@@ -236,7 +266,14 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
                 Start-Sleep -Milliseconds 25
             } while ((Get-Date) -lt $deadline)
             if ([string]$now.data.active -ne $want -or $now.data.windows_with_hwnd -ne 1) { throw "no switch at click $i (wanted $want)" }
-            Start-Sleep -Milliseconds $(if ($Preflight) { 400 } else { 120 })
+            if (-not $Preflight) {
+                # To the end of the fade, however slow a first visit is.
+                do {
+                    Start-Sleep -Milliseconds 40
+                    $ended = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade ended' }).Count
+                } while (-not $CutControl -and $ended -le $endedBefore -and (Get-Date) -lt $deadline)
+            }
+            Start-Sleep -Milliseconds $(if ($Preflight) { 400 } else { 150 })
             if (-not $Preflight) {
                 $film = Stop-FrameCapture -Session $capture
                 $capture.Dispose(); $capture = $null
@@ -266,7 +303,9 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
                 throw "capture fidelity unknown at click $i (cursor=$($film.Stats.CursorDisabled) hz=$($film.Stats.RefreshHz) dda=$($film.Stats.DdaPresents) lost=$($film.Stats.DdaAccessLost) note=$($film.Stats.DdaNote) errors=$($film.Stats.Errors -join ';'))"
             }
             $endpoints = Get-SwitchFilmEndpoints $film $clickQpc
-            $score = Measure-SwitchFilm $film $back $endpoints.Before $endpoints.After $regions
+            $score = Measure-SwitchFilm $film $back $endpoints.Before $endpoints.After $regions -Partial
+            $hole = Get-SwitchFilmIncomplete $film $clickQpc
+            $ink = Measure-SwitchInk $film $endpoints.Before $endpoints.After $regions -StopQpc $film.Stats.StopQpc
             $swlog = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade started' })
             if ($CutControl -and $swlog.Count -ne $fadesBefore) { throw "pane-cut control started a fade at switch $i" }
             if (-not $CutControl -and $swlog.Count -le $fadesBefore) { throw "no pane cross-fade started at switch $i" }
@@ -276,22 +315,35 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
                 FirstExposed=$score.FirstExposure; ExposedRegions=$score.ExposureAffected;
                 Captured=$film.Stats.Captured; SlotGaps=$film.Stats.SlotGaps;
                 QueueDropped=$film.Stats.QueueDropped; DdaSkipped=$(if ($film.Account) { $film.Account.Skipped } else { -1 });
+                # When each missed frame was due, ms from the click, beside the film's own ends.
+                Accounting="$($film.Account)"; SkippedMs=@($film.Account.SkippedQpc | ForEach-Object { [math]::Round(($_ - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1) });
+                FrameMs=@($film.Kept | ForEach-Object { [math]::Round(($_.Qpc - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1) });
+                StopMs=[math]::Round(($film.Stats.StopQpc - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1);
                 DdaPresents=$film.Stats.DdaPresents; RefreshHz=$film.Stats.RefreshHz;
-                FadeStarted=($swlog.Count-$fadesBefore); Timing=$timing; NarrowMinimized=$narrowMinimized; Clean=$score.Clean }
+                FadeStarted=($swlog.Count-$fadesBefore); Timing=$timing; NarrowMinimized=$narrowMinimized; Clean=$score.Clean;
+                BlankFrames=@($ink.Blank | ForEach-Object { "$($_.Index):$($_.Region):$($_.Share)" }); LowestInk=$ink.Lowest; InkRegions=$ink.Measured; Settled=$ink.Settled;
+                Whole=(-not $hole -and -not $film.Stats.QueueDropped -and $ink.Settled);
+                Incomplete=$hole; BadFrames=@($score.Bad | ForEach-Object { "$($_.Index):$([math]::Round($_.Alpha,2)):$($_.Regions -join '+')" }) }
             [void]$reports.Add($report)
             $report | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding ascii (Join-Path $out 'switches.jsonl')
+            if ($i -lt $KeepFilms) {
+                $filmDir = Join-Path $out "film-$i"
+                [void](New-Item -ItemType Directory -Force -Path $filmDir)
+                foreach ($f in $film.Kept) { [void]([GfcSession]::WritePng($f, (Join-Path $filmDir ('{0:D3}.png' -f $f.Index)))) }
+            }
             if (-not $score.Clean) {
                 $badDir = Join-Path $out "switch-$i"
                 [void](New-Item -ItemType Directory -Force -Path $badDir)
                 Save-SwitchFilmBadFrames $film $score $badDir
             }
-            Write-Host "SWITCH $i $($plan[$i].Stage) $leaving->$want frames=$($score.Frames) old=$($score.Counts.Old) blend=$($score.Counts.Blend) new=$($score.Counts.New) bad=$($score.Counts.Bad) first=$($score.FirstBad) regions=$($score.Affected -join ',') exposed=$($score.ExposureFrames) first-exposed=$($score.FirstExposure) exposed-regions=$($score.ExposureAffected -join ',') skipped=$($report.DdaSkipped) narrow-minimized=$narrowMinimized"
-            if (-not $score.Clean) { Write-Host "BAD FRAME switch $i frame $($score.FirstBad): $($score.Affected -join ',') (evidence $badDir)" }
+            Write-Host "SWITCH $i $($plan[$i].Stage) $leaving->$want frames=$($score.Frames) old=$($score.Counts.Old) blend=$($score.Counts.Blend) new=$($score.Counts.New) bad=$($score.Counts.Bad) first=$($score.FirstBad) regions=$($score.Affected -join ',') exposed=$($score.ExposureFrames) first-exposed=$($score.FirstExposure) exposed-regions=$($score.ExposureAffected -join ',') blank=$($ink.Blank.Count) lowest-ink=$($ink.Lowest)/$($ink.Measured) settled=$($ink.Settled) skipped=$($report.DdaSkipped) gaps=$($film.Stats.SlotGaps) narrow-minimized=$narrowMinimized"
+            if ($hole) { Write-Host "INCOMPLETE switch ${i}: $hole" }
+            if ($null -ne $score.FirstBad) { Write-Host "BAD FRAME switch $i frame $($score.FirstBad): $($score.Affected -join ',') (evidence $badDir)" }
             $score = $null; $endpoints = $null; $film = $null
         }
         $fades = @(Get-Content -LiteralPath $log | Where-Object { $_ -match 'workspace pane cross-fade started' })
         if ($CutControl -and $fades.Count -ne 0) { throw "pane-cut control actually started $($fades.Count) fades" }
-        if (-not $CutControl -and $fades.Count -lt $plan.Count) { throw "only $($fades.Count) pane fades started for $($plan.Count) switches" }
+        if (-not $CutControl -and $fades.Count -lt $reports.Count) { throw "only $($fades.Count) pane fades started for $($reports.Count) switches" }
         $unproven = Get-SwitchFilmVariantFault $Variant @(Get-Content -LiteralPath $log)
         if ($unproven) { throw "variant $Variant did not take effect: $unproven" }
         if (-not $Preflight) {
