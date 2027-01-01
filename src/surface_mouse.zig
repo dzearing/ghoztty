@@ -138,10 +138,113 @@ pub fn linkLine(screen: *const terminal.Screen, pin: terminal.Pin) ?terminal.Sel
     });
 }
 
-/// Moving across a long, unchanged match (or a line with no matches) need
-/// not format the whole logical line, rerun Oniguruma or announce the same
-/// preview at every column. Only a hover can use this. Compare live cells,
-/// not dirty flags consumed by the renderer or page addresses alone.
+/// True when both pins name the identical cell of the active pages.
+pub fn samePin(a: terminal.Pin, b: terminal.Pin) bool {
+    return a.node == b.node and a.y == b.y and a.x == b.x;
+}
+
+/// What a mouse move should do about the link under the mouse.
+pub const LinkHoverRefresh = enum {
+    /// Match links at the new position.
+    refresh,
+    /// Still over the link already matched: keep it as is.
+    keep,
+    /// Nothing to do (not over a link, and the cell is unchanged).
+    none,
+};
+
+/// Decides whether a mouse move re-matches links (T3064, PA-C10). A move
+/// to a new cell, or a modifier change, re-matches. A move within the
+/// same cell re-matches only when what sits under it changed (scroll,
+/// screen switch, a reallocated page; a `keep` is then checked against the
+/// live text by `HoverRun.unchanged`): until T3064 a mouse resting on a
+/// link redid the whole match, two apprt actions and a full hover
+/// rebuild for every pixel it moved.
+pub const LinkHoverState = struct {
+    over_link: bool,
+    mods_changed: bool,
+    last_point: ?terminal.point.Coordinate,
+    point: terminal.point.Coordinate,
+    last_pin: ?terminal.Pin,
+    pin: ?terminal.Pin,
+};
+
+pub fn linkHoverRefresh(s: LinkHoverState) LinkHoverRefresh {
+    if (s.mods_changed) return .refresh;
+    const last_point = s.last_point orelse return .refresh;
+    if (!last_point.eql(s.point)) return .refresh;
+    if (s.last_pin) |a| {
+        const b = s.pin orelse return .refresh;
+        if (!samePin(a, b)) return .refresh;
+    } else if (s.over_link or s.pin != null) return .refresh;
+    return if (s.over_link) .keep else .none;
+}
+
+test "linkHoverRefresh: same cell keeps the link, anything else re-matches" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+    var t: terminal.Terminal = try .init(alloc, .{ .cols = 10, .rows = 3 });
+    defer t.deinit(alloc);
+    const pages = &t.screens.active.pages;
+    const p00 = pages.pin(.{ .viewport = .{ .x = 0, .y = 0 } }).?;
+    const p10 = pages.pin(.{ .viewport = .{ .x = 1, .y = 0 } }).?;
+    const pt: terminal.point.Coordinate = .{ .x = 0, .y = 0 };
+    const base: LinkHoverState = .{
+        .over_link = true,
+        .mods_changed = false,
+        .last_point = pt,
+        .point = pt,
+        .last_pin = p00,
+        .pin = p00,
+    };
+
+    // Pixel moves inside the hovered link's cell do no work.
+    try testing.expectEqual(LinkHoverRefresh.keep, linkHoverRefresh(base));
+
+    // Not over a link and still in the same cell: nothing to redo.
+    var s = base;
+    s.over_link = false;
+    try testing.expectEqual(LinkHoverRefresh.none, linkHoverRefresh(s));
+
+    // A new cell, a first move, or a modifier change re-matches.
+    s = base;
+    s.point = .{ .x = 1, .y = 0 };
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+    s = base;
+    s.last_point = null;
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+    s = base;
+    s.mods_changed = true;
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+    s = base;
+    s.over_link = false;
+    s.mods_changed = true;
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+
+    // Same viewport cell but different content under it (scrolled): re-match.
+    s = base;
+    s.pin = p10;
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+    s.over_link = false; // a negative cache entry can scroll away too
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+    s = base;
+    s.last_pin = null;
+    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
+}
+
+/// The live text a hover was matched against. Two questions are asked of it,
+/// and both compare live cells, not dirty flags consumed by the renderer or
+/// page addresses alone:
+///
+/// * `unchanged`: is the line under a resting pointer still the one the
+///   preview came from? A TUI rewrites a printed URL in the same cells, so
+///   the pin alone cannot say (T4687). Valid for any line.
+/// * `covers`: may another column reuse the match? Moving across a long,
+///   unchanged match (or a line with no matches) need not format the whole
+///   logical line, rerun Oniguruma or announce the same preview at every
+///   column. Only for plain soft-wrapped lines (`span`).
+///
+/// Only a hover can use this; a press always matches afresh.
 pub const HoverRun = struct {
     cells: std.ArrayList(u8) = .empty,
     row: ?terminal.Pin = null,
@@ -152,24 +255,44 @@ pub const HoverRun = struct {
     first: usize = 0,
     last: usize = 0,
     hit: bool = false,
+    span: bool = false,
 
-    pub fn remember(self: *HoverRun, alloc: std.mem.Allocator, line: terminal.Selection, pin: terminal.Pin, matched: ?terminal.Selection) void {
+    /// `linkLine` bounds a line to 65 rows, so this is about 1,000 columns.
+    /// A line past it is never "unchanged" and is matched again instead.
+    const max_bytes = 512 * 1024;
+
+    /// `span` is false when the match cannot speak for other columns.
+    pub fn remember(
+        self: *HoverRun,
+        alloc: std.mem.Allocator,
+        line: terminal.Selection,
+        pin: terminal.Pin,
+        matched: ?terminal.Selection,
+        span: bool,
+    ) void {
         self.row = null;
         const cols = pin.node.data.size.cols;
-        if (sameRow(line.start(), line.end())) return;
-        // Spacer cells do not correspond one-to-one to mapped columns.
-        for (pin.node.data.getCells(pin.rowAndCell().row)) |cell| {
-            if (cell.wide != .narrow) return;
-        }
         self.start_x = line.start().x;
         self.end_x = line.end().x;
+        // Spacer cells do not correspond one-to-one to mapped columns.
+        self.span = span and !sameRow(line.start(), line.end()) and
+            for (pin.node.data.getCells(pin.rowAndCell().row)) |cell| {
+                if (cell.wide != .narrow) break false;
+            } else true;
         self.cells.clearRetainingCapacity();
         var it = line.start().rowIterator(.right_down, line.end());
         while (it.next()) |p| {
-            const bytes = rowBytes(p, line.end(), cols) orelse return;
+            const row = p.rowAndCell().row;
+            // Reflow seams and out-of-line content can't be mapped by column.
+            if (row.grapheme or row.hyperlink or (!row.wrap and !sameRow(p, line.end()))) self.span = false;
             if (sameRow(pin, p)) self.row_offset = self.cells.items.len;
-            if (self.cells.items.len + bytes.len > 128 * 1024) return;
-            self.cells.appendSlice(alloc, bytes) catch return;
+            const cells = p.node.data.getCells(row);
+            if (cells.len != cols or self.cells.items.len + cells.len * @sizeOf(terminal.Cell) > max_bytes) return;
+            self.cells.appendSlice(alloc, std.mem.sliceAsBytes(cells)) catch return;
+            if (row.grapheme) for (cells) |*cell| if (cell.hasGrapheme()) {
+                const cps = p.node.data.lookupGrapheme(cell) orelse continue;
+                self.cells.appendSlice(alloc, std.mem.sliceAsBytes(cps)) catch return;
+            };
         }
         self.first = 0;
         self.last = cols - 1;
@@ -183,28 +306,36 @@ pub const HoverRun = struct {
     }
 
     pub fn covers(self: *const HoverRun, screen: *const terminal.Screen, pin: terminal.Pin, hit: bool) bool {
+        if (!self.span or self.hit != hit or pin.x < self.first or pin.x > self.last) return false;
+        return self.unchanged(screen, pin);
+    }
+
+    /// False when unknown, so a hover that could not be recorded re-matches.
+    pub fn unchanged(self: *const HoverRun, screen: *const terminal.Screen, pin: terminal.Pin) bool {
         const prev = self.row orelse return false;
-        if (!sameRow(prev, pin) or self.hit != hit or pin.x < self.first or pin.x > self.last) return false;
+        if (!sameRow(prev, pin)) return false;
         const line = linkLine(screen, pin) orelse return false;
         if (line.start().x != self.start_x or line.end().x != self.end_x) return false;
         var bytes = self.cells.items;
         var it = line.start().rowIterator(.right_down, line.end());
         while (it.next()) |p| {
-            const current = rowBytes(p, line.end(), self.cols) orelse return false;
             if (sameRow(pin, p) and self.cells.items.len - bytes.len != self.row_offset) return false;
-            if (!std.mem.startsWith(u8, bytes, current)) return false;
-            bytes = bytes[current.len..];
+            const row = p.rowAndCell().row;
+            const cells = p.node.data.getCells(row);
+            if (cells.len != self.cols) return false;
+            if (!take(&bytes, std.mem.sliceAsBytes(cells))) return false;
+            if (row.grapheme) for (cells) |*cell| if (cell.hasGrapheme()) {
+                const cps = p.node.data.lookupGrapheme(cell) orelse continue;
+                if (!take(&bytes, std.mem.sliceAsBytes(cps))) return false;
+            };
         }
         return bytes.len == 0;
     }
 
-    fn rowBytes(p: terminal.Pin, end: terminal.Pin, cols: usize) ?[]const u8 {
-        const row = p.rowAndCell().row;
-        // Reflow seams and out-of-line content can't be compared by cells.
-        if (row.grapheme or row.hyperlink or (!row.wrap and !sameRow(p, end))) return null;
-        const cells = p.node.data.getCells(row);
-        if (cells.len != cols) return null;
-        return std.mem.sliceAsBytes(cells);
+    fn take(bytes: *[]u8, current: []const u8) bool {
+        if (!std.mem.startsWith(u8, bytes.*, current)) return false;
+        bytes.* = bytes.*[current.len..];
+        return true;
     }
 
     fn sameRow(a: terminal.Pin, b: terminal.Pin) bool {
@@ -223,14 +354,52 @@ test "long-line hover reuses only the same span over unchanged live cells" {
     var run: HoverRun = .{};
     defer run.cells.deinit(testing.allocator);
     const line = linkLine(&screen, a).?;
-    run.remember(testing.allocator, line, a, terminal.Selection.init(a, b, false));
+    run.remember(testing.allocator, line, a, terminal.Selection.init(a, b, false), true);
     try testing.expect(run.covers(&screen, b, true));
     b.x = 3;
     try testing.expect(!run.covers(&screen, b, true));
-    run.remember(testing.allocator, line, a, null);
+    run.remember(testing.allocator, line, a, null, true);
     try testing.expect(run.covers(&screen, b, false));
     line.start().rowAndCell().cell.content.codepoint = 'X';
     try testing.expect(!run.covers(&screen, b, false));
+}
+
+test "a printed URL rewritten in the same cells is not the hovered one any more" {
+    const testing = std.testing;
+    // `same_row`: overwrite from column 0, as a TUI redraw does, or append.
+    const cases = [_]struct { before: []const u8, after: []const u8, same_row: bool = true }{
+        // One short row: never reused across columns, always checked.
+        .{ .before = "http://h/a", .after = "http://h/b" },
+        // Only the text after the old match changed: the match may grow.
+        .{ .before = "http://h/a", .after = "/more", .same_row = false },
+        // Same base letter, different combining mark.
+        .{ .before = "http://h/e\u{301}", .after = "http://h/e\u{300}" },
+        // A wide character on the row.
+        .{ .before = "http://h/a \u{6f22}", .after = "http://h/b" },
+    };
+    for (cases) |case| {
+        var t: terminal.Terminal = try .init(testing.allocator, .{ .cols = 20, .rows = 4 });
+        defer t.deinit(testing.allocator);
+        try t.printString(case.before);
+        const screen = t.screens.active;
+        const pin = screen.pages.pin(.{ .active = .{ .x = 3, .y = 0 } }).?;
+        var run: HoverRun = .{};
+        defer run.cells.deinit(testing.allocator);
+        try testing.expect(!run.unchanged(screen, pin));
+        const line = linkLine(screen, pin).?;
+        run.remember(testing.allocator, line, pin, line, true);
+        try testing.expect(run.unchanged(screen, pin));
+        try testing.expect(!run.covers(screen, pin, true));
+        if (case.same_row) {
+            // A redraw of the same text is not a change.
+            t.carriageReturn();
+            try t.printString(case.before);
+            try testing.expect(run.unchanged(screen, pin));
+            t.carriageReturn();
+        }
+        try t.printString(case.after);
+        try testing.expect(!run.unchanged(screen, pin));
+    }
 }
 
 /// An owned link press also owns motion and release, even when cancelled:

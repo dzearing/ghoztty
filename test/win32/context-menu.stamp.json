@@ -1,16 +1,14 @@
 {
     "guard":  "context-menu",
     "script":  "test/win32/context-menu.ps1",
-    "generated":  "2026-12-30T15:23:31-08:00",
-    "commit":  "8652114597",
+    "generated":  "2027-01-01T12:16:18-08:00",
+    "commit":  "0477472c42",
     "uncommitted":  [
-                        "src/apprt/win32/terminal_link.zig",
-                        "src/apprt/win32/terminal_link_target.zig",
-                        "test/win32/context-menu.ps1"
+                        "src/apprt/win32/terminal_link.zig"
                     ],
     "files":  {
                   "src/apprt/win32/context_menu.zig":  "2a9069fde73deebf347d630af273e6336caf13b6608b358d38c1bd311af326bc",
-                  "src/apprt/win32/terminal_link.zig":  "a55df51f77bb808722ac05ae95f4198cb3a5493c32a0e062fec8d983e595449d",
+                  "src/apprt/win32/terminal_link.zig":  "ff656deb4e15ff32329e59e731baf18deb7d5aa2d8523821160c6e2595ac3778",
                   "src/apprt/win32/terminal_link_target.zig":  "2938acaf39772818d7b8f4698b71976eb67043a549d1a7a16410229782fc5b8a",
                   "test/win32/context-menu.ps1":  "26df17c3f392f3d5f1a54d926621a193205a4095577dcd30fc3b7e8f7b33bb20"
               },

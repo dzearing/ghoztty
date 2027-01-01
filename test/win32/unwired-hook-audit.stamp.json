@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2027-01-01T11:43:05-08:00",
-    "commit":  "1d72c24a6d",
+    "generated":  "2027-01-01T12:44:21-08:00",
+    "commit":  "0477472c42",
     "uncommitted":  [
 
                     ],
@@ -670,7 +670,7 @@
                   "src/apprt/win32/tab_strip_layout.zig":  "e614facb1035bab6a38f6e8ef990f0546826535144aa7a507847d2d211e3b6c2",
                   "src/apprt/win32/tab_title_width.zig":  "c4ab15d4fcace4e05dce1eedf01761c213bc1b759c4ce802963766dea87a6b1f",
                   "src/apprt/win32/tab_tooltip.zig":  "42c5ad6f6afc6942b1d4a1cff933df09ffe80f58732287428202d6e82c19b347",
-                  "src/apprt/win32/terminal_link.zig":  "a55df51f77bb808722ac05ae95f4198cb3a5493c32a0e062fec8d983e595449d",
+                  "src/apprt/win32/terminal_link.zig":  "ff656deb4e15ff32329e59e731baf18deb7d5aa2d8523821160c6e2595ac3778",
                   "src/apprt/win32/terminal_link_target.zig":  "2938acaf39772818d7b8f4698b71976eb67043a549d1a7a16410229782fc5b8a",
                   "src/apprt/win32/text_button.zig":  "5813837a978b729161806fca2976915417e71664ff0156073edaf321856d1b54",
                   "src/apprt/win32/text_button_paint.zig":  "db72ab9e96cba5cc7d324e5dc7fe7187b46e8b329b284ee5ee23c6a5415ad716",
@@ -1314,8 +1314,8 @@
                   "src/simd/main.zig":  "f52a8e47a679baeb9e82dbfd2203f03752694bf2493f72bd16d6f3fa846e983d",
                   "src/simd/vt.zig":  "afc1dc1f039f6cd2f6233154d39ceb32d640101bc48aa01e60d7da4c3c31b500",
                   "src/stb/main.zig":  "c3c85b2c626d27de603c1c13b56802a2ed2d5a5717abbc5fb76bb142f5e470ec",
-                  "src/Surface.zig":  "e5b7e6404f02a4c77144d237c63b6587ed6b33a70c1b24336e1662a9a1c5c9be",
-                  "src/surface_mouse.zig":  "b7b36548e0612136a11a9c4b23e4dde20ae33820652c549ea246877e18a7f6e5",
+                  "src/Surface.zig":  "6867cae1047b8bfb5e2749d309d62df527ad3089e99747f7bd75b411857634ee",
+                  "src/surface_mouse.zig":  "cfdeaf6e8171a4f0e21c1e02c781c3cfb794b7263ba453e6430eb2eb3f52f1d4",
                   "src/synthetic/Bytes.zig":  "d6817ffca0b222dc78e9e4048660bdc3882aa544b9f374651ffa892526c99222",
                   "src/synthetic/cli.zig":  "a0e3a4a708c4ffaee0ba3c17d4fa60d3f3b1e5265573cdd9bd89a679f87d33fb",
                   "src/synthetic/cli/Ascii.zig":  "39f3693419ff7a11bad7cfac54eff26fab77f70dde946d6e6245370fe0c84c56",
@@ -1763,6 +1763,7 @@
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/UnwiredHookAudit.ps1":  "4a0600ed0088b093dddebaab1adfbbf2fffe4c572a49948a89cd58ec94acc28c",
                   "test/win32/link-hover-cost.ps1":  "2e3ff156eee5e590784b90b954e969c00b8c41cfbfe96bea3b955402cea16a2d",
+                  "test/win32/link-rewrite.ps1":  "eee78a32f2b4fa9854f2a963cc00ee07ec51c454348944b5e7b94b834b5f9557",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",

@@ -1,16 +1,14 @@
 {
     "guard":  "link-hover-cost",
     "script":  "test/win32/link-hover-cost.ps1",
-    "generated":  "2026-12-30T15:22:38-08:00",
-    "commit":  "8652114597",
+    "generated":  "2027-01-01T12:15:44-08:00",
+    "commit":  "0477472c42",
     "uncommitted":  [
-                        "src/input/Link.zig",
-                        "src/surface_mouse.zig",
-                        "test/win32/link-hover-cost.ps1"
+                        "src/surface_mouse.zig"
                     ],
     "files":  {
                   "src/input/Link.zig":  "0e406dbcae5ab16df9f159c0916bfaec850221edf1d2b10f0e4703be1882bfc1",
-                  "src/surface_mouse.zig":  "b7b36548e0612136a11a9c4b23e4dde20ae33820652c549ea246877e18a7f6e5",
+                  "src/surface_mouse.zig":  "cfdeaf6e8171a4f0e21c1e02c781c3cfb794b7263ba453e6430eb2eb3f52f1d4",
                   "test/win32/link-hover-cost.ps1":  "2e3ff156eee5e590784b90b954e969c00b8c41cfbfe96bea3b955402cea16a2d"
               },
     "code":  {

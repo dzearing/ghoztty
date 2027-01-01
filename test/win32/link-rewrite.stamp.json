@@ -1,0 +1,19 @@
+{
+    "guard":  "link-rewrite",
+    "script":  "test/win32/link-rewrite.ps1",
+    "generated":  "2027-01-01T12:41:29-08:00",
+    "commit":  "0477472c42",
+    "uncommitted":  [
+                        "src/apprt/win32/terminal_link.zig",
+                        "src/surface_mouse.zig",
+                        "test/win32/link-rewrite.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/terminal_link.zig":  "ff656deb4e15ff32329e59e731baf18deb7d5aa2d8523821160c6e2595ac3778",
+                  "src/surface_mouse.zig":  "cfdeaf6e8171a4f0e21c1e02c781c3cfb794b7263ba453e6430eb2eb3f52f1d4",
+                  "test/win32/link-rewrite.ps1":  "eee78a32f2b4fa9854f2a963cc00ee07ec51c454348944b5e7b94b834b5f9557"
+              },
+    "code":  {
+                 "test/win32/link-rewrite.ps1":  "code1:9e3e95005ad35fd2a3616a6a8d37aa7427667df31b4046ccd6428252c512306e"
+             }
+}

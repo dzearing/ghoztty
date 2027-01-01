@@ -8160,6 +8160,19 @@ $GuardTable = @(
             'test\win32\terminal-link-paths.ps1'
         )
     },
+    # A printed URL rewritten in the same cells under a resting pointer
+    # (T4687): no click may open an address other than the one the hover bubble
+    # shows. Not core src\Surface.zig, for the reason in the row below.
+    [pscustomobject]@{
+        Name   = 'link-rewrite'
+        Script = 'test\win32\link-rewrite.ps1'
+        Stamp  = 'test\win32\link-rewrite.stamp.json'
+        Covers = @(
+            'src\surface_mouse.zig',
+            'src\apprt\win32\terminal_link.zig',
+            'test\win32\link-rewrite.ps1'
+        )
+    },
     # What one mouse move costs the GUI thread over a pane holding a 1 MB
     # unbroken line (T3226, T3064's criterion 2): the link check on hover
     # must not scale with the line. Covers the per-link modifier gate T3064

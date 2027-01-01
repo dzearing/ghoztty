@@ -1,15 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2027-01-01T11:42:55-08:00",
-    "commit":  "1d72c24a6d",
+    "generated":  "2027-01-01T12:44:12-08:00",
+    "commit":  "0477472c42",
     "uncommitted":  [
-                        "test/win32/sbs-apply.ps1",
-                        "test/win32/sbs-update.ps1",
-                        "test/win32/update-apply.ps1",
-                        "test/win32/update-arm-failure.ps1",
-                        "test/win32/update-consent.ps1",
-                        "test/win32/update-failure-visible.ps1"
+                        "test/win32/link-rewrite.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -303,6 +298,7 @@
                   "test/win32/lib/PaintWait.ps1":  "7c00206e9d8fe2caae3804e3e33102fefc2d1cd9e4907e0b52b5683a6eab406e",
                   "test/win32/lib/TestDesktop.ps1":  "704fbded764e083e9ca0d5383339b574f7fa74b767362c344eda32d5eee35720",
                   "test/win32/link-hover-cost.ps1":  "2e3ff156eee5e590784b90b954e969c00b8c41cfbfe96bea3b955402cea16a2d",
+                  "test/win32/link-rewrite.ps1":  "eee78a32f2b4fa9854f2a963cc00ee07ec51c454348944b5e7b94b834b5f9557",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",

@@ -391,6 +391,7 @@ const Mouse = struct {
     link_press: ?SurfaceMouse.LinkPress = null,
     /// Keep the actual target: a TUI can recycle both pin and hyperlink id.
     hover_target: ?[:0]const u8 = null,
+    hover_osc8: bool = false,
     hover_run: SurfaceMouse.HoverRun = .{},
     swallow_link_release: bool = false,
 
@@ -2593,9 +2594,12 @@ fn mouseRefreshLinks(
         }
 
         const link = (try self.linkAtPosMods(pos, self.mouse.mods, .hover)) orelse break :link .{ null, false };
-        const cache = input.Link.plain_hover and link.action == ._open_osc8;
+        const cache = input.Link.plain_hover;
         const target = try self.linkText(if (cache) self.alloc else arena.allocator(), link, false) orelse break :link .{ null, false };
-        if (cache) self.mouse.hover_target = target;
+        if (cache) {
+            self.mouse.hover_target = target;
+            self.mouse.hover_osc8 = link.action == ._open_osc8;
+        }
         break :link .{ .{ .url = target }, switch (link.action) {
             .open => self.config.link_previews == .true,
             ._open_osc8 => self.config.link_previews != .false,
@@ -5485,18 +5489,10 @@ pub fn mouseButtonCallback(
             self.mouse.link_press = .{ .target = target, .cell = cell, .ctrl = mods.ctrl };
             // TUI repainted under a still cursor: show the new destination
             // but don't open something different from the preview.
-            if (self.mouse.over_link and self.config.link_previews != .false and
-                self.mouse.hover_target != null and !std.mem.eql(u8, self.mouse.hover_target.?, target))
-            {
-                self.renderer_state.mutex.lock();
-                defer self.renderer_state.mutex.unlock();
-                const pin = self.io.terminal.screens.active.pages.pin(.{ .viewport = cell });
-                if (pin != null and self.mouse.link_pin != null and samePin(pin.?, self.mouse.link_pin.?)) {
-                    try self.mouseRefreshLinks(pos, cell, true);
-                    if (self.mouse.link_press) |*press| press.cancelled = true;
-                }
+            if (self.syncLinkHover(pos, target)) {
+                if (self.mouse.link_press) |*press| press.cancelled = true;
             }
-        }
+        } else _ = self.syncLinkHover(pos, null);
     }
 
     // Shift-click continues the previous mouse state if we have a selection.
@@ -5580,6 +5576,8 @@ pub fn mouseButtonCallback(
                     return true;
                 }
                 const pos = try self.rt_surface.getCursorPos();
+                // Replaced while held: nothing opens, and the next move re-matches.
+                self.mouse.link_point = null;
                 const target = try self.linkTargetAt(alloc, pos, mods) orelse return true;
                 defer alloc.free(target);
                 if (press.matches(self.posToViewport(pos.x, pos.y), target))
@@ -6080,6 +6078,24 @@ fn linkSnapshot(self: *Surface, alloc: Allocator, pos: apprt.CursorPos, mods: in
     return self.linkText(alloc, link, false);
 }
 
+/// Bring a displayed destination up to date with `target`, the one a button
+/// is about to act on. True when the text under a pointer that did NOT move
+/// was replaced (T4687), so a click would surprise. After a real scroll the
+/// pin differs: the preview is refreshed but the click is meant.
+pub fn syncLinkHover(self: *Surface, pos: apprt.CursorPos, target: ?[]const u8) bool {
+    if (!self.mouse.over_link) return false;
+    const shown = self.mouse.hover_target orelse return false;
+    if (target) |v| if (std.mem.eql(u8, shown, v)) return false;
+    const previewed = if (self.mouse.hover_osc8) self.config.link_previews != .false else self.config.link_previews == .true;
+    const cell = self.posToViewport(pos.x, pos.y);
+    self.renderer_state.mutex.lock();
+    defer self.renderer_state.mutex.unlock();
+    const pin = self.io.terminal.screens.active.pages.pin(.{ .viewport = cell });
+    const still = pin != null and self.mouse.link_pin != null and samePin(pin.?, self.mouse.link_pin.?);
+    self.mouseRefreshLinks(pos, cell, true) catch |err| log.warn("failed to refresh links err={}", .{err});
+    return previewed and still;
+}
+
 /// Requires the renderer mutex is held.
 fn linkAtPos(self: *Surface, pos: apprt.CursorPos) !?Link {
     return self.linkAtPosMods(pos, self.mouse.mods, .normal);
@@ -6107,94 +6123,6 @@ fn linkAtPosMods(self: *Surface, pos: apprt.CursorPos, mods: input.Mods, mode: e
 
     // Fall back to configured links
     return try self.linkAtPin(mouse_pin, mouse_mods, mode == .hover);
-}
-
-/// What a mouse move should do about the link under the mouse.
-const LinkHoverRefresh = enum {
-    /// Match links at the new position.
-    refresh,
-    /// Still over the link already matched: keep it as is.
-    keep,
-    /// Nothing to do (not over a link, and the cell is unchanged).
-    none,
-};
-
-/// Decides whether a mouse move re-matches links (T3064, PA-C10). A move
-/// to a new cell, or a modifier change, re-matches. A move within the
-/// same cell re-matches only when what sits under it changed (scroll,
-/// screen switch, a reallocated page): until T3064 a mouse resting on a
-/// link redid the whole match, two apprt actions and a full hover
-/// rebuild for every pixel it moved.
-const LinkHoverState = struct {
-    over_link: bool,
-    mods_changed: bool,
-    last_point: ?terminal.point.Coordinate,
-    point: terminal.point.Coordinate,
-    last_pin: ?terminal.Pin,
-    pin: ?terminal.Pin,
-};
-
-fn linkHoverRefresh(s: LinkHoverState) LinkHoverRefresh {
-    if (s.mods_changed) return .refresh;
-    const last_point = s.last_point orelse return .refresh;
-    if (!last_point.eql(s.point)) return .refresh;
-    if (s.last_pin) |a| {
-        const b = s.pin orelse return .refresh;
-        if (!samePin(a, b)) return .refresh;
-    } else if (s.over_link or s.pin != null) return .refresh;
-    return if (s.over_link) .keep else .none;
-}
-
-test "linkHoverRefresh: same cell keeps the link, anything else re-matches" {
-    const testing = std.testing;
-    const alloc = testing.allocator;
-    var t: terminal.Terminal = try .init(alloc, .{ .cols = 10, .rows = 3 });
-    defer t.deinit(alloc);
-    const pages = &t.screens.active.pages;
-    const p00 = pages.pin(.{ .viewport = .{ .x = 0, .y = 0 } }).?;
-    const p10 = pages.pin(.{ .viewport = .{ .x = 1, .y = 0 } }).?;
-    const pt: terminal.point.Coordinate = .{ .x = 0, .y = 0 };
-    const base: LinkHoverState = .{
-        .over_link = true,
-        .mods_changed = false,
-        .last_point = pt,
-        .point = pt,
-        .last_pin = p00,
-        .pin = p00,
-    };
-
-    // Pixel moves inside the hovered link's cell do no work.
-    try testing.expectEqual(LinkHoverRefresh.keep, linkHoverRefresh(base));
-
-    // Not over a link and still in the same cell: nothing to redo.
-    var s = base;
-    s.over_link = false;
-    try testing.expectEqual(LinkHoverRefresh.none, linkHoverRefresh(s));
-
-    // A new cell, a first move, or a modifier change re-matches.
-    s = base;
-    s.point = .{ .x = 1, .y = 0 };
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
-    s = base;
-    s.last_point = null;
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
-    s = base;
-    s.mods_changed = true;
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
-    s = base;
-    s.over_link = false;
-    s.mods_changed = true;
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
-
-    // Same viewport cell but different content under it (scrolled): re-match.
-    s = base;
-    s.pin = p10;
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
-    s.over_link = false; // a negative cache entry can scroll away too
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
-    s = base;
-    s.last_pin = null;
-    try testing.expectEqual(LinkHoverRefresh.refresh, linkHoverRefresh(s));
 }
 
 /// Detects if a link is present at the given pin.
@@ -6250,14 +6178,14 @@ fn linkAtPin(
             // A match across a hard wrap spans the continuation row's
             // margin without containing it.
             if (!match.covers(mouse_pin)) continue;
-            if (cache) self.mouse.hover_run.remember(self.alloc, line, mouse_pin, sel);
+            if (input.Link.plain_hover and hover) self.mouse.hover_run.remember(self.alloc, line, mouse_pin, sel, cache);
             return .{
                 .action = link.action,
                 .selection = sel,
                 .highlight = link.highlight,
             };
         }
-        if (cache and !any_match) self.mouse.hover_run.remember(self.alloc, line, mouse_pin, null);
+        if (cache and !any_match) self.mouse.hover_run.remember(self.alloc, line, mouse_pin, null, true);
     }
 
     return null;
@@ -6485,8 +6413,8 @@ pub fn cursorPosCallback(
         );
         const changed = input.Link.plain_hover and cell_pin != null and
             self.mouse.click_state[@intFromEnum(input.MouseButton.left)] != .press and
-            SurfaceMouse.uriChanged(self.mouse.hover_target, if (cell_pin.?.rowAndCell().cell.hyperlink) self.osc8URI(cell_pin.?) else null);
-        var refresh = linkHoverRefresh(.{
+            SurfaceMouse.uriChanged(if (self.mouse.hover_osc8) self.mouse.hover_target else null, if (cell_pin.?.rowAndCell().cell.hyperlink) self.osc8URI(cell_pin.?) else null);
+        var refresh = SurfaceMouse.linkHoverRefresh(.{
             .over_link = over_link,
             .mods_changed = mods_changed or changed,
             .last_point = self.mouse.link_point,
@@ -6502,6 +6430,11 @@ pub fn cursorPosCallback(
             self.mouse.link_point = pos_vp;
             self.mouse.link_pin = cell_pin;
             refresh = if (over_link) .keep else .none;
+        } else if (input.Link.plain_hover and refresh == .keep and !self.mouse.hover_osc8 and
+            self.mouse.click_state[@intFromEnum(input.MouseButton.left)] != .press and
+            !self.mouse.hover_run.unchanged(self.io.terminal.screens.active, cell_pin.?))
+        {
+            refresh = .refresh; // same cells, rewritten text (T4687)
         }
         switch (refresh) {
             .refresh => try self.mouseRefreshLinks(pos, pos_vp, over_link),
@@ -6619,9 +6552,7 @@ pub fn cursorPosCallback(
 /// every double-click, which is why double-clicking a URL on Windows put the
 /// bare word `https` on the clipboard. A trackpad tap that wobbles a pixel
 /// inside the same cell does the same thing on any platform.
-fn samePin(a: terminal.Pin, b: terminal.Pin) bool {
-    return a.node == b.node and a.y == b.y and a.x == b.x;
-}
+const samePin = SurfaceMouse.samePin;
 
 /// Double-click dragging moves the selection one "word" at a time.
 fn dragLeftClickDouble(

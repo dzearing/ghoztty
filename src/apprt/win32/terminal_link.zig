@@ -141,7 +141,10 @@ pub fn webMenu(surface: *Surface, mods: input.Mods, pos: apprt.CursorPos, client
         surface.core_surface.config.right_click_action != .@"context-menu") return false;
     const hwnd = surface.hwnd orelse return false;
     const alloc = surface.app.core_app.alloc;
-    const target = (surface.core_surface.linkMenuTargetAt(alloc, pos, mods) catch return false) orelse return false;
+    const hit = surface.core_surface.linkMenuTargetAt(alloc, pos, mods) catch return false;
+    // The bubble stays up beside the menu, so it must name the same address.
+    _ = surface.core_surface.syncLinkHover(pos, hit);
+    const target = hit orelse return false;
     defer alloc.free(target);
     if (!policy.isWeb(target)) return false;
     const menu = w32.CreatePopupMenu() orelse return false;

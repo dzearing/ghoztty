@@ -1293,6 +1293,12 @@ select only `Q` from `Q:\Users\…`. `test/win32/tui-copy-reflow.ps1` checks
 both rows of a wrapped link. `test/win32/context-menu.ps1` checks an OSC 8
 label in a mouse-reporting program against the clipboard and the new viewer.
 
+A program can redraw a printed address in the same cells while the pointer
+rests on it. The next movement, click or right-click brings the hover bubble
+up to date, and a click that finds the bubble out of date opens nothing: the
+click after it opens what the bubble now says. A click after a real scroll
+still opens what is on screen at once. `test/win32/link-rewrite.ps1` checks it.
+
 ## Copy cleanup (TUI reflow)
 
 Imported from main's CLAUDE.md at the T1796 merge (main d886ba4b5). The
