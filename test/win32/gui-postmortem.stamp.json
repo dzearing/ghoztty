@@ -1,20 +1,20 @@
 {
     "guard":  "gui-postmortem",
     "script":  "test/win32/gui-postmortem.ps1",
-    "generated":  "2026-11-24T02:08:34-08:00",
-    "commit":  "503867a87",
+    "generated":  "2026-12-31T22:29:52-08:00",
+    "commit":  "cc429dd8c5",
     "uncommitted":  [
                         "test/win32/gui-postmortem.ps1",
                         "test/win32/lib/GuiPostmortem.ps1"
                     ],
     "files":  {
                   "scripts/lib/CrashDiag.ps1":  "2a4a5aa89744faabd1d178da50305b793249cd73d75d88c8f31b96e2a7a52e79",
-                  "test/win32/gui-postmortem.ps1":  "b9cce844222cd55e667a85aedba38109eeacdc8576524998be403b558b782ba4",
-                  "test/win32/lib/GuiPostmortem.ps1":  "ec3402f5749dd3fb0446bcc09004a7dd191100c96809816e45416d45688bfc56"
+                  "test/win32/gui-postmortem.ps1":  "2a8b148ff86ac9ca8af4f4e055323d33e496445b4a7ea05ec3f49bfd9ce0050b",
+                  "test/win32/lib/GuiPostmortem.ps1":  "6f3c77534720dd2f256c4d76f376da80b16fcdd193f9f949691214b2059565ff"
               },
     "code":  {
                  "scripts/lib/CrashDiag.ps1":  "code1:9176752b43a04f2e89c72142b74096c4d93eeec606f81ed5d4c011b9edc4f4c2",
-                 "test/win32/gui-postmortem.ps1":  "code1:51da0f57843be0bf4d612760a9b01a335d19c359fa01d23cf00e5f122f02a5b7",
-                 "test/win32/lib/GuiPostmortem.ps1":  "code1:c010ebe15f7ec06d538a6fbde2f8d44e2a6a97dff5950acc581ef1dc11309dd4"
+                 "test/win32/gui-postmortem.ps1":  "code1:1f98ed269907b1f2c128dda2e257c5e701c5e036b1f35ccc5c00fcdde480b44f",
+                 "test/win32/lib/GuiPostmortem.ps1":  "code1:12d7a43a12a8b53c7b74c321864f31a40615b1bc920b4a719fd732f4001d0430"
              }
 }

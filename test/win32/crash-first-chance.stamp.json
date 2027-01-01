@@ -1,21 +1,21 @@
 {
     "guard":  "crash-first-chance",
     "script":  "test/win32/crash-first-chance.ps1",
-    "generated":  "2026-11-26T14:48:04-08:00",
-    "commit":  "30c317a1a1",
+    "generated":  "2026-12-31T23:39:20-08:00",
+    "commit":  "cc429dd8c5",
     "uncommitted":  [
-                        "test/win32/crash-first-chance.ps1"
+                        "scripts/lib/CrashDump.ps1"
                     ],
     "files":  {
                   "scripts/crash-catch.ps1":  "830f8e5827d8b2eecfa934fece0733f87fc00c736297952450908dd0dab9360c",
                   "scripts/lib/CrashCatch.ps1":  "668b51cb8e72660a73bc014fb61d7a5e6970a79d7fae74edeaaaff8b2e553a96",
-                  "scripts/lib/CrashDump.ps1":  "633427aa9ba1b300706b2281d962e91609f57eddf68918ad18ad3383b23fffe5",
+                  "scripts/lib/CrashDump.ps1":  "67841c42952bc6f87c50c8922ee33320a0d1c9786fd2807bd83430342b3badb4",
                   "test/win32/crash-first-chance.ps1":  "c5a0cb62d4a0328d312e047457f2d81402f4a10d55a27695e1f9f10740669a1e"
               },
     "code":  {
                  "scripts/crash-catch.ps1":  "code1:bdff17025a7023c7744dd17d1915144bee067a2be05e06c87b3264f63fad5081",
                  "scripts/lib/CrashCatch.ps1":  "code1:2223d7bd312d840df63ecbd3a18c89a01c3be07b448038bf5c4a1318e4f4f8fd",
-                 "scripts/lib/CrashDump.ps1":  "code1:d6c82f9fbefb1c0b068579371190afac7cb38a26e3441757f9b3d8800aa5329f",
+                 "scripts/lib/CrashDump.ps1":  "code1:a7fe1c09682768e7a7fb5ad2300116963470c8ca54d8a328a969eaa1dbae9af2",
                  "test/win32/crash-first-chance.ps1":  "code1:52328b4880a9f65415319fbb873ea88c592bd59a19438ef4da9485f0c4a04258"
              }
 }

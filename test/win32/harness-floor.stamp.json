@@ -1,12 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-31T22:20:15-08:00",
-    "commit":  "eb87167cdb",
+    "generated":  "2026-12-31T23:31:52-08:00",
+    "commit":  "cc429dd8c5",
     "uncommitted":  [
-                        "test/win32/lib/SwitchFilm.ps1",
-                        "test/win32/lib/SwitchFilmLive.ps1",
-                        "test/win32/switch-exposure.ps1"
+                        "test/win32/gui-postmortem.ps1",
+                        "test/win32/lib/GuiPostmortem.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -230,7 +229,7 @@
                   "test/win32/goto-window.ps1":  "f9a78c99fb0572f176b73ac461110d9a9c51b4c0a88eb6327e082b1a7dd67a0c",
                   "test/win32/guard-due.ps1":  "981eb601736671218f1544e758e42fc30cb9bc149b213608f0b3915067cf3068",
                   "test/win32/gui-launch-command.ps1":  "ae1b5135ab76c9262ffd63808f6448588ac33f6b897fbf3b47c23725631c3044",
-                  "test/win32/gui-postmortem.ps1":  "b9cce844222cd55e667a85aedba38109eeacdc8576524998be403b558b782ba4",
+                  "test/win32/gui-postmortem.ps1":  "2a8b148ff86ac9ca8af4f4e055323d33e496445b4a7ea05ec3f49bfd9ce0050b",
                   "test/win32/hard-delete-sites.ps1":  "f0e6c5b18f1e786cab6acf996e3bcb9d8b1da46d99c9bfbc7f5664a12dacd71c",
                   "test/win32/harness-exitcode-audit.ps1":  "b21570add5183678ade8bc9b73f9aa7b6dba5b3361f355fcea04722949df30c5",
                   "test/win32/harness-floor.ps1":  "21be9880b96dd589bd38ba42453418a1d3d92225cdbce23d5bd5ca18e5b2f194",
@@ -348,7 +347,7 @@
                   "test/win32/lib/FrameLabTrigger.ps1":  "54c96e6dadb8710ade1d663dffe70085def839d8342aeecebfb865ba7880fcc5",
                   "test/win32/lib/FrameScore.ps1":  "07e9a86e76af856144508814aff90b7c7f57a0d4753517756bf58c2313c58846",
                   "test/win32/lib/FreePort.ps1":  "1f6d3230171a1f76c1f1327e8ad01ddd9c65aba78cbe70f7b7716b9a1a2109c7",
-                  "test/win32/lib/GuiPostmortem.ps1":  "ec3402f5749dd3fb0446bcc09004a7dd191100c96809816e45416d45688bfc56",
+                  "test/win32/lib/GuiPostmortem.ps1":  "6f3c77534720dd2f256c4d76f376da80b16fcdd193f9f949691214b2059565ff",
                   "test/win32/lib/HarnessLeak.ps1":  "68a65ded02a866891bb0e9c0745a6996bca0b99c5805f4a3206ada6f4e9d1ccd",
                   "test/win32/lib/HarnessScope.ps1":  "d3fde09c67a200a4d66feef4d1f2a58a691fb46b740781b320574625c6e230bf",
                   "test/win32/lib/HoverCapture.ps1":  "fdb63098ca016597beab9d7dcf5214b0623e4c9190cd42af9735e7c34ed86ded",

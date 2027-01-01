@@ -120,6 +120,38 @@ function Get-WerDumpTypeName {
     return "unknown($Type)"
 }
 
+function Expand-WerDumpFolder {
+    <#
+    .SYNOPSIS
+        Expand a DumpFolder the way Windows does: against the user's profile.
+    .DESCRIPTION
+        WER writes the dump from its own process with the user's real profile,
+        so a test that points LOCALAPPDATA at a sandbox moves nothing. Expanding
+        the folder from OUR environment then looked in the sandbox, found no
+        dump, and reported capture as off while the file sat in the real folder
+        (T4668). GetFolderPath asks the shell, not the environment block.
+    #>
+    param([string]$Folder)
+    $real = @{
+        LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+        APPDATA      = [Environment]::GetFolderPath('ApplicationData')
+        USERPROFILE  = [Environment]::GetFolderPath('UserProfile')
+    }
+    foreach ($k in $real.Keys) {
+        if ($real[$k]) { $Folder = $Folder.Replace("%$k%", $real[$k]).Replace("%$($k.ToLower())%", $real[$k]) }
+    }
+    return [Environment]::ExpandEnvironmentVariables($Folder)
+}
+
+function Get-WerRawDumpFolder {
+    # Get-ItemProperty expands a REG_EXPAND_SZ with this process's environment,
+    # which is the sandboxed one; only the raw value can be expanded properly.
+    param([Parameter(Mandatory)][string]$Key)
+    $k = Get-Item -LiteralPath $Key -ErrorAction SilentlyContinue
+    if (-not $k) { return $null }
+    return $k.GetValue('DumpFolder', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+}
+
 function Get-WerLocalDumpConfig {
     <#
     .SYNOPSIS
@@ -163,7 +195,7 @@ function Get-WerLocalDumpConfig {
     $type = 1
     $count = 10
     if ($global) {
-        if ($null -ne $global.DumpFolder) { $folder = [string]$global.DumpFolder }
+        if ($null -ne $global.DumpFolder) { $folder = [string](Get-WerRawDumpFolder -Key $root) }
         if ($null -ne $global.DumpType) { $type = [int]$global.DumpType }
         if ($null -ne $global.DumpCount) { $count = [int]$global.DumpCount }
     }
@@ -174,14 +206,13 @@ function Get-WerLocalDumpConfig {
             $res.Key = $exeKey
             $per = Get-ItemProperty -Path $exeKey -ErrorAction SilentlyContinue
             if ($per) {
-                if ($null -ne $per.DumpFolder) { $folder = [string]$per.DumpFolder }
+                if ($null -ne $per.DumpFolder) { $folder = [string](Get-WerRawDumpFolder -Key $exeKey) }
                 if ($null -ne $per.DumpType) { $type = [int]$per.DumpType }
                 if ($null -ne $per.DumpCount) { $count = [int]$per.DumpCount }
             }
         }
     }
-    # DumpFolder is REG_EXPAND_SZ; Get-ItemProperty hands back the raw string.
-    $res.DumpFolder = [Environment]::ExpandEnvironmentVariables($folder)
+    $res.DumpFolder = Expand-WerDumpFolder -Folder $folder
     $res.DumpType = $type
     $res.DumpTypeName = Get-WerDumpTypeName -Type $type
     $res.DumpCount = $count
@@ -366,6 +397,13 @@ function Find-WerCrashDump {
         WER writes the file after the process is gone and takes a beat over it,
         so this polls for up to -WaitSeconds and only accepts a dump whose size
         has stopped changing.
+    .PARAMETER ProcessId
+        Only this process's dump. The folder is shared by everything the user
+        runs, so "the newest ghoztty.exe" may be another worker's crash.
+    .PARAMETER ModulePath
+        Only a dump taken of the exe at this path, for a caller with no pid.
+    .PARAMETER ExcludePaths
+        Dumps already reported.
     .OUTPUTS
         A FileInfo, or $null.
     #>
@@ -373,22 +411,29 @@ function Find-WerCrashDump {
         [Parameter(Mandatory)][string[]]$ExeNames,
         [Parameter(Mandatory)][datetime]$Since,
         [int]$WaitSeconds = 20,
-        [string]$Folder
+        [string]$Folder,
+        [int]$ProcessId = 0,
+        [string]$ModulePath = '',
+        [string[]]$ExcludePaths = @()
     )
     if (-not $Folder) {
         $cfg = Get-WerLocalDumpConfig -ExeName $ExeNames[0]
         if (-not $cfg.Armed) { return $null }
         $Folder = $cfg.DumpFolder
     }
-    if (-not $Folder -or -not (Test-Path -LiteralPath $Folder)) { return $null }
+    if (-not $Folder) { return $null }
+    if ($ModulePath) { $ModulePath = [IO.Path]::GetFullPath($ModulePath) }
 
-    # WER names them "<exe>.<pid>.dmp".
+    # WER names them "<exe>.<pid>.dmp", and creates the folder with the first
+    # one - so a folder that is not there yet is polled, not given up on.
+    $pidPart = if ($ProcessId -gt 0) { [string]$ProcessId } else { '*' }
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     while ($true) {
         $hit = $null
         foreach ($name in $ExeNames) {
-            $cand = Get-ChildItem -LiteralPath $Folder -File -Filter ($name + '.*.dmp') -ErrorAction SilentlyContinue |
-                Where-Object { $_.LastWriteTime -ge $Since } |
+            $cand = Get-ChildItem -LiteralPath $Folder -File -Filter ($name + '.' + $pidPart + '.dmp') -ErrorAction SilentlyContinue |
+                Where-Object { $_.LastWriteTime -ge $Since -and $ExcludePaths -notcontains $_.FullName } |
+                Where-Object { -not $ModulePath -or (Get-MinidumpMainModulePath -Path $_.FullName) -eq $ModulePath } |
                 Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($cand -and (-not $hit -or $cand.LastWriteTime -gt $hit.LastWriteTime)) { $hit = $cand }
         }

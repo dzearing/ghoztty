@@ -297,6 +297,11 @@ if (-not (Test-Path $avExe)) {
             -ExcludePaths @($iDump.FullName)
         Assert 'I4 a dump a per-pid postmortem already printed is not printed twice' `
             (($n2 -eq 0) -and (@(Get-LastGuiPostmortem)).Count -eq 0)
+        # T4668: the folder is shared with other workers and the installed app.
+        $n3 = Write-GuiUnclaimedCrashDump -ExeNames @('unclaimed.exe') -Since $iStart `
+            -ExePaths @{ 'unclaimed.exe' = (Join-Path $tmp 'elsewhere\unclaimed.exe') }
+        Assert 'I5 the same exe name crashing from another path is not claimed as this run''s' `
+            (($n3 -eq 0) -and (@(Get-LastGuiPostmortem)).Count -eq 0)
     }
 }
 
@@ -439,6 +444,61 @@ $lForeign = Start-Process -FilePath $env:ComSpec -ArgumentList '/c', 'ping -n 30
 Stop-Process -Id $lForeign.Id -Force -ErrorAction SilentlyContinue
 Assert 'L7 Stop-Process still stops a pid the harness never launched' (Wait-Gone -ProcessId $lForeign.Id -TimeoutSec 10)
 Remove-TestDesktop
+
+# ------------- M. the right dump, from a sandboxed run, and no guessing (T4668)
+
+# WHY. A release-lineage run points LOCALAPPDATA at a sandbox, and the finder
+# expanded the dump folder from it: the dump sat in the user's real folder while
+# the block said capture was not armed. Looking in the real, SHARED folder then
+# makes the pid and the age the only things between a reader and somebody else's
+# stack, so both are controlled for here.
+Write-Host 'M a sandboxed run finds its own dump and nobody else''s'
+$mPlant = Join-Path $tmp 'planted'
+New-Item -ItemType Directory -Path $mPlant -Force | Out-Null
+$mStart = Get-Date
+foreach ($p in @(4242, 5151)) { [IO.File]::WriteAllText((Join-Path $mPlant "m.exe.$p.dmp"), 'x') }
+(Get-Item (Join-Path $mPlant 'm.exe.4242.dmp')).LastWriteTime = $mStart.AddHours(-1)
+$mFind = @{ ExeNames = @('m.exe'); Since = $mStart.AddSeconds(-5); WaitSeconds = 0; Folder = $mPlant }
+Assert 'M1 a stale dump from a reused pid is rejected, and a fresh one from another pid is not taken instead' `
+    ($null -eq (Find-WerCrashDump @mFind -ProcessId 4242))
+$mHit = Find-WerCrashDump @mFind -ProcessId 5151
+Assert 'M2 the fresh dump of the asked-for pid is found (positive control)' `
+    ($null -ne $mHit -and $mHit.Name -eq 'm.exe.5151.dmp')
+
+$mKeyWas = $env:GHOZTTY_WER_KEY_ROOT
+$mLocalWas = $env:LOCALAPPDATA
+try {
+    # Two keys that are only ever READ: one that exists and one that does not.
+    $env:GHOZTTY_WER_KEY_ROOT = 'HKCU:\Software\Microsoft'
+    $mOn = Get-GuiDumpAbsence -Name 'm.exe' -ProcessId 4242
+    Assert "M3 a missing dump with capture on says not found, not unarmed (got: $mOn)" `
+        ($mOn -like 'none found for pid 4242 in *' -and $mOn -notlike '*not armed*')
+    $env:GHOZTTY_WER_KEY_ROOT = 'HKCU:\Software\ghoztty-no-such-key'
+    $mOff = Get-GuiDumpAbsence -Name 'm.exe' -ProcessId 4242
+    Assert "M4 capture that really is off is still named (got: $mOff)" ($mOff -like '*not armed*')
+    $env:GHOZTTY_WER_KEY_ROOT = $mKeyWas
+
+    $env:LOCALAPPDATA = Join-Path $tmp 'sandbox'
+    if (-not (Test-Path $avExe)) {
+        Skip 'M5-M7 (crasher did not build)'; $script:skipped += 2
+    } elseif (-not (Get-WerLocalDumpConfig -ExeName 'av.exe').Armed) {
+        Skip 'M5-M7 (WER LocalDumps is not armed on this box)'; $script:skipped += 2
+    } else {
+        $td7 = New-TestDesktop
+        $mAv = Start-OnTestDesktop -Exe $avExe -StdErr (Join-Path $tmp 'm.err.log')
+        Assert 'M5 the sandboxed crasher died' (Wait-Gone -ProcessId $mAv.Pid -TimeoutSec 60)
+        $mr = Write-TestGuiPostmortem -ProcessId $mAv.Pid -WaitSeconds 40
+        Assert "M6 its own dump is found outside the sandbox (got: $($mr.DumpPath))" `
+            ($mr.DumpPath -and (Split-Path -Leaf $mr.DumpPath) -eq "av.exe.$($mAv.Pid).dmp" -and
+             $mr.DumpPath -notlike "$($env:LOCALAPPDATA)*")
+        Assert 'M7 any event record shown is this pid''s' `
+            ($null -eq $mr.CrashEvent -or [Convert]::ToInt32($mr.CrashEvent.ProcessId, 16) -eq $mAv.Pid)
+        Remove-TestDesktop
+    }
+} finally {
+    $env:LOCALAPPDATA = $mLocalWas
+    $env:GHOZTTY_WER_KEY_ROOT = $mKeyWas
+}
 
 Complete-TestBody
 

@@ -188,20 +188,38 @@ box that has moved `DumpFolder` writes somewhere else entirely, and WER
 finishes the file a beat AFTER the process disappears - so the old read raced
 its own evidence and, on a box with a redirected folder, could never have found
 it at all.
+
+`-ProcessId` keeps the answer to THIS process (T4668): the folder is the user's
+real one, shared with every concurrent worker and lane.
 #>
 function Get-GuiCrashDump {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
         [datetime]$Since = [datetime]::MinValue,
-        [int]$WaitSeconds = 10
+        [int]$WaitSeconds = 10,
+        [int]$ProcessId = 0
     )
 
     $since = $Since
     if ($since -eq [datetime]::MinValue) { $since = (Get-Date).AddMinutes(-30) }
     $hit = $null
-    try { $hit = Find-WerCrashDump -ExeNames @($Name) -Since $since -WaitSeconds $WaitSeconds } catch { $hit = $null }
+    try { $hit = Find-WerCrashDump -ExeNames @($Name) -Since $since -WaitSeconds $WaitSeconds -ProcessId $ProcessId } catch { $hit = $null }
     if (-not $hit) { return $null }
     return $hit.FullName
+}
+
+<#
+Why there is no dump to show, without guessing (T4668). "Not armed" is a claim
+about the machine and is made only when the switch was read and is off; a dump
+that simply was not found says that, and where it was looked for.
+#>
+function Get-GuiDumpAbsence {
+    param([Parameter(Mandatory = $true)][string]$Name, [int]$ProcessId = 0)
+    $cfg = $null
+    try { $cfg = Get-WerLocalDumpConfig -ExeName $Name } catch { $cfg = $null }
+    if (-not $cfg) { return 'none found (could not read whether Windows keeps dumps here)' }
+    if (-not $cfg.Armed) { return 'none (WER LocalDumps is not armed on this box - see docs/claude/build.md)' }
+    return "none found for pid $ProcessId in $($cfg.DumpFolder) (Windows does keep dumps here, so it was late, rotated out or never written)"
 }
 
 <#
@@ -307,6 +325,7 @@ function Get-GuiPostmortem {
 
     $evt = $null
     $dump = $null
+    $dumpNone = 'none looked for (the exe name is not known)'
     $analysis = $null
     # An outside kill raises nothing, so WER writes no record and no dump: the
     # 20-second wait for one would only delay the verdict (T2054).
@@ -320,13 +339,19 @@ function Get-GuiPostmortem {
             $found = @(Get-ProcessCrashEvent -Since $since -NameLike $like)
             if ($found.Count -gt 0) {
                 $mine = @($found | Where-Object { $_.ProcessId -eq ('0x{0:x}' -f $ProcessId) })
-                if ($mine.Count -gt 0) { $evt = $mine[-1] } else { $evt = $found[-1] }
-                break
+                # Never another pid's record: it would describe a different crash.
+                if ($mine.Count -gt 0) { $evt = $mine[-1]; break }
             }
             if ((Get-Date) -ge $deadline) { break }
             Start-Sleep -Seconds 2
         }
-        if ($Name) { $dump = Get-GuiCrashDump -Name $Name -Since $since -WaitSeconds 10 }
+        # Windows logged this very crash, so a dump is coming: one was measured
+        # landing 16 s after its event under load (T4676).
+        $dumpWait = if ($evt) { 30 } else { 10 }
+        if ($Name) {
+            $dump = Get-GuiCrashDump -Name $Name -Since $since -WaitSeconds $dumpWait -ProcessId $ProcessId
+            if (-not $dump) { $dumpNone = Get-GuiDumpAbsence -Name $Name -ProcessId $ProcessId }
+        }
         # T809: and READ it. This is the only evidence of the crash that
         # actually happened - a GUI app cannot be re-run into the same fault the
         # way a lane binary can - and until now the block named the file and
@@ -349,6 +374,7 @@ function Get-GuiPostmortem {
         Verdict       = $verdictLine
         CrashEvent    = $evt
         DumpPath      = $dump
+        DumpNone      = $dumpNone
         DumpRead      = $(if ($analysis) { $analysis.Ran } else { $false })
         DumpWhy       = $(if ($analysis) { $analysis.Why } else { '' })
         DumpAnalysis  = $(if ($analysis) { $analysis.Result } else { $null })
@@ -402,7 +428,7 @@ function Write-GuiPostmortem {
             $lines += "  stack   : $($Report.DumpWhy)"
         }
     } elseif ($Report.Crashed -and -not $Report.KilledOutside) {
-        $lines += '  dump    : none (WER LocalDumps is not armed on this box - see docs/claude/build.md)'
+        $lines += "  dump    : $($Report.DumpNone)"
     }
     if ($Report.StdErrFound) {
         $note = if ($Report.StdErrMidLine) { ' (the file stops MID-LINE, so it died while writing)' } else { ' (the file ends on a complete line, so it died between writes)' }
@@ -448,6 +474,11 @@ record. The dump Windows wrote does not care: it is on disk, named after the
 exe, stamped with the moment it died. This finds the ones this run made and
 reads them.
 
+`-ExePaths` also decides whose crash it is (T4668): the dump folder is shared
+with the user's installed app and every other worker, so a dump is only this
+run's when it was taken of the exe this run uses. A name with no known path is
+not filtered.
+
 `-ExcludePaths` is the dumps a per-pid postmortem already reported, so the same
 crash is never printed twice.
 
@@ -469,16 +500,15 @@ function Write-GuiUnclaimedCrashDump {
         # WaitSeconds 0: this runs in teardown behind a per-pid sweep that has
         # already paid the wait, and a sweep that idles for 20s per exe on every
         # clean run would be a tax on the 99% case.
-        try { $dump = Find-WerCrashDump -ExeNames @($name) -Since $Since -WaitSeconds 0 } catch { $dump = $null }
+        $exe = ''
+        if ($ExePaths.ContainsKey($name)) { $exe = [string]$ExePaths[$name] }
+        try { $dump = Find-WerCrashDump -ExeNames @($name) -Since $Since -WaitSeconds 0 -ModulePath $exe -ExcludePaths $ExcludePaths } catch { $dump = $null }
         if (-not $dump) { continue }
-        if ($ExcludePaths -contains $dump.FullName) { continue }
 
         $lines = @()
         $lines += "GUI POSTMORTEM $name - a crash this run left behind that no launched pid accounts for"
         $lines += "  why     : it was not started through this harness (an auto-spawned app, or a child of one), so there is no exit code - but Windows kept the dump"
         $lines += "  dump    : $($dump.FullName)"
-        $exe = ''
-        if ($ExePaths.ContainsKey($name)) { $exe = [string]$ExePaths[$name] }
         $a = Get-GuiDumpAnalysis -DumpPath $dump.FullName -Exe $exe
         if ($a.Result) {
             $null = Write-CrashDumpStack -Result $a.Result -MaxFrames 14 -Writer { param($s) $script:GUIPM_SINK += $s }

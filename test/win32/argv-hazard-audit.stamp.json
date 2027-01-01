@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-31T20:23:46-08:00",
-    "commit":  "3768e58cc9",
+    "generated":  "2026-12-31T22:36:54-08:00",
+    "commit":  "cc429dd8c5",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/lib/CrashDump.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -81,7 +81,7 @@
                   "scripts/lib/CompilerCrash.ps1":  "3c0fd966fdd0fbb9daac57b22868ca7260351b812f6577b3dc43d0fedb83d09c",
                   "scripts/lib/CrashCatch.ps1":  "668b51cb8e72660a73bc014fb61d7a5e6970a79d7fae74edeaaaff8b2e553a96",
                   "scripts/lib/CrashDiag.ps1":  "2a4a5aa89744faabd1d178da50305b793249cd73d75d88c8f31b96e2a7a52e79",
-                  "scripts/lib/CrashDump.ps1":  "633427aa9ba1b300706b2281d962e91609f57eddf68918ad18ad3383b23fffe5",
+                  "scripts/lib/CrashDump.ps1":  "67841c42952bc6f87c50c8922ee33320a0d1c9786fd2807bd83430342b3badb4",
                   "scripts/lib/DataBreak.ps1":  "898bd493f7dc079577380d1f50ba8d05951ea5b0a4ba4d492e5e10515a7314bc",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
                   "scripts/lib/Duration.ps1":  "b9889f194a1af5fee4177fd4c87ea6f7d74be5bffac0828532b55ebaa1f4787c",
