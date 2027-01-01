@@ -7300,6 +7300,7 @@ $GuardTable = @(
         Covers = @(
             'test\win32\lib\FrameCapture.ps1',
             'test\win32\lib\SwitchExposure.ps1',
+            'test\win32\lib\SwitchInk.ps1',
             'test\win32\lib\SwitchFilm.ps1',
             'test\win32\lib\SwitchFilmLive.ps1',
             'test\win32\switch-exposure.ps1'

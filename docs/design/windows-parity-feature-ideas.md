@@ -1122,3 +1122,12 @@ as the digest that showed them.
 - Look inside a zip without unpacking it (an archive's name opens its file list in a side pane; read one file or drag it out)
 - Restore just the ones you need (Restore All lists saved workspaces with folders and a tick box each; unticked ones stay saved)
 - Two workspaces, one folder (opening a workspace on a folder already open in another says so and offers to switch there)
+
+## 2027-01-01
+
+- Say who is holding the file (a delete or build that fails on a file in use names the program holding it; one click goes there if it is in a pane)
+- Say who has the port (a server that can't start because its port is taken shows what is using it, with go to that pane or stop it after confirming)
+- Know it's a permissions problem (new angle on running one command elevated: the failed command itself says it needed administrator rights and offers it)
+- Hold Back to see where you've been (press and hold Back in a page pane for a list of visited pages, local files and websites together)
+- Say why a page didn't load (server not running, no network or a bad certificate, named in the page pane with the one thing to try)
+- The workspace you're about to open is ready (resting the pointer on a left-nav workspace readies its panes so the click shows a finished window)
