@@ -121,6 +121,7 @@ $Repo = (Resolve-Path $Repo).Path
 . (Join-Path $PSScriptRoot '..\test\win32\lib\PersistentState.ps1')
 . (Join-Path $PSScriptRoot 'lib\MachineLock.ps1')
 . (Join-Path $PSScriptRoot 'lib\InputDesktopExceptions.ps1')
+. (Join-Path $PSScriptRoot 'lib\GpuResets.ps1')
 
 function Resolve-ApScript {
     param([string]$Name)
@@ -247,6 +248,7 @@ $stateBefore = if ($NoStateCheck) { $null } else { Get-PersistentStateSnapshot }
 if (-not $env:GHOZTTY_ACCEPTANCE_RUN) { $env:GHOZTTY_ACCEPTANCE_RUN = [guid]::NewGuid().ToString('N') }
 
 $clock = [Diagnostics.Stopwatch]::StartNew()
+$runStart = Get-Date
 $results = Invoke-AcceptanceRun -Repo $Repo -Jobs $jobs -Width $Width -LogDir $LogDir -TimeoutSec $TimeoutSec -NoConfirm:$NoConfirm -FailFast:$FailFast -OnResult {
     param($r)
     $where = switch ($r.Class) { 'parallel' { "w$($r.Slot)" } default { $r.Class } }
@@ -254,6 +256,10 @@ $results = Invoke-AcceptanceRun -Repo $Repo -Jobs $jobs -Width $Width -LogDir $L
     "  [{0}{1}] {2,-8} {3}  ({4:N0}s)  {5}" -f $where, $phase, $r.Kind.ToUpper(), $r.Name, ($r.Ended - $r.Started).TotalSeconds, $r.Line
 }
 $clock.Stop()
+# T4680: a driver reset during the run is the machine's, not a script's, and a
+# script that survived one is still green; name it either way.
+$gpuError = $null
+$gpuResets = @(try { Join-GpuResetsToRuns -Events @(Get-GpuResetEvents -Since $runStart) -Runs $results } catch { $gpuError = "$_" })
 
 $final = @(Get-AcceptanceFinal -Results $results)
 $ranSeq = @($final | ForEach-Object { $_.Seq })
@@ -283,6 +289,8 @@ $summary = [pscustomobject]@{
     final = $final; runs = @($results | Select-Object Seq, Name, Class, Slot, Phase, Kind, Line, ExitCode,
             @{ n = 'Started'; e = { $_.Started.ToString('o') } }, @{ n = 'Ended'; e = { $_.Ended.ToString('o') } }, Log, ErrLog)
     scheduleViolations = $overlap
+    gpuResets = @($gpuResets | ForEach-Object { [pscustomobject]@{ time = $_.Time.ToString('o'); events = $_.Events; running = $_.Running } })
+    gpuResetsError = $gpuError
     stateCheck = $(if ($NoStateCheck) { 'skipped' } else { 'ran' })
     stateChanges = @($stateChanges | ForEach-Object { Format-PersistentStateChange $_ })
     concurrentFixtures = @($concurrent | ForEach-Object { Format-PersistentStateChange $_ })
@@ -294,6 +302,8 @@ foreach ($f in @($final | Where-Object { $_.ParallelSensitive })) {
     "PARALLEL-SENSITIVE {0}: {1} beside other scripts, {2} alone - add '# @parallel-unsafe' (or '# @timing-sensitive' if it measures time) to its header, or fix what it shares" -f $f.Name, $f.PoolKind, $f.AloneKind
 }
 foreach ($v in $overlap) { "SCHEDULE VIOLATION: $v" }
+foreach ($g in $gpuResets) { Format-GpuReset $g }
+if ($gpuError) { "GPU RESETS UNKNOWN: the System event log could not be read ($gpuError)" }
 if ($NoStateCheck) { "PERSISTENT STATE: not checked (-NoStateCheck)" }
 if ($userUpdate.Count -gt 0) {
     "PERSISTENT STATE USER UPDATE (not a test, does not fail the run): $($stateAttr.Reason)"

@@ -32,6 +32,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const gl_loader = @import("gl_loader.zig");
+const gl_trace = @import("gl_trace.zig");
 
 const log = std.log.scoped(.gl_robust);
 
@@ -301,6 +302,8 @@ pub const Created = struct {
 pub fn createContext(hdc: HDC) ?Created {
     if (comptime builtin.os.tag != .windows) return null;
     if (recovering()) return null;
+    gl_trace.begin(0, .context);
+    defer gl_trace.end(0, .context);
 
     const api = gl_loader.active();
     const plain = api.createContext(hdc) orelse return null;

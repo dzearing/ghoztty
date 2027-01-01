@@ -884,6 +884,26 @@ onexistent\ghoztty-agent.exe') } finally { $rk.Close() }
         ($r.Code -eq 0 -and (Test-Path (& $lMk 'lfree')) -and -not (Test-Path (& $lMk 'lown')) -and $r.Text -match 'ACCEPTANCE GREEN' -and
         $r.Text -notmatch 'NOT RUN \(-FailFast') ("exit=$($r.Code) free=$(Test-Path (& $lMk 'lfree')) lownRan=$(Test-Path (& $lMk 'lown')) :: $($r.Text)")
     Remove-Item -LiteralPath $lJson -Force -ErrorAction SilentlyContinue
+    # ---- M: driver resets are reported beside the scripts, never scored (T4680) --
+    . (Join-Path $RepoRoot 'scripts\lib\GpuResets.ps1')
+    $mAt = [datetime]'2026-12-31T18:45:03.952'
+    $mEv = { param($offsetMs, $id) [pscustomobject]@{ Time = $mAt.AddMilliseconds($offsetMs); Source = 'nvlddmkm'; Id = $id } }
+    $mRuns = @(
+        [pscustomobject]@{ Name = 'before.ps1'; Started = $mAt.AddSeconds(-60); Ended = $mAt.AddSeconds(-1) }
+        [pscustomobject]@{ Name = 'during.ps1'; Started = $mAt.AddSeconds(-30); Ended = $mAt.AddSeconds(30) }
+        [pscustomobject]@{ Name = 'beside.ps1'; Started = $mAt.AddSeconds(-5); Ended = $mAt.AddSeconds(5) }
+    )
+    $mOne = @(Join-GpuResetsToRuns -Events @((& $mEv 2 153), (& $mEv 0 13), (& $mEv 0 13)) -Runs $mRuns)
+    Check 'M1 the events of one reset are one row' ($mOne.Count -eq 1 -and ($mOne[0].Events -join ',') -eq 'nvlddmkm 13,nvlddmkm 153') "$($mOne.Count) row(s)"
+    Check 'M2 it names the scripts running then, not the one that had ended' (($mOne[0].Running -join ',') -eq 'during.ps1,beside.ps1') "$($mOne[0].Running -join ',')"
+    $mTwo = @(Join-GpuResetsToRuns -Events @((& $mEv 0 153), (& $mEv 50000 153)) -Runs $mRuns)
+    Check 'M3 a reset 50s later is its own row, between scripts' ($mTwo.Count -eq 2 -and @($mTwo[1].Running).Count -eq 0 -and (Format-GpuReset $mTwo[1]) -match 'between scripts$')
+    Check 'M4 the line gives UTC, the clock the app''s gpu trace uses' ((Format-GpuReset $mOne[0]) -match [regex]::Escape($mAt.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fff') + 'Z while during.ps1, beside.ps1 ran'))
+    Check 'M5 no events is no rows' (@(Join-GpuResetsToRuns -Events @() -Runs $mRuns).Count -eq 0)
+    Check 'M6 a window with no resets reads as none, not as an error' (@(Get-GpuResetEvents -Since ([datetime]'2001-01-01') -Until ([datetime]'2001-01-02')).Count -eq 0)
+    $mSum = Get-Content -Raw (Join-Path $fixLog 'runner\summary.json') | ConvertFrom-Json
+    Check 'M7 the runner looked, and its summary says so' ($mSum.PSObject.Properties.Name -contains 'gpuResets' -and $null -eq $mSum.gpuResetsError) "$($mSum.gpuResetsError)"
+
     foreach ($n in 'lown', 'lmine', 'lfree', 'lshare') {
         Remove-Item -LiteralPath (Join-Path $fake "test\win32\$n.ps1"), (& $lMk $n) -Force -ErrorAction SilentlyContinue
     }

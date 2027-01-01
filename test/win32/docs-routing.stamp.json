@@ -1,14 +1,14 @@
 {
     "guard":  "docs-routing",
     "script":  "test/win32/docs-routing.ps1",
-    "generated":  "2027-01-01T04:47:08-08:00",
-    "commit":  "4d5bcdff41",
+    "generated":  "2027-01-01T08:52:27-08:00",
+    "commit":  "3d74c61408",
     "uncommitted":  [
-                        "docs/claude/viewers.md"
+                        "docs/claude/build.md"
                     ],
     "files":  {
                   "CLAUDE.md":  "f87639aa4012c1a2c24d8b363967306999313a68a2c9f07f114711ed80bb80f0",
-                  "docs/claude/build.md":  "4030dcb825def93b623b9450485ef04f54bd4ea018a2ee44df6424f41cd1d112",
+                  "docs/claude/build.md":  "86f04e3cb09396a106d8afcc812bafb3405873a6712e6321184debb62cd66d71",
                   "docs/claude/cli.md":  "b3f829ac418685340e0bac84494b9986986f6c7424bc77f5dc16686c370e5314",
                   "docs/claude/linux.md":  "15fb460d0e53332ad0c4f0e68538577d11ee9704dd2e1ede182a6e7c1729383c",
                   "docs/claude/remote.md":  "41f8020b8fde2a0987be4a0da3d5f486029bdb3acf0dc1dedae6914e4a297369",

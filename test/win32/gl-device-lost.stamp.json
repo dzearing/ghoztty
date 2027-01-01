@@ -1,22 +1,24 @@
 {
     "guard":  "gl-device-lost",
     "script":  "test/win32/gl-device-lost.ps1",
-    "generated":  "2026-12-30T12:26:04-08:00",
-    "commit":  "1f5e81e4b6",
+    "generated":  "2027-01-01T09:43:44-08:00",
+    "commit":  "3d74c61408",
     "uncommitted":  [
                         "src/apprt/win32/WindowPresenter.zig",
                         "src/renderer/gl_robust.zig",
+                        "src/renderer/gl_trace.zig",
                         "src/renderer/OpenGL.zig",
                         "test/win32/gl-device-lost.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/WindowPresenter.zig":  "4e393d6463b99b3d1c4e961e32370ee919cbbd6521b203af4f86cc4bfa7d782a",
-                  "src/renderer/gl_robust.zig":  "d29e20e365982a924980d126b90221fe0aa7c7601644c05fcece5ca645fef836",
-                  "src/renderer/OpenGL.zig":  "f8c4f667b606daa23eae6f779b9682cb605de49dbad4153554b5e6cdfdadeb2a",
+                  "src/apprt/win32/WindowPresenter.zig":  "31400a2e564007f85a0915ad9f3db7e41e7a323158a5629ff4b7867c155cd6d1",
+                  "src/renderer/gl_robust.zig":  "cbe576e52fd7f0d4c0cbd256f187510c9c8c371bf7124c3d668daef26c46efa3",
+                  "src/renderer/gl_trace.zig":  "1a538b5ac232d3c8992e08ffa2b2cbffe37ff967b170981314cd2b8cb9063f14",
+                  "src/renderer/OpenGL.zig":  "de16d72b345788918bf2af8366f2e6244e6d2ae99693807a6797af405472805d",
                   "src/renderer/Thread.zig":  "01bfe5c33443cdb6936e98cdd66919787b720cd5fce5005a2123f3991e121186",
-                  "test/win32/gl-device-lost.ps1":  "3bc642b9b489fb8aaddb596f93d3b5dd5119559041cf1c9a77530b3d1cfa5bd2"
+                  "test/win32/gl-device-lost.ps1":  "b5162d8d802c0f7b9b047f7b4cee2e35aa6c9a81e4689345a1eed89cb19e501a"
               },
     "code":  {
-                 "test/win32/gl-device-lost.ps1":  "code1:88211603eeb24e95c065ecebd9a0cf55b72da295af2f4181eb1ee25d675b973e"
+                 "test/win32/gl-device-lost.ps1":  "code1:c1d8eb27e3ed688587480c868232fdd3882f9f07ea72f5a95b354c7f4044617e"
              }
 }

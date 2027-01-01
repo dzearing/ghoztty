@@ -5606,6 +5606,7 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\WindowPresenter.zig',
             'src\renderer\gl_robust.zig',
+            'src\renderer\gl_trace.zig',
             'src\renderer\OpenGL.zig',
             'src\renderer\Thread.zig',
             'test\win32\gl-device-lost.ps1'
@@ -6843,6 +6844,7 @@ $GuardTable = @(
         Covers = @(
             'scripts\acceptance-parallel.ps1',
             'scripts\lib\AcceptanceParallel.ps1',
+            'scripts\lib\GpuResets.ps1',
             # T3373: Stop-ApProcessTree moved here; section J proves it.
             'scripts\lib\ProcessTree.ps1',
             'scripts\lib\InputDesktopExceptions.ps1',

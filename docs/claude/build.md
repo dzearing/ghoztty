@@ -371,6 +371,30 @@ zig build -Dapp-runtime=win32 -Doptimize=Debug      # -> zig-out\bin\ghoztty.exe
   terminal bytes cross the wire.
 
 
+## Reading a graphics driver reset (T4680)
+
+A driver reset is not an app crash: the app stays up and rebuilds, Windows logs
+`nvlddmkm` 153 in the **System** log, and there is no dump. An app crash is in
+the **Application** log with a dump (`crash-catch.ps1`).
+
+On the first loss the app writes its last graphics calls to its log
+(`src/renderer/gl_trace.zig`, always on, one report per 10 s):
+
+```
+gpu trace: device lost (guilty) noticed by pane=7868952 at 2027-01-01T02:45:03.952Z marks=51 stalled=1
+gpu trace: first stall pane=3279332 op=finish began=2027-01-01T02:45:01.900Z ms=2041
+```
+
+`first stall` is the call that hung and the pane it was drawing; `noticed by` is
+only whoever asked first. `stalled=0` means no call of ours hung for long, which
+points away from our drawing. The times are UTC, as in the System log's XML.
+
+`acceptance-parallel.ps1` prints `GPU RESET ...` with the scripts that were
+running, and keeps it in `summary.json`. It never fails a run.
+
+To stage one: `GHOZTTY_GL_SIMULATE_RESET_STALL_MS` with
+`GHOZTTY_GL_SIMULATE_RESET_AFTER` (Debug builds; `gl-device-lost.ps1` arm I).
+
 ## What is installed on this box, and how to clear it
 
 `scripts\ghoztty-cleanup.ps1` (T1188) is the inventory. Run it before any claim

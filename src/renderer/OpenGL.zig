@@ -15,6 +15,7 @@ const low_power = @import("low_power.zig");
 const storage_trim = @import("storage_trim.zig");
 const gl_loader = @import("gl_loader.zig");
 const gl_robust = @import("gl_robust.zig");
+const gl_trace = @import("gl_trace.zig");
 const gl_comp_present = @import("gl_comp_present.zig");
 const comp_overlay = @import("comp_overlay.zig");
 const build_config = @import("../build_config.zig");
@@ -651,6 +652,13 @@ pub fn traceStage(self: *const OpenGL, comptime what: []const u8) void {
         return;
     }
     self.rt_surface.traceStage(what);
+    gl_trace.stage(self.traceId(), what);
+    if (comptime std.mem.eql(u8, what, "finish-begin")) sim.stall(&self.device);
+}
+
+/// This pane on the GPU flight recorder (T4680).
+fn traceId(self: *const OpenGL) u32 {
+    return gl_trace.paneId(self.rt_surface.hwnd);
 }
 
 const ResizeFix = enum { off, rebind, twice, verify };
@@ -874,6 +882,7 @@ pub fn drawFrameEnd(self: *OpenGL) void {
             if (perf.now()) |end| swap_ns = end.since(start);
         }
 
+        gl_trace.end(self.traceId(), .present);
         // T1690: once per presented frame, ask whether the device is still
         // there. Only where this thread has the context current — the reset
         // status belongs to the context, not to the process.
@@ -942,6 +951,12 @@ const sim = struct {
     var reset_after: ?u64 = null;
     var rebuild_failures: u32 = 0;
     var settle_ms: ?u64 = null;
+    /// T4680: the first loss is preceded by a `glFinish` this long, the shape
+    /// of a hung GPU. Process-wide, so exactly one pane is the one that hung.
+    var stall_ms: ?u64 = null;
+    /// This renderer thread's pane hung, so its next check reports the loss:
+    /// its n-th frame may be a repeat, which has no `glFinish` to hang in.
+    threadlocal var stalled: bool = false;
     /// Process-wide (not per pane): rebuilds still to report GL_OUT_OF_MEMORY.
     var rebuild_oom: u32 = 0;
     /// Process-wide: rebuilds still to see a late driver fault.
@@ -957,6 +972,19 @@ const sim = struct {
         return true;
     }
 
+    fn stall(d: *const DeviceState) void {
+        if (comptime !build_config.is_debug) return;
+        load();
+        if (d.lost or d.simulated or d.frames == 0) return;
+        lock.lock();
+        const ms = stall_ms orelse 0;
+        stall_ms = null;
+        lock.unlock();
+        if (ms == 0) return;
+        std.Thread.sleep(ms * std.time.ns_per_ms);
+        stalled = true;
+    }
+
     fn load() void {
         if (comptime !build_config.is_debug) return;
         lock.lock();
@@ -967,6 +995,7 @@ const sim = struct {
         if (envInt("GHOZTTY_GL_SIMULATE_REBUILD_FAILURES")) |k|
             rebuild_failures = @intCast(@min(k, 1000));
         settle_ms = envInt("GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS");
+        stall_ms = envInt("GHOZTTY_GL_SIMULATE_RESET_STALL_MS");
         if (envInt("GHOZTTY_GL_SIMULATE_REBUILD_OOM")) |k|
             rebuild_oom = @intCast(@min(k, 1000));
         if (envInt("GHOZTTY_GL_SIMULATE_LATE_FAULT")) |k|
@@ -1000,7 +1029,7 @@ fn checkDevice(self: *OpenGL) void {
     if (comptime build_config.is_debug) {
         sim.load();
         if (!self.device.simulated) if (sim.reset_after) |n| {
-            if (self.device.frames >= n) {
+            if (self.device.frames >= n or sim.stalled) {
                 self.device.simulated = true;
                 // With a settle knob the simulated loss is the driver's
                 // (`guilty`), so it waits out the floor as well (T4040).
@@ -1125,7 +1154,8 @@ fn markLost(self: *OpenGL, why: []const u8, report: bool, loss: gl_robust.ResetS
         if (report) l.reportLost();
     }
 
-    log.warn("graphics device lost ({s}); rebuilding this pane's renderer", .{why});
+    log.warn("graphics device lost ({s}); rebuilding this pane's renderer pane={d}", .{ why, self.traceId() });
+    if (report) gl_trace.report(self.traceId(), why);
 }
 
 /// The new context came up but the renderer could not rebuild its resources
@@ -1774,6 +1804,8 @@ fn compInit(self: *OpenGL, width: usize, height: usize) void {
     );
     // T2515: composed by alpha in a translucent window, as the WGL pane is.
     const premultiplied = self.rt_surface.windowTranslucent();
+    gl_trace.begin(self.traceId(), .chain);
+    defer gl_trace.end(self.traceId(), .chain);
     p.* = gl_comp_present.Presenter.init(hwnd, @intCast(width), @intCast(height), in_tree, premultiplied) catch |err| {
         self.alloc.destroy(p);
         const f = gl_comp_present.Presenter.lastFailure();
@@ -1994,6 +2026,8 @@ pub fn dropReleasedFrameRefs(self: *const OpenGL, target: Target, pipeline: Pipe
 /// draws in full and records a new one.
 pub fn hiddenTargetsReleased(self: *OpenGL, hidden: bool) void {
     self.last_target = null;
+    if (comptime apprt.runtime == apprt.win32) gl_trace.begin(self.traceId(), .release);
+    defer if (comptime apprt.runtime == apprt.win32) gl_trace.end(self.traceId(), .release);
     // T2975: the composition path's GL->D3D staging texture is window-sized
     // too, and nothing reads it between frames. `begin` rebuilds the texture
     // on the first frame back.

@@ -593,6 +593,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2891. unset = a rebuild is discarded only on a real GL_OUT_OF_MEMORY or a reset reported by the new context (OpenGL.rebuildFault); gl-device-lost.ps1 arms A-E run it that way, and C4 asserts no healthy rebuild is discarded."
         },
+        "GHOZTTY_GL_SIMULATE_RESET_STALL_MS": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "T4680. Debug builds only: one pane's glFinish hangs this long, once per process, and the loss follows. unset = no call is ever held; gl-device-lost.ps1 arms A-H run it that way, and C6 asserts a healthy device writes no gpu trace."
+        },
         "GHOZTTY_GL_SIMULATE_LATE_FAULT": {
             "class": "fault",
             "unset": "shipped-elsewhere",

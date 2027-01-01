@@ -44,6 +44,7 @@ const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const gl_loader = @import("../../renderer/gl_loader.zig");
 const gl_robust = @import("../../renderer/gl_robust.zig");
+const gl_trace = @import("../../renderer/gl_trace.zig");
 const core = @import("../../renderer/gl_window_presenter.zig");
 const Surface = @import("Surface.zig");
 const Window = @import("Window.zig");
@@ -1085,7 +1086,9 @@ fn threadMain(self: *WindowPresenter) void {
         if (dev.lost) continue;
         pace.hold();
         if (self.stop.load(.acquire)) break;
+        gl_trace.begin(gl_trace.paneId(self.hwnd), .compose);
         self.compose(l.gl, hdc, l.read_fbo);
+        gl_trace.end(gl_trace.paneId(self.hwnd), .compose);
         pace.composed();
 
         // Once per compose, like the renderer's once per frame: is the
@@ -1097,7 +1100,10 @@ fn threadMain(self: *WindowPresenter) void {
         };
         if (!dev.lost) if (l.gl.resetStatus) |get| {
             const status = gl_robust.ResetStatus.fromGl(get());
-            if (status.lost()) dev.markLost(@tagName(status), status);
+            if (status.lost()) {
+                dev.markLost(@tagName(status), status);
+                gl_trace.report(gl_trace.paneId(self.hwnd), @tagName(status));
+            }
         };
     }
 }

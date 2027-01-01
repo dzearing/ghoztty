@@ -36,6 +36,8 @@
 #   GHOZTTY_GL_SIMULATE_LATE_FAULT=<k>        the first k rebuilds see a driver
 #                                             fault on their first frame (T4040,
 #                                             arm G)
+#   GHOZTTY_GL_SIMULATE_RESET_STALL_MS=<ms>   one pane's glFinish hangs this long
+#                                             before the loss (T4680, arm I)
 # Only the DETECTION is simulated. The rebuild is the shipping one: the live
 # context is really deleted and a new one really created, so what the capture
 # proves is that a pane draws from a brand-new context.
@@ -80,8 +82,8 @@ $savedRebuildFailures = $env:GHOZTTY_GL_SIMULATE_REBUILD_FAILURES
 # or the presenter they test is never made.
 $presenterKnobs = 'GHOZTTY_WINDOW_PRESENTER', 'GHOZTTY_PRESENTER_PROBE', 'GHOZTTY_GL_SIMULATE_PRESENTER_RESET_AFTER', 'GHOZTTY_COMP_PRESENT'
 $savedPresenterKnobs = @{}
-# Arm F's and G's knobs (T2891, T4040): unset everywhere but F and G.
-$t2891Knobs = 'GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS', 'GHOZTTY_GL_SIMULATE_REBUILD_OOM', 'GHOZTTY_GL_SIMULATE_LATE_FAULT'
+# Arm F's, G's and I's knobs (T2891, T4040, T4680): unset everywhere else.
+$t2891Knobs = 'GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS', 'GHOZTTY_GL_SIMULATE_REBUILD_OOM', 'GHOZTTY_GL_SIMULATE_LATE_FAULT', 'GHOZTTY_GL_SIMULATE_RESET_STALL_MS'
 $savedT2891Knobs = @{}
 foreach ($k in $t2891Knobs) {
     $savedT2891Knobs[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
@@ -131,6 +133,24 @@ function Wait-Log($path, $pattern, $timeoutMs) {
         Start-Sleep -Milliseconds 200
     }
     return $false
+}
+
+# Wait for a line a pane only writes once it has drawn a few frames. An idle
+# window on a busy machine may not draw its next frame for a long time (T4680:
+# arms A, D, H and I each went red that way), so type into every pane listed
+# until the line is there.
+# Only for the staged LOSS. Recovery is waited for without typing, so a pane that
+# comes back only once someone types still fails.
+function Wait-LogDrawing($path, $pattern, $timeoutMs) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt $timeoutMs) {
+        if (Wait-Log $path $pattern 1000) { return $true }
+        $ids = [regex]::Matches((& $Exe +list --json 2>$null | Out-String), '"id"\s*:\s*"([0-9A-Fa-f-]{36})"')
+        foreach ($id in @($ids | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)) {
+            & $Exe +send-keys "--target=$id" 'echo draw-t4680' Enter 2>$null | Out-Null
+        }
+    }
+    return ((Read-Text $path) -match $pattern)
 }
 
 function Wait-LogCount($path, $pattern, $count, $timeoutMs) {
@@ -210,10 +230,10 @@ function Test-PresenterRebuild($Arm, $Label, $LostLine, $PaneLostLine, $R, $G, $
     $err = $Arm.Err
     Assert "${Label}1 the pane hands its frames to the window presenter" `
         (Wait-Log $err 'terminal pane hands its frames to the window presenter robust=true' 10000)
-    Assert "${Label}2 the presenter heard of the loss" (Wait-Log $err $LostLine 20000)
+    Assert "${Label}2 the presenter heard of the loss" (Wait-LogDrawing $err $LostLine 20000)
     Assert "${Label}3 it rebuilt its own context first, into generation 2" `
         (Wait-Log $err 'window presenter rebuilt its context after 1 attempt\(s\) generation=2 robust=true' 20000)
-    Assert "${Label}4 the pane's context went with it" (Wait-Log $err $PaneLostLine 20000)
+    Assert "${Label}4 the pane's context went with it" (Wait-LogDrawing $err $PaneLostLine 20000)
     Assert "${Label}5 and the pane rejoined the presenter's new group" `
         (Wait-Log $err 'pane renderer rejoined the window presenter generation=2' 20000)
 
@@ -241,10 +261,17 @@ function Test-PresenterRebuild($Arm, $Label, $LostLine, $PaneLostLine, $R, $G, $
     $tinted = @($centers | Where-Object { Test-HexNear $_ $R $G $B })
     Assert "${Label}10 after the rebuild the presenter's back buffer shows the pane's tint ($($centers.Count) centers probed)" `
         ($tinted.Count -gt 0)
-    $created = ([regex]::Matches($text, 'window presenter created hwnd=')).Count
+    # Against the presenters that were LOST, not every one made: an idle window
+    # on a busy machine may never draw the frame its simulated loss waits for
+    # (T4680: 1 run in 6, with or without that change).
+    # Each loss is given its rebuild time; an extra rebuild still fails.
+    $lostN = ([regex]::Matches((Read-Text $err), 'window presenter: graphics device lost')).Count
+    [void](Wait-LogCount $err 'window presenter rebuilt its context after' $lostN 30000)
+    $text = Read-Text $err
+    $lostN = ([regex]::Matches($text, 'window presenter: graphics device lost')).Count
     $rebuilt = ([regex]::Matches($text, 'window presenter rebuilt its context after')).Count
-    Assert "${Label}11 one rebuild per presenter, not one per report ($rebuilt rebuilt, $created presenters)" `
-        ($created -gt 0 -and $rebuilt -eq $created)
+    Assert "${Label}11 one rebuild per lost presenter, not one per report ($rebuilt rebuilt, $lostN lost)" `
+        ($lostN -gt 0 -and $rebuilt -eq $lostN)
     Assert "${Label}12 no pane fell back to presenting itself" ($text -notmatch 'this pane presents itself')
     Assert "${Label}13 no OpenGL errors or failed draws after the rebuild" `
         ($after.Length -gt 0 -and $after -notmatch 'error\(opengl\)' -and $after -notmatch 'error drawing err=')
@@ -262,7 +289,7 @@ try {
     Assert "A1 contexts are created robust on this driver" `
         (Wait-Log $a.Err 'GL context created robust=true' 10000)
     Assert "A2 the simulated loss was detected" `
-        (Wait-Log $a.Err 'graphics device lost \(simulated' 20000)
+        (Wait-LogDrawing $a.Err 'graphics device lost \(simulated' 20000)
     Assert "A3 and the device was rebuilt on the first attempt" `
         (Wait-Log $a.Err 'graphics device rebuilt after 1 attempt\(s\)' 20000)
 
@@ -304,7 +331,7 @@ try {
     Assert "B0 the arm's window came up" ($b.Top -ne [IntPtr]::Zero -and $null -ne $b.Win)
 
     Assert "B1 the loss was detected" `
-        (Wait-Log $b.Err 'graphics device lost \(simulated' 20000)
+        (Wait-LogDrawing $b.Err 'graphics device lost \(simulated' 20000)
     $textB = ''
     $rebuiltB = Wait-Log $b.Err 'graphics device rebuilt after 4 attempt\(s\)' 30000
     $textB = Read-Text $b.Err
@@ -343,6 +370,7 @@ try {
         ($textC -notmatch 'still resetting' -and $textC -notmatch 'not usable yet')
     Assert "C5 and no driver fault discarded a healthy context (T4040)" `
         ($textC -notmatch 'the driver reported a fault')
+    Assert "C6 and no GPU trace was written (T4680)" ($textC -notmatch 'gpu trace:')
 
     # ========================================================================
     "== F: a reset still in progress is waited out; an out-of-memory rebuild is discarded (T2891)"
@@ -358,7 +386,7 @@ try {
     Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_FAILURES -ErrorAction SilentlyContinue
     $f = Start-Arm 'f' '#406020'
     Assert "F0 the arm's window came up" ($f.Top -ne [IntPtr]::Zero -and $null -ne $f.Win)
-    Assert "F1 the loss was detected" (Wait-Log $f.Err 'graphics device lost \(simulated' 20000)
+    Assert "F1 the loss was detected" (Wait-LogDrawing $f.Err 'graphics device lost \(simulated' 20000)
     Assert "F2 the rebuild waited while the driver still reported the reset" `
         (Wait-Log $f.Err 'graphics device is still resetting \(guilty\); waiting for the driver' 20000)
     $rebuiltF = Wait-Log $f.Err 'graphics device rebuilt after 2 attempt\(s\) robust=true rebuilds=2' 30000
@@ -376,6 +404,8 @@ try {
     if (-not $rebuiltF) { Write-Host "  F recovery trace: $([regex]::Matches($textF, 'graphics device (?:lost|rebuild attempt|rebuilt after|reset completed)[^\r\n]+').Value -join ' | ')" }
     Assert "F6 and the retry rebuilt it (observed: $([regex]::Matches($textF, 'graphics device rebuilt after [^\r\n]+').Value -join '; '))" $rebuiltF
     Assert "F7 the app stayed up throughout" ($f.App.Process -and -not $f.App.Process.HasExited)
+    # The target is the second pane to lose its device: have it draw that loss.
+    [void](Wait-LogDrawing $f.Err 'graphics device lost \(simulated[\s\S]*graphics device lost \(simulated' 20000)
     $fTargetRebuilt = Wait-LogCount $f.Err 'graphics device rebuilt after' ([Math]::Max(2, $f.RebuildsBeforeTarget + 1)) 30000
     & $Exe +send-keys "--target=$($f.Target)" 'echo rebuilt-t2891' Enter 2>$null | Out-Null
     $shotF = if ($fTargetRebuilt) { Wait-Capture $f.Target } else { $null }
@@ -422,7 +452,7 @@ try {
         '--macos-pane-glass=false', '--title=t4676-h') -StdErr $hErr
     $hTop = Wait-TestWindow -ProcessId $hApp.Pid -Class 'GhozttyWindow' -TimeoutMs 30000
     Assert 'H0 the loss was published before opening the next window' `
-        (Wait-Log $hErr 'graphics device lost \(simulated' 20000)
+        (Wait-LogDrawing $hErr 'graphics device lost \(simulated' 20000)
     $hClock = [System.Diagnostics.Stopwatch]::StartNew()
     $refusal = (& $Exe +new-window '--target=lostHnew' 2>&1 | ForEach-Object { $_.ToString() } | Out-String)
     $hClock.Stop()
@@ -462,7 +492,7 @@ try {
     Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_OOM -ErrorAction SilentlyContinue
     $g = Start-Arm 'g' '#604020'
     Assert "G0 the arm's window came up" ($g.Top -ne [IntPtr]::Zero -and $null -ne $g.Win)
-    Assert "G1 the loss was detected" (Wait-Log $g.Err 'graphics device lost \(simulated' 20000)
+    Assert "G1 the loss was detected" (Wait-LogDrawing $g.Err 'graphics device lost \(simulated' 20000)
     Assert "G2 the rebuild waited although the dead context read complete at once" `
         (Wait-Log $g.Err 'graphics device is still resetting \(guilty\); waiting for the driver' 20000)
     Assert "G3 the late driver fault discarded the rebuilt context" `
@@ -481,6 +511,8 @@ try {
         ($iFirst -ge 0 -and $iFault -gt $iFirst -and $iWaitAgain -gt $iFault)
     Assert "G6 and the context was rebuilt again" $rebuiltG
     Assert "G7 the app stayed up throughout" ($g.App.Process -and -not $g.App.Process.HasExited)
+    # The target is the second pane to lose its device: have it draw that loss.
+    [void](Wait-LogDrawing $g.Err 'graphics device lost \(simulated[\s\S]*graphics device lost \(simulated' 20000)
     $gTargetRebuilt = Wait-LogCount $g.Err 'graphics device rebuilt after' ([Math]::Max(3, $g.RebuildsBeforeTarget + 1)) 40000
     & $Exe +send-keys "--target=$($g.Target)" 'echo rebuilt-t4040' Enter 2>$null | Out-Null
     $shotG = if ($gTargetRebuilt) { Wait-Capture $g.Target } else { $null }
@@ -494,6 +526,54 @@ try {
     }
     Remove-Item env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS -ErrorAction SilentlyContinue
     Remove-Item env:GHOZTTY_GL_SIMULATE_LATE_FAULT -ErrorAction SilentlyContinue
+
+    # ========================================================================
+    "== I: a lost device says which pane and which graphics call hung (T4680)"
+    # ========================================================================
+    # The 2026-12-30 resets: two logs ending in "graphics device lost (guilty)"
+    # with no time and no pane on any line before it. Here one pane's glFinish
+    # hangs for 1.2s and the device is then lost; the report has to name that
+    # pane and that call, not just whoever noticed.
+    # The hang is what loses the device; the frame count never gets there. One
+    # window only: making a second one's GL context is a slow call of its own,
+    # and would overlap the hang.
+    $env:GHOZTTY_GL_SIMULATE_RESET_AFTER = '1000000'
+    $env:GHOZTTY_GL_SIMULATE_RESET_STALL_MS = '1200'
+    Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_FAILURES -ErrorAction SilentlyContinue
+    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
+    $iDir = Join-Path $root 'i'
+    New-Item -ItemType Directory -Force $iDir | Out-Null
+    $env:LOCALAPPDATA = $iDir
+    $iErr = Join-Path $iDir 'stderr.txt'
+    $i = [pscustomobject]@{ Err = $iErr; App = (Start-OnTestDesktop -Exe $Exe -Arguments @(
+                '--config-default-files=false', '--session-persistence=false',
+                '--macos-pane-glass=false', '--title=t4680-i') -StdErr $iErr) }
+    $iTop = Wait-TestWindow -ProcessId $i.App.Pid -Class 'GhozttyWindow' -TimeoutMs 30000
+    Assert "I0 the arm's window came up" ($iTop -ne [IntPtr]::Zero)
+    Assert "I1 the loss wrote a trace" (Wait-LogDrawing $i.Err 'gpu trace: -?\d+us pane=\d+ finish begin' 20000)
+    $textI = Read-Text $i.Err
+    $lostI = [regex]::Match($textI, 'graphics device lost \(simulated[^\r\n]* pane=(\d+)')
+    $headI = [regex]::Match($textI, 'gpu trace: device lost \(simulated[^)]*\)\) noticed by pane=(\d+) at (\d{4}-\d\d-\d\dT[\d:.]+Z) marks=(\d+) stalled=(\d+)')
+    $firstI = [regex]::Match($textI, 'gpu trace: first stall pane=(\d+) op=(\w+) began=(\S+) ms=(\d+)')
+    $hung = $lostI.Groups[1].Value
+    Assert "I2 it is headed by the loss, the pane that noticed and a UTC time ($($headI.Value))" `
+        ($headI.Success -and $headI.Groups[1].Value -eq $hung)
+    Assert "I3 the time is now, to the minute, so it lines up with the System event log" `
+        ($headI.Success -and [math]::Abs(([datetimeoffset]::Parse($headI.Groups[2].Value, [cultureinfo]::InvariantCulture) - [datetimeoffset]::UtcNow).TotalSeconds) -lt 60)
+    Assert "I4 the first stall is the hung pane's glFinish ($($firstI.Value))" `
+        ($firstI.Success -and $firstI.Groups[1].Value -eq $hung -and $firstI.Groups[2].Value -eq 'finish')
+    Assert "I5 timed at no less than the hang (1200 ms)" ($firstI.Success -and [int]$firstI.Groups[4].Value -ge 1200)
+    Assert "I6 the pane number is a real pane window's, as the rest of the log names it" `
+        ($hung -and $textI -match "pane grid last row hwnd=$hung\b")
+    $marksI = @([regex]::Matches($textI, 'gpu trace: (-?\d+)us pane=(\d+) (\w+) (begin|end)') | ForEach-Object { $_.Value })
+    Assert "I7 the lead-up ends at the call that hung ($($marksI.Count) marks; last: $($marksI | Select-Object -Last 1))" `
+        ($marksI.Count -gt 1 -and $marksI[-1] -eq "gpu trace: 0us pane=$hung finish begin")
+    Assert "I8 and shows what that pane did before it" `
+        (@($marksI | Where-Object { $_ -match "pane=$hung (chain|present) end" }).Count -gt 0)
+    $rebuiltI = Wait-Log $i.Err 'graphics device rebuilt after 1 attempt\(s\)' 20000
+    Assert "I9 the pane was rebuilt and the app stayed up" `
+        ($rebuiltI -and $i.App.Process -and -not $i.App.Process.HasExited)
+    Remove-Item env:GHOZTTY_GL_SIMULATE_RESET_STALL_MS -ErrorAction SilentlyContinue
 
     # ========================================================================
     # The window presenter path (T2616). A reset is lost for the whole share
@@ -542,7 +622,10 @@ try {
     $env:LOCALAPPDATA = $savedLocalAppData
     Remove-TestDesktop
     [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
-    Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+    # A red run keeps its app logs: the failed line alone cannot say which pane
+    # never drew (T4680).
+    if ($script:failures -gt 0) { "  app logs kept: $root" }
+    else { Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue }
 }
 
 # --- stamp (T783) ----------------------------------------------------------
@@ -553,4 +636,4 @@ if ($script:failures -eq 0) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'gl-device-lost' -MinPass 79
+Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'gl-device-lost' -MinPass 90

@@ -237,7 +237,11 @@ if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
 }
 # A red run keeps the app's log: a setup crash (T4506) is read from the
 # renderer's device-lost lines just before it, which die with $tmp otherwise.
-if ($script:failures -gt 0 -and $script:errlog -and (Test-Path $script:errlog)) {
+# So does a green run that met a driver reset: its gpu trace names the call that
+# hung (T4680; the 2027-01-01 09:44 reset was passed over and its log deleted).
+$hadReset = $script:errlog -and (Test-Path $script:errlog) -and
+    (Select-String -LiteralPath $script:errlog -Pattern 'gpu trace: device lost' -Quiet)
+if (($script:failures -gt 0 -or $hadReset) -and $script:errlog -and (Test-Path $script:errlog)) {
     $keep = Join-Path $env:TEMP "t2332-app-stderr-$PID.log"
     Copy-Item $script:errlog $keep -Force
     "  (app log kept: $keep)"
