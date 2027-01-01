@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-31T16:00:37-08:00",
-    "commit":  "051671aff8",
+    "generated":  "2026-12-31T17:52:37-08:00",
+    "commit":  "67e06020b5",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/agent-handoff-convert.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -25,6 +25,7 @@
                   "test/win32/agent-autostart.ps1":  "b8a48f7105cfb62727fca90f7405a45d6e25341087a4bfe9d8eea07cb7aa4254",
                   "test/win32/agent-first-answer.ps1":  "9c9f092829b9334f23e2bbd700cd98339d2946cce8757548fa9a32b5191e9a3d",
                   "test/win32/agent-handoff.ps1":  "3b32838bb5afbd267d1553046ce0f0f280546f2e9e08a6f0a4223f7698f8c5a9",
+                  "test/win32/agent-handoff-convert.ps1":  "f3065a92458f7cfdd656c5a66853998add3c277d37e51e616181030d85b559e2",
                   "test/win32/agent-handoff-rename.ps1":  "e92bac83fcbde3a3ae3a134ee6227ebfabe1ecfe84b69027c9ed2439ade6d06e",
                   "test/win32/agent-instance-lineage.ps1":  "97c4b128791a30ffd7be840ba0e016a3e488ca08ba58163171ea72db463d5053",
                   "test/win32/agent-integrations.ps1":  "83a64caae3c160ac0b1224111f829b6e01ebec90dc610b808c75da8512215f89",

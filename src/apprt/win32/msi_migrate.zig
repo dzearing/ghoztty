@@ -75,7 +75,7 @@ pub const env_var = "GHOZTTY_MSI_MIGRATE";
 pub const code_seam_var = "GHOZTTY_MSI_MIGRATE_FORCE_CODE";
 
 /// The suffix step 2 gives a moved-aside MSI file, before the pid.
-pub const aside_marker = ".msi-old-";
+pub const aside_marker = layout.msi_aside_marker;
 
 /// The shipping product's UpgradeCode (build-msi.sh). A Debug build refuses
 /// any product registered under it.
@@ -168,7 +168,7 @@ pub fn isLeftover(name: []const u8) bool {
 /// finish, so the start finishes it (`finishAtStart`). Holds the product's
 /// display name on its first line and the version on its second: the name is
 /// gone from Windows Installer by then, and the identity is built from it.
-pub const pending_file = "msi-migrate.pending";
+pub const pending_file = layout.msi_pending_file;
 
 pub const Pending = struct { product_name: []const u8, version: []const u8 };
 

@@ -4615,6 +4615,23 @@ $GuardTable = @(
             'src\apprt\win32\update_apply.zig'
         )
     },
+    # The handoff across the FIRST conversion to a versioned install (T4666):
+    # both converters put the root launcher at the running agent's old name, so
+    # what each leaves in the root is half of what the agent reads.
+    [pscustomobject]@{
+        Name   = 'agent-handoff-convert'
+        Script = 'test\win32\agent-handoff-convert.ps1'
+        Stamp  = 'test\win32\agent-handoff-convert.stamp.json'
+        Covers = @(
+            'test\win32\agent-handoff-convert.ps1',
+            'src\remote\agent\handoff.zig',
+            'src\apprt\win32\msi_migrate.zig',
+            'src\apprt\win32\portable_migrate.zig',
+            'src\apprt\win32\update_sbs.zig',
+            'src\apprt\win32\sbs_layout.zig',
+            'src\apprt\win32\sbs_launcher_main.zig'
+        )
+    },
     # The agent-upgrade DECISION as the user meets it (T147/T125/T907), and the
     # row T1037 exists because of: the policy grew a whole new arm when the agent
     # learned to replace itself, four of this harness's assertions became wrong

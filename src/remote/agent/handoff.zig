@@ -227,6 +227,76 @@ fn activeSibling(alloc: Allocator, buf: []u8, running: update_sbs.RunningFrom) ?
     return activatedPath(alloc, buf, running, bytes);
 }
 
+/// The one answer to "which binary would we hand off to?", asked at every
+/// check and AGAIN just before GO, so a conversion or an update that was taken
+/// back in between is never followed.
+///
+/// `exe` is the path we were launched from, `current_leaf` the name our image
+/// carries now (see `candidateFor`). The result is in `buf`.
+fn resolveCandidate(alloc: Allocator, buf: []u8, exe: []const u8, current_leaf: ?[]const u8) ?[]const u8 {
+    if (update_sbs.runningFrom(exe)) |running| return activeSibling(alloc, buf, running);
+
+    const replaced = candidateFor(exe, current_leaf, fileExists) orelse return null;
+    const root = std.fs.path.dirnameWindows(replaced) orelse return null;
+    return convertedPayload(alloc, buf, root) catch |err| switch (err) {
+        // Still a flat install: the file at our old name IS the new build -
+        // unless only the MSI conversion makes our kind of name, in which case
+        // whatever is there is not a build to run.
+        error.NotConverted => {
+            if (isMsiAside(current_leaf orelse leafName(exe))) return null;
+            return std.fmt.bufPrint(buf, "{s}", .{replaced}) catch null;
+        },
+        error.NotReady => null,
+    };
+}
+
+/// The activated agent of a flat root that became side-by-side under us
+/// (T4666). Both converters (`msi_migrate.zig`, `portable_migrate.zig`) move
+/// our image aside and put the stable LAUNCHER at its name, so the file there
+/// must never be the successor: it would wait on the real agent for that
+/// agent's whole life, and a rollback would end the launcher and not the agent.
+///
+/// `NotReady` until the conversion can no longer be taken back: every root
+/// image is placed and the MSI half has dropped its pending marker. Unlike the
+/// launcher, which must start something, an unreadable `current.json` is an
+/// answer of "not now" here, never a guess.
+fn convertedPayload(alloc: Allocator, buf: []u8, root: []const u8) error{ NotConverted, NotReady }![]const u8 {
+    var dir = std.fs.cwd().openDir(root, .{}) catch return error.NotReady;
+    defer dir.close();
+    const bytes = dir.readFileAlloc(alloc, layout.current_file, layout.max_current_bytes) catch |err| switch (err) {
+        error.FileNotFound => return error.NotConverted,
+        else => return error.NotReady,
+    };
+    defer alloc.free(bytes);
+    const version = layout.parseCurrent(alloc, bytes) orelse return error.NotReady;
+    defer alloc.free(version);
+
+    for (update_sbs.root_images) |img| dir.access(img.root_name, .{}) catch return error.NotReady;
+    if (dir.access(layout.msi_pending_file, .{})) |_| {
+        return error.NotReady;
+    } else |err| if (err != error.FileNotFound) return error.NotReady;
+
+    const path = update_sbs.payloadImagePath(buf, root, version, "ghoztty-agent.exe") catch return error.NotReady;
+    return if (fileExists(path)) path else error.NotReady;
+}
+
+fn fileExists(path: []const u8) bool {
+    std.fs.cwd().access(path, .{}) catch return false;
+    return true;
+}
+
+/// `path` without a trailing `<marker><digits>`, or null when it has none.
+fn stripDigitSuffix(path: []const u8, marker: []const u8) ?[]const u8 {
+    const head = std.mem.trimRight(u8, path, "0123456789");
+    if (head.len == path.len or head.len <= marker.len) return null;
+    if (!std.ascii.endsWithIgnoreCase(head, marker)) return null;
+    return head[0 .. head.len - marker.len];
+}
+
+fn isMsiAside(leaf: []const u8) bool {
+    return stripDigitSuffix(leaf, layout.msi_aside_marker) != null;
+}
+
 /// Strip the backup suffix a flat install's delivery leaves on the RUNNING agent's image.
 ///
 /// A running exe cannot be deleted or overwritten on Windows, so
@@ -245,13 +315,12 @@ pub fn stripBackupSuffix(path: []const u8) []const u8 {
     // write the new build at the canonical path. This is how EVERY release box
     // takes an update, and before T3251 it was not recognised at all, so a
     // handoff-capable agent never once replaced itself after an in-app update.
-    if (std.mem.lastIndexOf(u8, path, ".old-")) |at| {
-        const digits = path[at + ".old-".len ..];
-        if (digits.len > 0 and at > 0) {
-            for (digits) |c| {
-                if (!std.ascii.isDigit(c)) break;
-            } else return path[0..at];
-        }
+    //
+    // The portable conversion leaves the same shape and the MSI conversion its
+    // own (T4666); there the file now at the old name is the launcher, which is
+    // `resolveCandidate`'s to know.
+    for ([_][]const u8{ ".old-", layout.msi_aside_marker }) |marker| {
+        if (stripDigitSuffix(path, marker)) |original| return original;
     }
 
     const marker = ".bak";
@@ -575,12 +644,8 @@ const win = struct {
         fn tick(self: *SupervisorImpl) void {
             const exe = internal_os.self_exe.productExePathAlloc(self.alloc) catch return;
             defer self.alloc.free(exe);
-            const running = update_sbs.runningFrom(exe);
             var buf_path: [std.fs.max_path_bytes]u8 = undefined;
-            const candidate = if (running) |sbs|
-                activeSibling(self.alloc, &buf_path, sbs) orelse return
-            else
-                candidateFor(exe, currentImageLeaf(&buf_path), fileExists) orelse return;
+            const candidate = candidateNow(self.alloc, &buf_path, exe) orelse return;
 
             const stamp = self.candidateStamp(candidate) orelse return;
 
@@ -604,7 +669,7 @@ const win = struct {
                         );
                         return;
                     };
-                    if (self.perform(candidate, stamp, running) == .deferred) return;
+                    if (self.perform(exe, candidate, stamp) == .deferred) return;
                     if (self.probed) |*p| {
                         p.failures += 1;
                         if (p.failures >= max_attempts_per_build) log.warn(
@@ -614,6 +679,11 @@ const win = struct {
                     }
                 },
             }
+        }
+
+        fn candidateNow(alloc: Allocator, buf: []u8, exe: []const u8) ?[]const u8 {
+            var leaf_buf: [1024]u8 = undefined;
+            return resolveCandidate(alloc, buf, exe, currentImageLeaf(&leaf_buf));
         }
 
         /// Cache successful probes only. A sharing violation during an update
@@ -649,9 +719,9 @@ const win = struct {
         /// against the successor and must not consume its retry budget.
         fn perform(
             self: *SupervisorImpl,
+            exe: []const u8,
             candidate: []const u8,
             stamp: []const u8,
-            running: ?update_sbs.RunningFrom,
         ) enum { failed, deferred } {
             var arena_state = std.heap.ArenaAllocator.init(self.alloc);
             defer arena_state.deinit();
@@ -751,13 +821,11 @@ const win = struct {
 
             // A rollback or another update may have landed during startup.
             // Giving up now still leaves every session with its original owner.
-            if (running) |sbs| {
-                var buf: [std.fs.max_path_bytes]u8 = undefined;
-                const active = activeSibling(arena, &buf, sbs);
-                if (active == null or !std.mem.eql(u8, active.?, candidate)) {
-                    log.warn("handoff aborted: the successor is no longer the active version", .{});
-                    return .deferred;
-                }
+            var again_buf: [std.fs.max_path_bytes]u8 = undefined;
+            const again = candidateNow(arena, &again_buf, exe) orelse "";
+            if (!std.mem.eql(u8, again, candidate)) {
+                log.warn("handoff aborted: the successor is no longer the active version", .{});
+                return .deferred;
             }
 
             io.writeAll(go_line) catch |err| {
@@ -810,11 +878,6 @@ const win = struct {
         try out.append(arena, '"');
         try out.appendSlice(arena, arg);
         try out.append(arena, '"');
-    }
-
-    fn fileExists(path: []const u8) bool {
-        std.fs.cwd().access(path, .{}) catch return false;
-        return true;
     }
 
     fn intervalMs(alloc: Allocator) u64 {
@@ -1076,6 +1139,60 @@ test "T4646: unchanged, rolled back, malformed and unsafe pointers never trigger
         "{\"version\":\"1.61/../other\"}",
         "{",
     }) |bytes| try testing.expect(activatedPath(testing.allocator, &buf, running, bytes) == null);
+}
+
+test "T4666: a flat image moved aside by a conversion follows the activated payload, never the launcher" {
+    if (!is_windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    defer testing.allocator.free(root);
+    const exe = try std.fs.path.join(testing.allocator, &.{ root, "ghoztty-agent.exe" });
+    defer testing.allocator.free(exe);
+    const payload = try std.fs.path.join(testing.allocator, &.{ root, "app-1.61.0", "ghoztty-agent.exe" });
+    defer testing.allocator.free(payload);
+
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const H = struct {
+        fn ask(b: []u8, path: []const u8, leaf: ?[]const u8) ?[]const u8 {
+            return resolveCandidate(testing.allocator, b, path, leaf);
+        }
+    };
+    const msi = "ghoztty-agent.exe.msi-old-4242";
+    const portable = "ghoztty-agent.exe.old-4242";
+
+    // A plain flat update: the file at our old name is the new build. The MSI
+    // conversion's name without a converted root is a rollback in progress.
+    try tmp.dir.writeFile(.{ .sub_path = "ghoztty-agent.exe", .data = "x" });
+    try testing.expectEqualStrings(exe, H.ask(&buf, exe, portable).?);
+    try testing.expect(H.ask(&buf, exe, msi) == null);
+
+    // Converted, but not every root image is placed: it can still be undone.
+    try tmp.dir.makeDir("app-1.61.0");
+    try tmp.dir.writeFile(.{ .sub_path = "app-1.61.0/ghoztty-agent.exe", .data = "x" });
+    try tmp.dir.writeFile(.{ .sub_path = "current.json", .data = "{\"version\":\"1.61.0\"}" });
+    for ([_][]const u8{ msi, portable }) |leaf| try testing.expect(H.ask(&buf, exe, leaf) == null);
+
+    // Placed, and the MSI half has still to finish.
+    for (update_sbs.root_images) |img| try tmp.dir.writeFile(.{ .sub_path = img.root_name, .data = "x" });
+    try tmp.dir.writeFile(.{ .sub_path = layout.msi_pending_file, .data = "x" });
+    for ([_][]const u8{ msi, portable }) |leaf| try testing.expect(H.ask(&buf, exe, leaf) == null);
+
+    // Committed.
+    try tmp.dir.deleteFile(layout.msi_pending_file);
+    for ([_][]const u8{ msi, portable, "GHOZTTY-AGENT.EXE.MSI-OLD-7" }) |leaf|
+        try testing.expectEqualStrings(payload, H.ask(&buf, exe, leaf).?);
+
+    // Put back under our own name, or moved by somebody else: not evidence.
+    for ([_]?[]const u8{ "ghoztty-agent.exe", "ghoztty-agent.exe.msi-old-", "ghoztty-agent.exe.msi-old-x", null }) |leaf|
+        try testing.expect(H.ask(&buf, exe, leaf) == null);
+
+    // An unusable pointer, or a payload that is not there, never falls back to
+    // the launcher at our old name.
+    for ([_][]const u8{ "{", "{\"version\":\"1.62.0\"}" }) |bytes| {
+        try tmp.dir.writeFile(.{ .sub_path = "current.json", .data = bytes });
+        for ([_][]const u8{ msi, portable }) |leaf| try testing.expect(H.ask(&buf, exe, leaf) == null);
+    }
 }
 
 test "candidatePath: only a renamed image has a newer build beside it" {

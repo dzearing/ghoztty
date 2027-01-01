@@ -909,8 +909,19 @@ closed. The handoff contract:
   reads the install root's `current.json` and checks only the activated, strictly
   newer sibling's `ghoztty-agent.exe` (T4646). A staged folder alone is not an
   update. Both routes still check the build stamp and the live session mix.
+  The FIRST conversion of a flat root to a versioned one is the third route
+  (T4666): both converters rename the running agent aside (`.msi-old-<pid>`,
+  `.old-<pid>`) and put the stable LAUNCHER at its name. A renamed flat agent
+  whose root holds `current.json` therefore follows `app-<v>\ghoztty-agent.exe`,
+  never the file at its old name, and only once every root image is placed and
+  `msi-migrate.pending` is gone - until then the conversion can be taken back.
+  The same question is asked again just before `GO`.
   The candidate's `--build-mode` must also report the same endpoint family:
   a Debug agent must never take the release single-instance guard or vice versa.
+- **After `GO` the successor waits for the guard, whatever the kill says**
+  (T4666). `TerminateProcess` refuses a predecessor that is already exiting
+  while its mutex still exists; giving up there left no agent at all. It waits
+  up to 5 s and proceeds only by winning the guard, so never two daemons.
 - **A local app can ask for a check, not a restart** (T4646). With both original
   handoff capabilities and `agent_handoff_request` negotiated, `HANDOFF` (0x2e)
   on the local control channel wakes the same supervisor. No path, version or
@@ -964,6 +975,8 @@ closed. The handoff contract:
   it, D the rollback, E the lazy drain). F uses a second Debug build with an
   older stamp, no force flag, and a five-minute poll interval. It must adopt the
   activated version (not a newer staged folder) within a minute of the flip.
+  `test\win32\agent-handoff-convert.ps1` runs both real converters under a live
+  older agent: rollback, unfinished placement, app closed, app asking, drain.
 
 Design + status: `docs/design/session-persistence.md`.
 

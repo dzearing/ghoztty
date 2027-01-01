@@ -36,6 +36,15 @@ pub const current_file = "current.json";
 /// The prefix every version folder carries.
 pub const app_dir_prefix = "app-";
 
+/// The suffix the MSI conversion gives a root file it moves aside, before the
+/// pid (`msi_migrate.zig`). Here because the session agent, which must not
+/// pull in the converter, recognises its own image by it (T4666).
+pub const msi_aside_marker = ".msi-old-";
+
+/// Present beside `current.json` from the moment the MSI product is retired
+/// until the root is fully placed (`msi_migrate.zig` step 4).
+pub const msi_pending_file = "msi-migrate.pending";
+
 /// Cap on `current.json`. It holds one short field; anything larger is not
 /// ours and is treated as absent rather than parsed.
 pub const max_current_bytes: usize = 4096;

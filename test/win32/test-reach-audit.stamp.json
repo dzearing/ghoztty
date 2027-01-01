@@ -1,16 +1,11 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-12-31T16:23:36-08:00",
-    "commit":  "051671aff8",
+    "generated":  "2026-12-31T17:42:51-08:00",
+    "commit":  "67e06020b5",
     "uncommitted":  [
-                        "src/apprt/win32.zig",
-                        "src/apprt/win32/restore_handoff_gate.zig",
-                        "src/apprt/win32/restore_handoff_gate_test.zig",
-                        "src/apprt/win32/viewer_controller_hold.zig",
-                        "src/apprt/win32/viewer_reveal_wait.zig",
-                        "src/apprt/win32/ViewerPane.zig",
-                        "src/apprt/win32/window_pane_handoff.zig"
+                        "src/apprt/win32/msi_migrate.zig",
+                        "src/apprt/win32/sbs_layout.zig"
                     ],
     "files":  {
                   "src/apprt/win32.zig":  "22e6028bdc76af3f4391c1c029fed4698680daa0251d448817ed16a4d2c46488",
@@ -271,7 +266,7 @@
                   "src/apprt/win32/move_image.zig":  "bbfb803ca0bc7098aa270afeff78f88c429bce7ef104228abdb384b9598af27e",
                   "src/apprt/win32/MoveUndo.zig":  "453b797337e1167ed0935e1ccb6202eef5e29b923dbe0bedd98ae7c2a926d1e9",
                   "src/apprt/win32/msg_timer.zig":  "0c115068ebfa45350c3db85c4350e2d9f3a19353b3e378217f90daee787bf4ce",
-                  "src/apprt/win32/msi_migrate.zig":  "e185c6b692c3c7d224fa29c0dfb3ad35abc1dda388fbb26fdba898d61efdec27",
+                  "src/apprt/win32/msi_migrate.zig":  "e48d4ec3c6e48274532f6f26d5f25b4adae80a9fb3998e6a99967adb9ed5d93b",
                   "src/apprt/win32/new_tab_shell.zig":  "0ce08329e3ce909e9bfbe6519577511a35378e5737e65d42e365510ae80a0637",
                   "src/apprt/win32/NewProcessDialog.zig":  "435253bb3cfe8940e6d811db2094cf12ab283ab13821bf419df2d5b66bb7771d",
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
@@ -410,7 +405,7 @@
                   "src/apprt/win32/RuntimeIntegration.zig":  "7204e96380cabe6bb265f69d26817f5c5360ae2aef99acd6ac0d2517d69165a3",
                   "src/apprt/win32/sample_gate.zig":  "5984ec3f9f607c5437c4c49cd5e26defda53e10205fa17e19f40d10d81fb1080",
                   "src/apprt/win32/sbs_launcher_main.zig":  "c04acebd1c2cc2359dadbc219d5b5f83749e3fb268a327ff8f3b20109b13f2af",
-                  "src/apprt/win32/sbs_layout.zig":  "acb3ff19fc02ce9eac06f67d280d3217427d7f9c01d0212c48a42a5c8e93288a",
+                  "src/apprt/win32/sbs_layout.zig":  "0eab6ca8177e0c7d1b159d4146b6bda99228c22e6f659e150c82a5b0de04620a",
                   "src/apprt/win32/screen_capture.zig":  "607dc7af49664c1d481275c89183a0a2a88ff1d5b84070afab7339bcf6b05d62",
                   "src/apprt/win32/Scrollbar.zig":  "33d5c3c46fb8b05e266ed29ac9b3110f7504d69e658f9ea6f6c0d07976dd6c60",
                   "src/apprt/win32/session_disconnect.zig":  "48e500d2b9b46d62ba035fa218d792e4a6047d35065952cb3428ebc0c40db025",

@@ -701,8 +701,9 @@ pub const heartbeat_interval_ms: u64 = 10_000;
 /// beats — generous enough for a paging stall, far below human patience).
 pub const heartbeat_stale_after_ms: i64 = 45_000;
 /// Post-kill guard re-acquisition: attempts × delay (the OS frees the
-/// mutex/flock with the dying process; 1s total is ample).
-const takeover_retry_attempts = 5;
+/// mutex/flock with the dying process). Usually the first attempt wins; 5s
+/// because a handoff successor that gives up here leaves no agent (T4666).
+const takeover_retry_attempts = 25;
 const takeover_retry_delay_ms = 200;
 
 /// Result of the best-effort "does this PID still name a ghoztty-agent?"
@@ -818,6 +819,7 @@ pub fn acquireWithTakeover(alloc: Allocator, instance: Instance, force: bool) Ac
 pub const Probes = struct {
     checkPidImage: *const fn (i32) ImageCheck = checkPidImage,
     pidRole: *const fn (Allocator, i32) ?Role = pidRole,
+    killPid: *const fn (i32) anyerror!void = killPid,
 };
 
 /// Take `role`'s guard (the flock at `lock_path` on POSIX; the role's named
@@ -894,9 +896,12 @@ pub fn takeoverAt(
                 "ghoztty-agent: single-instance: {s} holder pid {d} is {s} (heartbeat {d}ms old); killing it and taking over\n",
                 .{ instance.role.label(), holder_hb.pid, if (force) "being force-replaced" else "unresponsive", holder_hb.age_ms },
             );
-            killPid(holder_hb.pid) catch |err| {
-                std.debug.print("ghoztty-agent: single-instance: kill of pid {d} failed ({s}); yielding\n", .{ holder_hb.pid, @errorName(err) });
-                return error.AlreadyRunning;
+            probes.killPid(holder_hb.pid) catch |err| {
+                // Not proof that it stays: a predecessor that just said GO is
+                // refused here while it exits, with the guard not yet gone.
+                // Yielding then left NO agent at all (T4666). Wait as after a
+                // kill; only winning the guard ever lets us on.
+                std.debug.print("ghoztty-agent: single-instance: kill of pid {d} failed ({s}); waiting for its guard\n", .{ holder_hb.pid, @errorName(err) });
             };
             // The OS releases the mutex/flock as the holder dies — give it a
             // few beats, then insist on actually WINNING the guard.
@@ -912,7 +917,7 @@ pub fn takeoverAt(
                 }
             }
             std.debug.print(
-                "ghoztty-agent: single-instance: guard still held {d}ms after killing pid {d}; yielding — never two daemons\n",
+                "ghoztty-agent: single-instance: guard still held {d}ms after replacing pid {d}; yielding — never two daemons\n",
                 .{ takeover_retry_attempts * takeover_retry_delay_ms, holder_hb.pid },
             );
             return error.AlreadyRunning;
@@ -2039,4 +2044,40 @@ test "takeover: the same role is still replaced — forced, and when stuck" {
         ));
         try std.testing.expect(live.alive());
     }
+}
+
+test "takeover: a holder already exiting cannot be killed, and its guard is still taken (T4666)" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    var fx = try TakeoverFixture.init(alloc);
+    defer fx.deinit();
+
+    // A handoff's predecessor: told GO, on its way out, mutex not yet gone.
+    // TerminateProcess refuses such a process.
+    const Exiting = struct {
+        var guard: ?Guard = null;
+        var goes = true;
+        fn kill(_: i32) anyerror!void {
+            if (goes) if (guard) |*g| {
+                g.release();
+                guard = null;
+            };
+            return error.TerminateFailed;
+        }
+    };
+    var key_buf: [32]u8 = undefined;
+    const inst: Instance = .{ .role = .listen_pipe, .key = try std.fmt.bufPrint(&key_buf, "t4666-{d}", .{currentPid()}) };
+    const probes: Probes = .{ .checkPidImage = claimAgentImage, .killPid = Exiting.kill };
+    const hb_loc: HeartbeatLocation = .{ .path = fx.hb, .is_default = true };
+    try writeHeartbeat(fx.hb, inst.role);
+
+    Exiting.guard = try acquire(alloc, inst);
+    var g = try takeoverAt(alloc, inst, true, null, hb_loc, probes);
+    g.release();
+
+    // One that really stays is never joined by a second daemon.
+    Exiting.goes = false;
+    Exiting.guard = try acquire(alloc, inst);
+    defer if (Exiting.guard) |*held| held.release();
+    try std.testing.expectError(error.AlreadyRunning, takeoverAt(alloc, inst, true, null, hb_loc, probes));
 }

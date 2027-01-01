@@ -1,13 +1,13 @@
 {
     "guard":  "sbs-apply",
     "script":  "test/win32/sbs-apply.ps1",
-    "generated":  "2026-12-25T06:15:19-08:00",
-    "commit":  "45b190d294",
+    "generated":  "2026-12-31T17:00:48-08:00",
+    "commit":  "67e06020b5",
     "uncommitted":  [
-                        "src/apprt/win32/update_sbs.zig"
+                        "src/apprt/win32/sbs_layout.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/sbs_layout.zig":  "acb3ff19fc02ce9eac06f67d280d3217427d7f9c01d0212c48a42a5c8e93288a",
+                  "src/apprt/win32/sbs_layout.zig":  "0eab6ca8177e0c7d1b159d4146b6bda99228c22e6f659e150c82a5b0de04620a",
                   "src/apprt/win32/update_sbs.zig":  "ae2310701120037fa3558a0c46fbad07ccd7c5c07b817f1122c78102a5a5e2ec",
                   "test/win32/sbs-apply.ps1":  "f9863068381583975e8726b7f4cadfbbcb0281665d14388380aba224e11df8eb"
               },
