@@ -1,0 +1,21 @@
+{
+    "guard":  "viewer-html-back",
+    "script":  "test/win32/viewer-html-back.ps1",
+    "generated":  "2027-01-01T05:38:53-08:00",
+    "commit":  "4d5bcdff41",
+    "uncommitted":  [
+                        "src/apprt/win32/viewer_html_history.zig",
+                        "src/apprt/win32/viewer_pane_html.zig",
+                        "src/apprt/win32/viewer_pane_links.zig",
+                        "test/win32/viewer-html-back.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/viewer_html_history.zig":  "0c309c103fd8831be20fcc5981ae086c4339be5839e8564e86e25975f050c441",
+                  "src/apprt/win32/viewer_pane_html.zig":  "fdf091d8d62b4322b18125c615c01997d83e83dcfb2c76c7726d29f753b8de65",
+                  "src/apprt/win32/viewer_pane_links.zig":  "b57f16b4e7dfe0729c31f9adb707a000265dafa2d2b8da1ad0f74d9f1ffbea4d",
+                  "test/win32/viewer-html-back.ps1":  "1a39df2c26766265fa9b65336cf3c78c20735029471cea143c1625756df624e8"
+              },
+    "code":  {
+                 "test/win32/viewer-html-back.ps1":  "code1:de518b82530956fc83cf2db2335d12125940d96b2db5b6a81bebbc2071780752"
+             }
+}

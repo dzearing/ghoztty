@@ -861,6 +861,10 @@ test {
     // in a rendered page can seek (T1580), same no-OS-imports deal.
     _ = @import("win32/viewer_range.zig");
 
+    // Pure win32 viewer history rules - which local page Back may return to,
+    // and with what read access (T4674), same no-OS-imports deal.
+    _ = @import("win32/viewer_html_history.zig");
+
     // Pure win32 git-diff viewer logic — the `git-status:`/`git-diff:` spec,
     // the git invocations it shapes, the `-z` output parsing and the
     // `window.__viewer` diff calls (T463), same no-OS-imports deal.

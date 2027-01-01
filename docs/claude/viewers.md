@@ -101,6 +101,14 @@ ghoztty +close --target=doc
   page-host response is `Cache-Control: no-store`, which is what lets a plain
   in-place reload still show the bytes now on disk. Acceptance:
   `test/win32/viewer-html.ps1`.
+
+  **Going to a website drops the grant; Back brings it back** (T4674). The
+  website must not be able to read the disk, so the pane keeps a separate
+  record of the page URLs it has shown and the directory each was served from
+  (`viewer_html_history.zig`). Only a Back or Forward onto one of those exact
+  URLs restores a grant, always the original one; a link, a script or a
+  redirect to the page host gets a 404. Acceptance:
+  `test/win32/viewer-html-back.ps1`.
 - **Images** (`.png`, `.apng`, `.jpg`/`.jpeg`/`.jpe`/`.jfif`, `.gif`, `.webp`,
   `.avif`, `.heic`/`.heif`, `.tif`/`.tiff`, `.bmp`, `.ico`, `.icns`, `.svg`):
   shown as a **picture**, zoomable and pannable, not as bytes. The list is

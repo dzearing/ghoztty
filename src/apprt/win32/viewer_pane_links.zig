@@ -124,6 +124,10 @@ pub fn onNavigationStarting(
     const uri = std.unicode.utf16LeToUtf8Alloc(p.alloc, std.mem.span(raw)) catch return com.S_OK;
     defer p.alloc.free(uri);
 
+    // Before any branch and in every mode: Back onto a local page needs its read
+    // grant before its first request goes out (T4674).
+    self.html_history.navigationStarting(p.alloc, uri, navKind(a), a.isRedirected(), a.navigationId());
+
     // The document the navigation is LEAVING, which is what tells a hop inside
     // a live page's own site from one out of it (T825). `Source` still names
     // the committed page here: `SourceChanged` fires after this event, not

@@ -161,6 +161,11 @@ pub const performLinkMenuAction = pane_links.performLinkMenuAction;
 pub const shellExecuteArgs = pane_links.shellExecuteArgs;
 pub const subscribeNavigationStarting = pane_links.subscribeNavigationStarting;
 
+const pane_html = @import("viewer_pane_html.zig");
+const syncHtmlGrant = pane_html.syncHtmlGrant;
+const servePageResource = pane_html.servePageResource;
+const syncCommittedPage = pane_html.syncCommittedPage;
+
 // (end of split modules)
 
 /// Window class for a viewer pane's host window. Registered once by
@@ -1099,6 +1104,10 @@ html_root: ?[]u8 = null,
 /// silently shows nothing.
 html_url: ?[:0]u8 = null,
 
+/// The local pages Back and Forward may return to, each with its own grant
+/// (T4674): `html_root` is gone once the pane is on a website.
+html_history: @import("viewer_html_history.zig") = .{},
+
 /// Whether the html pane is showing the TEMPLATE's error card instead of its
 /// page, because the file could not be read when the navigation was issued
 /// (T601). Cleared by every navigation that finds the file again.
@@ -1370,6 +1379,7 @@ fn deinitRest(self: *ViewerPane, alloc: Allocator) void {
     if (self.resources_dir) |d| alloc.free(d);
     if (self.html_root) |d| alloc.free(d);
     if (self.html_url) |u| alloc.free(u);
+    self.html_history.deinit(alloc);
     self.title = null;
     self.location = null;
     self.home_location = null;
@@ -1889,6 +1899,7 @@ pub fn navigate(self: *ViewerPane, alloc: Allocator, requested: []const u8) Allo
             self.file_location = copy;
         } else |_| {}
     }
+    self.html_history.disarm(alloc);
     self.syncHtmlGrant(alloc);
 
     // Name the pane NOW, from the location alone. A website's real title
@@ -1915,76 +1926,6 @@ pub fn navigate(self: *ViewerPane, alloc: Allocator, requested: []const u8) Allo
     self.syncDiffPoll();
 }
 
-/// Re-derive the read grant and the page URL a rendered `.html` file loads
-/// from (T601), for a navigation the PANE issued — an open, the address bar,
-/// Home, a session restore. Every one of those names a file outright, so the
-/// grant is re-derived from it; a navigation the PAGE issued is handled by
-/// `syncCommitted`, which keeps the grant it was given.
-///
-/// Non-fatal throughout: a pane that cannot build a page URL falls back to the
-/// template and its error card, which says which file and why, rather than
-/// leaving a blank pane behind a silent failure.
-fn syncHtmlGrant(self: *ViewerPane, alloc: Allocator) void {
-    if (self.html_root) |d| alloc.free(d);
-    if (self.html_url) |u| alloc.free(u);
-    self.html_root = null;
-    self.html_url = null;
-    self.html_fallback = false;
-    if (self.mode != .html) return;
-
-    const path = self.file_path orelse {
-        self.html_fallback = true;
-        return;
-    };
-    // Resolved against the process cwd when it is not already absolute: the
-    // grant is a prefix check, and a relative root would match nothing the
-    // page asks for. The CLI resolves `--view=` paths already, so this is the
-    // belt for a location that reached the pane another way.
-    const abs = std.fs.path.resolve(alloc, &.{path}) catch {
-        self.html_fallback = true;
-        return;
-    };
-    errdefer alloc.free(abs);
-
-    const dir = content.baseDirectory(abs) orelse {
-        alloc.free(abs);
-        self.html_fallback = true;
-        return;
-    };
-    const root = alloc.dupe(u8, dir) catch {
-        alloc.free(abs);
-        self.html_fallback = true;
-        return;
-    };
-    const url = content.pageUrlFor(alloc, root, abs) catch null;
-    alloc.free(abs);
-    self.html_root = root;
-    self.html_url = url orelse {
-        self.html_fallback = true;
-        return;
-    };
-    // A file that is not there has no page to load, and the resource handler's
-    // 404 would surface as Chromium's own error page. Answer with the pane's
-    // card instead, which names the file (`applyNavigation` reads this).
-    self.html_fallback = !isReadableFile(path);
-    // The pane STATES its grant. This is the only place the decision is made,
-    // and the acceptance harness runs on a background desktop where nothing can
-    // see a rendered page — so what proves an `.html` file is being rendered
-    // rather than shown as source is this line plus the resource requests that
-    // follow it, both of which only a page load can produce.
-    log.info("viewer html pane={s} page={s} root={s} fallback={}", .{
-        self.paneId(),
-        self.html_url orelse "",
-        root,
-        self.html_fallback,
-    });
-}
-
-fn isReadableFile(path: []const u8) bool {
-    const stat = std.fs.cwd().statFile(path) catch return false;
-    return stat.kind == .file;
-}
-
 /// Point the live-reload watcher at wherever the pane now IS (T391).
 ///
 /// Driven off `navigate` alone, because `navigate` is the only thing that
@@ -1996,7 +1937,7 @@ fn isReadableFile(path: []const u8) bool {
 /// by name within a directory, so an atomic save arrives as a notification for
 /// the same basename rather than orphaning the watch (see `viewer_watcher`).
 /// There is no equivalent of `reloadNeedsRearm` to drive from the reload path.
-fn syncWatcher(self: *ViewerPane, alloc: Allocator) void {
+pub fn syncWatcher(self: *ViewerPane, alloc: Allocator) void {
     self.watcher.stop();
     // A document read still out belongs to where the pane WAS (T3224): its
     // completion must not reach the page that replaces it.
@@ -3694,6 +3635,7 @@ fn onNavigationCompleted(
     // also not a page `+reload` may re-render into, which is why the flag is
     // set AFTER this check and for both modes (T390).
     if (args) |a| if (!a.isSuccess()) {
+        self.html_history.navigationFailed(p.alloc, a.navigationId());
         log.warn(
             "viewer navigation did not complete (status={?d}); no content injected",
             .{a.webErrorStatus()},
@@ -4313,7 +4255,7 @@ fn onWebResourceRequested(
     // through to the bundled-assets tier — a page asking for `viewer.css` must
     // get its own or nothing, never ours.
     if (content.pageRequestPath(&path_buf, uri)) |rel| {
-        self.servePageResource(env, a, alloc, req, rel);
+        self.servePageResource(env, a, alloc, req, uri, rel);
         return com.S_OK;
     }
 
@@ -4344,7 +4286,7 @@ fn onWebResourceRequested(
 /// Answer `job` from the resource worker, or - when the request cannot be
 /// parked (no window yet, a refused deferral) - right here, as every request
 /// was answered before T3245.
-fn serveJob(
+pub fn serveJob(
     self: *ViewerPane,
     env: *iface.ICoreWebView2Environment,
     a: *iface.ICoreWebView2WebResourceRequestedEventArgs,
@@ -4413,21 +4355,8 @@ fn answerResource(
 }
 
 const ok_reason = std.unicode.utf8ToUtf16LeStringLiteral("OK");
-const not_found_reason = std.unicode.utf8ToUtf16LeStringLiteral("Not Found");
+pub const not_found_reason = std.unicode.utf8ToUtf16LeStringLiteral("Not Found");
 
-/// Answer one request a rendered `.html` page made (T601), from the pane's read
-/// grant and nothing else.
-///
-/// One tier, not three: `candidateUnder` against `html_root`, which is exactly
-/// the "the file's own directory, recursively" grant Mac passes to
-/// `loadFileURL(allowingReadAccessTo:)`. A page reaching UP out of its folder
-/// (`../shared/app.css`) is refused, which is the documented cost of a
-/// narrow-by-default grant: widening one later is easy, taking one back is not.
-///
-/// Every answer is `no-store`. A local page is edited and re-saved while it is
-/// on screen, so a cached response is a wrong answer that looks exactly like a
-/// right one — and it is what lets a plain in-place reload (which keeps the
-/// reader's scroll) still show the bytes now on disk.
 /// Answer the image pane's request for its own picture (T1183) — the viewed
 /// file, straight off disk, with the MIME type its extension names.
 ///
@@ -4563,30 +4492,6 @@ fn answerImageWith(
     self.respondStream(env, a, alloc, stream, "image/bmp", 200, ok_reason, .no_store, "");
 }
 
-fn servePageResource(
-    self: *ViewerPane,
-    env: *iface.ICoreWebView2Environment,
-    a: *iface.ICoreWebView2WebResourceRequestedEventArgs,
-    alloc: Allocator,
-    req: *iface.ICoreWebView2WebResourceRequest,
-    rel: []const u8,
-) void {
-    const root = self.html_root orelse {
-        // No grant means no page: a request on this host with nothing behind it
-        // is a stale load from a pane that has since moved on.
-        self.respond(env, a, alloc, "", "text/plain", 404, not_found_reason, .no_store);
-        return;
-    };
-    var range_buf: [256]u8 = undefined;
-    const range = requestRange(req, &range_buf);
-    const job = ViewerResourceServe.makeJob(alloc, .page, rel, range) orelse {
-        self.respond(env, a, alloc, "", "text/plain", 404, not_found_reason, .no_store);
-        return;
-    };
-    job.addCandidate(content.candidateUnder(alloc, root, rel) catch null);
-    self.serveJob(env, a, alloc, job);
-}
-
 /// A finished page resource job's response (T601/T1580). Every answer is
 /// `no-store` (see `servePageResource`).
 fn answerPageResource(
@@ -4666,10 +4571,14 @@ const range_not_satisfiable_reason = std.unicode.utf8ToUtf16LeStringLiteral("Ran
 /// The request's `Range` header as UTF-8 in `buf`, or null when it carries
 /// none. One that does not fit is treated as absent: the whole file is always
 /// a correct answer, just not a seekable one.
-fn requestRange(req: *iface.ICoreWebView2WebResourceRequest, buf: []u8) ?[]const u8 {
+pub fn requestRange(req: *iface.ICoreWebView2WebResourceRequest, buf: []u8) ?[]const u8 {
+    return requestHeader(req, std.unicode.utf8ToUtf16LeStringLiteral("Range"), buf);
+}
+
+pub fn requestHeader(req: *iface.ICoreWebView2WebResourceRequest, name: [*:0]const u16, buf: []u8) ?[]const u8 {
     const hdrs = req.headers() orelse return null;
     defer hdrs.release();
-    const raw = hdrs.valueRaw(std.unicode.utf8ToUtf16LeStringLiteral("Range")) orelse return null;
+    const raw = hdrs.valueRaw(name) orelse return null;
     defer w32.CoTaskMemFree(@ptrCast(raw));
     const n = utf16_text.toUtf8AllOrNothing(buf, std.mem.span(raw));
     if (n == 0) return null;
@@ -4724,7 +4633,7 @@ pub fn takeIfFile(self: *ViewerPane, alloc: Allocator, candidate: ?[]u8) ?[]u8 {
 /// no error anywhere.
 const Caching = enum { default, no_store };
 
-fn respond(
+pub fn respond(
     self: *ViewerPane,
     env: *iface.ICoreWebView2Environment,
     args: *iface.ICoreWebView2WebResourceRequestedEventArgs,
@@ -4928,7 +4837,7 @@ pub fn setGlassBackdrop(self: *ViewerPane, spec: ?pane_elevation.GlassBackdrop) 
 /// Assign the content mode, keeping the web view's background in step when
 /// that moves the page on or off the sheet (a website opened from a
 /// markdown pane keeps its own white).
-fn setMode(self: *ViewerPane, m: content.Mode) void {
+pub fn setMode(self: *ViewerPane, m: content.Mode) void {
     const was = self.drawsOnGlass();
     self.mode = m;
     // A template page is named by its file and wears the kind glyph (T4275,
@@ -8224,7 +8133,7 @@ pub fn focusAddressBar(self: *ViewerPane) bool {
 
 /// What the address field should read for where the pane is now, pushed to
 /// the bar (which ignores it while the user is typing).
-fn pushAddress(self: *ViewerPane) void {
+pub fn pushAddress(self: *ViewerPane) void {
     const nav = self.nav orelse return;
     var buf: [std.fs.max_path_bytes]u8 = undefined;
     nav.setAddress(viewer_nav.addressText(&buf, self.location));
@@ -8329,7 +8238,7 @@ fn diffStyle(self: *ViewerPane, alloc: Allocator) viewer_diff.Style {
 /// paints. A change of PRESENCE re-lays the strip (three buttons arrive or
 /// leave), which is why this drives a bounds sync on exactly that — the same
 /// contract `pushRevealFile` has with `setRevealFile`.
-fn pushDiffControls(self: *ViewerPane) void {
+pub fn pushDiffControls(self: *ViewerPane) void {
     const nav = self.nav orelse return;
     const diff = self.mode == .diff;
     // Reading the preference needs an allocator, and taking the controls AWAY
@@ -8623,63 +8532,6 @@ fn syncCommitted(self: *ViewerPane, alloc: Allocator, src: []const u8) void {
     // this path: `mode` is never `.html` by now, so this only ever CLEARS — the
     // pinned grant is never re-derived behind a navigation the page made.
     self.syncHtmlGrant(alloc);
-
-    if (self.pane_view) |pv| pv.parentWindow().app.markLayoutDirty();
-    self.pushAddress();
-}
-
-/// The web view committed a URL on the PAGE host: a rendered `.html` file
-/// (T601), either the one this pane was opened with or another one the page
-/// itself navigated to — a link into `docs/`, a Back out of a website, a
-/// same-page reload.
-///
-/// The grant is NOT re-derived here. It was pinned when the pane entered html
-/// mode and it stays where it was put: a page that links into a subdirectory
-/// must still be able to reach the stylesheet next to its index, and a page
-/// that links back up must not find itself outside a root that moved down.
-/// What DOES move is the file the pane is looking at — its path, its title, and
-/// the file the watcher re-loads on save.
-fn syncCommittedPage(self: *ViewerPane, alloc: Allocator, src: []const u8) void {
-    const root = self.html_root orelse return;
-    var rel_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const rel = content.pageRequestPath(&rel_buf, src) orelse return;
-    const path = (content.candidateUnder(alloc, root, rel) catch null) orelse {
-        // Outside the grant: the handler would have refused to serve it, so
-        // there is nothing here to point the pane at.
-        log.warn("viewer page committed a URL outside its read grant", .{});
-        return;
-    };
-    defer alloc.free(path);
-
-    // The same file again — a reload, or the initial load `navigate` already
-    // described. Re-pointing the watcher and re-titling on every reload would
-    // be churn with no change behind it.
-    if (self.file_path) |cur| if (content.samePath(cur, path)) return;
-
-    self.setMode(.html);
-    self.pushDiffControls();
-    if (alloc.dupe(u8, path)) |dup| {
-        if (self.file_path) |old| alloc.free(old);
-        self.file_path = dup;
-    } else |_| {}
-    // `location` is the FILESYSTEM path, not the synthetic URL: it is what
-    // `+list --json` reports, what the address bar shows, and what the session
-    // manifest restores the pane from — and the page host exists only inside
-    // this process. Mac normalizes the committed `file://` URL back the same
-    // way, for the same reason.
-    if (alloc.dupeZ(u8, path)) |dup| {
-        if (self.location) |l| alloc.free(l);
-        self.location = dup;
-    } else |_| {}
-    if (content.pageUrlFor(alloc, root, path) catch null) |url| {
-        if (self.html_url) |old| alloc.free(old);
-        self.html_url = url;
-    }
-    self.html_fallback = false;
-    self.setTitle(alloc, content.initialTitle(.html, path, self.file_path)) catch {};
-    // Only the viewed file is watched, on both platforms: an edited sibling
-    // stylesheet needs an explicit reload.
-    self.syncWatcher(alloc);
 
     if (self.pane_view) |pv| pv.parentWindow().app.markLayoutDirty();
     self.pushAddress();

@@ -911,8 +911,16 @@ pub const ICoreWebView2NavigationStartingEventArgs = extern struct {
         get_RequestHeaders: *const anyopaque,
         get_Cancel: *const anyopaque,
         put_Cancel: *const fn (*ICoreWebView2NavigationStartingEventArgs, BOOL) callconv(.winapi) HRESULT,
-        get_NavigationId: *const anyopaque,
+        get_NavigationId: *const fn (*ICoreWebView2NavigationStartingEventArgs, *u64) callconv(.winapi) HRESULT,
     };
+
+    /// The browser's id for this navigation: the same one in its starting and
+    /// completed events (T4674).
+    pub fn navigationId(self: *ICoreWebView2NavigationStartingEventArgs) ?u64 {
+        var out: u64 = 0;
+        if (com.failed(self.vtable.get_NavigationId(self, &out))) return null;
+        return out;
+    }
 
     /// Where the navigation is going. Caller frees it with `CoTaskMemFree`.
     pub fn uriRaw(self: *ICoreWebView2NavigationStartingEventArgs) ?[*:0]u16 {
@@ -1000,8 +1008,16 @@ pub const ICoreWebView2NavigationCompletedEventArgs = extern struct {
         Release: *const fn (*ICoreWebView2NavigationCompletedEventArgs) callconv(.winapi) u32,
         get_IsSuccess: *const fn (*ICoreWebView2NavigationCompletedEventArgs, *BOOL) callconv(.winapi) HRESULT,
         get_WebErrorStatus: *const fn (*ICoreWebView2NavigationCompletedEventArgs, *u32) callconv(.winapi) HRESULT,
-        get_NavigationId: *const anyopaque,
+        get_NavigationId: *const fn (*ICoreWebView2NavigationCompletedEventArgs, *u64) callconv(.winapi) HRESULT,
     };
+
+    /// The browser's id for this navigation: the same one in its starting and
+    /// completed events (T4674).
+    pub fn navigationId(self: *ICoreWebView2NavigationCompletedEventArgs) ?u64 {
+        var out: u64 = 0;
+        if (com.failed(self.vtable.get_NavigationId(self, &out))) return null;
+        return out;
+    }
 
     pub fn isSuccess(self: *ICoreWebView2NavigationCompletedEventArgs) bool {
         var out: BOOL = 0;

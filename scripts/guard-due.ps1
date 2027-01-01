@@ -1014,7 +1014,21 @@ $GuardTable = @(
             'src\apprt\win32\ViewerResourceServe.zig',
             'src\apprt\win32\viewer_range.zig',
             'src\apprt\win32\viewer_watcher.zig',
+            'src\apprt\win32\viewer_pane_html.zig',
             'src\apprt\win32\viewer_content.zig'
+        )
+    },
+    # Back from an in-pane website returns to the local .html page it came
+    # from, with that page's own read grant and no more (T4674).
+    [pscustomobject]@{
+        Name   = 'viewer-html-back'
+        Script = 'test\win32\viewer-html-back.ps1'
+        Stamp  = 'test\win32\viewer-html-back.stamp.json'
+        Covers = @(
+            'test\win32\viewer-html-back.ps1',
+            'src\apprt\win32\viewer_html_history.zig',
+            'src\apprt\win32\viewer_pane_html.zig',
+            'src\apprt\win32\viewer_pane_links.zig'
         )
     },
     # GHOZTTY_VIEWER_COMP=1 hosts a viewer's page as a visual in the window's
