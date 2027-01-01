@@ -6,6 +6,11 @@
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -Placement restored
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -Placement maximized
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -CutControl
+# T4691: fast A/B/A clicks in one unbroken film (either mode):
+#   -Burst               ten clicks at each pace of -BurstGaps, in ms. Default
+#                        40,120 restored (40 cuts into the 50 ms fade) and 70,120
+#                        maximized, where a Debug switch takes 55 ms at 4K and
+#                        faster clicks are merged by the app, not answered.
 # T4675 controls, each removing one suspect (either mode):
 #   -Variant noshrink    hidden panes keep their swap chain buffers
 #   -Variant redirected  the window keeps its redirection surface
@@ -13,6 +18,7 @@ param([switch]$Live, [switch]$Preflight, [switch]$NoStamp, [switch]$CutControl,
     [ValidateSet('restored','maximized')][string]$Placement = 'restored',
     [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade',
     [int]$WarmClicks = 10,
+    [switch]$Burst, [string]$BurstGaps = '',
     # -Live: save every frame of the first N switches, to look at by eye.
     [int]$KeepFilms = 0)
 $ErrorActionPreference = 'Stop'
@@ -37,6 +43,7 @@ if ($Live) {
 . (Join-Path $PSScriptRoot 'lib\FrameCapture.ps1')
 . (Join-Path $PSScriptRoot 'lib\SwitchFilm.ps1')
 . (Join-Path $PSScriptRoot 'lib\SwitchInk.ps1')
+. (Join-Path $PSScriptRoot 'lib\SwitchBurst.ps1')
 $script:passes = 0
 $script:failures = 0
 function Assert($name, $cond) {
@@ -259,6 +266,84 @@ try {
     Assert 'a film that ends with the leaving picture still up is not settled' (-not $r.Settled)
     $r = Measure-SwitchInk (Ink-Film @($none,$none,$none)) $none $none $inkRect
     Assert 'panes with no text of their own measure nothing, and say so' ($r.Measured -eq 0)
+    # T4691: three clicks (B, A, B) 5 refreshes apart in one film. The second
+    # lands at 90% of the first fade, so B snaps to full and then fades back.
+    $period = [long]([GfcClock]::Frequency / 120)
+    $burstAt = [long[]]@((1.5*$period),(6.5*$period),(11.5*$period)); $burstGap = 5000.0 / 120
+    $interrupted = @(0,0,0,0.33,0.67,0.8,0.9,1,0.67,0.33,0.2,0.1,0,0.33,0.67,1,1,1)
+    function New-BlendFrame([double]$share) {
+        $c = [int][math]::Round(0x30 + $share * 0x60); $p = -16777216 -bor ($c * 0x10101)
+        return New-FixtureFrame 0 $p $p
+    }
+    # A $null entry is a refresh the film has no frame for.
+    function Burst-Film([object[]]$frames, [int]$w = 48, [int]$h = 16) {
+        $worker = Start-FrameCaptureWorker -W $w -H $h -SampleEvery 0 -KeepFrames 32
+        try {
+            $worker.Stats.RefreshHz = 120
+            for ($i = 0; $i -lt $frames.Count; $i++) { if ($null -ne $frames[$i]) { [void]$worker.Feed($frames[$i].Px, $i * $period) } }
+            $f = Stop-FrameCapture -Session $worker
+            # The feed's stamps are made up, so the film's end and arrivals are too.
+            $f.Stats.StopQpc = $frames.Count * $period
+            foreach ($t in $f.Timeline) { $t.ArrivalQpc = $t.Qpc }
+            return $f
+        } finally { $worker.Dispose() }
+    }
+    function Burst-Score($f) { Measure-SwitchBurst $f $back $old $new $rect $burstAt $burstGap }
+    $shares = { param($list) @($list | ForEach-Object { New-BlendFrame $_ }) }
+    $r = Burst-Score (Burst-Film (& $shares $interrupted))
+    Assert 'an interrupted A/B/A burst is clean and every click is answered' ($r.Clean -and $r.Missed.Count -eq 0 -and $r.Whole -and $r.Settled -and (@($r.Intervals.Target) -join '') -eq 'BAB')
+    Assert 'each interval counts its own frames and times its own answer' ((@($r.Intervals.Frames) -join ',') -eq '5,5,6' -and $r.Intervals[0].AnswerMs -eq 12.5 -and $r.Intervals[1].AnswerMs -eq 12.5)
+    $stuck = @($interrupted[0..6]) + @(1,1,1,1,1,1,1,1,1,1,1)
+    $r = Burst-Score (Burst-Film (& $shares $stuck))
+    Assert 'a missed click is refused and named, and the next is not blamed for it' (-not $r.Clean -and $r.Intervals[0].Answer -eq 'answered' -and $r.Intervals[1].Answer -eq 'missed' -and $r.Intervals[2].Answer -eq 'already-there')
+    $lastLost = @($interrupted[0..12]) + @(0,0,0,0,0)
+    $r = Burst-Score (Burst-Film (& $shares $lastLost))
+    Assert 'a missed last click is refused, and the burst never settled' (-not $r.Clean -and ($r.Missed -join ',') -eq '2' -and -not $r.Settled)
+    foreach ($case in @(@(4,0),@(9,1),@(13,2))) {
+        $frames = & $shares $interrupted; $frames[$case[0]] = $back
+        $r = Burst-Score (Burst-Film $frames)
+        Assert "one exposed frame belongs to click $($case[1]) alone" (-not $r.Clean -and $r.ExposedFrames -eq 1 -and $r.WorstClick -eq $case[1] -and ($r.Intervals[$case[1]].Exposed -join ',') -eq "$($case[0])" -and ($r.Intervals[$case[1]].ExposedRegions -join ',') -eq 'chrome,pane,sidebar' -and @($r.Intervals | Where-Object { $_.Exposed.Count }).Count -eq 1)
+        $frames = & $shares $interrupted; $frames[$case[0]] = $null
+        $film = Burst-Film $frames
+        $r = Burst-Score $film
+        Assert "one missing refresh belongs to click $($case[1]) alone" (-not $r.Clean -and -not $r.Whole -and $r.Intervals[$case[1]].Lost -eq 1 -and (@($r.Intervals.Lost) | Measure-Object -Sum).Sum -eq 1)
+        $film.Account = [pscustomobject]@{ Skipped=1; DdaPresents=17; SkippedQpc=@([long]($case[0]*$period)) }
+        $r = Burst-Score $film
+        Assert "a frame duplication saw and the film lacks belongs to click $($case[1])" (-not $r.Clean -and $r.Intervals[$case[1]].Lost -eq 1 -and (@($r.Intervals.Lost) | Measure-Object -Sum).Sum -eq 1)
+    }
+    $film.Account = [pscustomobject]@{ Skipped=0; DdaPresents=17 }
+    Assert 'a refresh nothing was composed for does not spoil a burst' (Burst-Score $film).Clean
+    $film.Account = [pscustomobject]@{ Skipped=1; DdaPresents=17 }
+    Assert 'a lost frame with no time is charged to every click' ((@((Burst-Score $film).Intervals.Lost) -join ',') -eq '-1,-1,-1')
+    # A busy box: every commit 11 refreshes after its click, more than two gaps.
+    $lateFilm = Burst-Film (& $shares (@(0,0,0,0,0,0,0,0,0,0) + $interrupted + @(1,1)))
+    $r = Measure-SwitchBurst $lateFilm $back $old $new $rect $burstAt $burstGap -CommitMs @(91.7,91.7,91.7)
+    Assert 'a slow answer is late, not missed, once the app says how late' ($r.Clean -and $r.Intervals[1].AnswerMs -gt 90)
+    Assert 'without that the slow answers are not taken on trust' (Burst-Score $lateFilm).Missed.Count
+    Assert 'commit times that do not match the clicks are refused' (Refused { Measure-SwitchBurst $lateFilm $back $old $new $rect $burstAt $burstGap -CommitMs @(1,2) } 'one commit time')
+    $frames = & $shares $interrupted; $frames[1] = $back
+    $r = Burst-Score (Burst-Film $frames)
+    Assert 'an exposure before the first click fails the burst but blames no click' (-not $r.Clean -and $r.RestExposed -eq 1 -and @($r.Intervals | Where-Object { $_.Exposed.Count }).Count -eq 0)
+    Assert 'a burst that does not start at rest is refused' (Refused { Burst-Score (Burst-Film (& $shares (@(0.5) + @($interrupted[1..17])))) } 'start at rest')
+    Assert 'a film that ends before the last click is refused' (Refused { Burst-Score (Burst-Film (& $shares $interrupted[0..10])) } 'click coverage')
+    $pace = Get-SwitchBurstCadence ([long[]]@(0,(5*$period),(10*$period))) $burstGap
+    Assert 'clicks on pace are on pace' ($pace.Kept -and $pace.Gaps.Count -eq 2)
+    $pace = Get-SwitchBurstCadence ([long[]]@(0,(5*$period),(13*$period))) $burstGap
+    Assert 'a late click is a missed cadence, and named' (-not $pace.Kept -and ($pace.Off -join ',') -eq '2')
+    $burstAt[2] = [long](13.5*$period)
+    $r = Burst-Score (Burst-Film (& $shares (@($interrupted[0..12]) + @(0,0,0.33,0.67,1,1))))
+    Assert 'a burst off its pace is not a pass, however clean its frames' (-not $r.Clean -and -not $r.Cadence.Kept -and $r.ExposedFrames -eq 0 -and $r.Missed.Count -eq 0)
+    $burstAt[2] = [long](11.5*$period)
+    # T4691: a blank pane inside a burst, in the same two-column text fixture.
+    $inkBack = [pscustomobject]@{ Index=0; W=192; H=72; Px=(New-Object int[] (192*72)) }
+    for ($i = 0; $i -lt $inkBack.Px.Length; $i++) { $inkBack.Px[$i] = if (($i -band 4) -eq 0) { 0xff00ff00 } else { 0xffff00ff } }
+    $inkRects = @{ pane=@(0,0,192,72); sidebar=@(0,0,64,72); chrome=@(0,0,192,32) }
+    $inkFrames = @(@($interrupted) + @(1,1,1,1,1,1) | ForEach-Object { New-InkFrame (1-$_) $_ })
+    $r = Measure-SwitchBurst (Burst-Film $inkFrames 192 72) $inkBack $io $in $inkRects $burstAt $burstGap
+    Assert 'an interrupted fade of real text is never blank' ($r.Clean -and $r.BlankFrames -eq 0 -and $r.InkRegions -eq 1)
+    $inkFrames[9] = $none
+    $r = Measure-SwitchBurst (Burst-Film $inkFrames 192 72) $inkBack $io $in $inkRects $burstAt $burstGap
+    Assert 'one blank pane frame in a burst belongs to its click' (-not $r.Clean -and $r.BlankFrames -eq 1 -and ($r.Intervals[1].Blank -join ',') -eq '9')
     # T4675: a control whose knob did nothing must not pass as a comparison.
     $shrunk = "debug(gl_comp_present): hidden pane's swap chain shrunk from 900x600"
     $released = 'debug(generic_renderer): released hidden render targets'
@@ -277,15 +362,36 @@ if (($Live -or $Preflight) -and $script:failures -eq 0) {
     try {
         . (Join-Path $PSScriptRoot 'lib\SwitchFilmLive.ps1')
         $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        if ($Preflight) {
+        if (-not $BurstGaps) { $BurstGaps = if ($Placement -eq 'maximized') { '70,120' } else { '40,120' } }
+        $gaps = [int[]]@($BurstGaps -split ',')
+        if ($Burst -and $Preflight) {
+            $bursts = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -Preflight -BurstGapMs $gaps)
+        } elseif ($Burst) {
+            Assert-UserAbsent -CarryOwnInput
+            $bursts = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -BurstGapMs $gaps)
+        } elseif ($Preflight) {
             $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -Preflight)
         } else {
             # D104 was checked before entering this branch; prove absence again.
             Assert-UserAbsent -CarryOwnInput
             $reports = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -KeepFilms $KeepFilms)
         }
-        $all = $reports.Count -eq (4 + $WarmClicks)
-        if ($Preflight) {
+        if ($Burst) {
+            foreach ($gap in $gaps) {
+                $takes = @($bursts | Where-Object { $_.GapMs -eq $gap })
+                $sound = @($takes | Where-Object Sound)
+                Assert "$gap ms burst: every click went out on pace and switched$(if (-not $Preflight) { ', filmed whole from rest to rest and answered on screen' }) ($($takes.Count) take(s))" ($sound.Count -eq 1)
+                if ($Preflight) { continue }
+                # Every take counts here, sound or not.
+                Assert "$gap ms burst: no frame of any take shows the desktop" ($takes.Count -and @($takes | Where-Object { $_.ExposedFrames }).Count -eq 0)
+                Assert "$gap ms burst: no frame of any take shows a blank pane" ($takes.Count -and @($takes | Where-Object { $_.BlankFrames -or $_.InkRegions -le 0 }).Count -eq 0)
+            }
+            $fastest = @($bursts | Where-Object Sound | Sort-Object GapMs | Select-Object -First 1)
+            Assert 'the fastest burst really interrupted a fade' ($fastest.Count -and $fastest[0].Interrupted -gt 0)
+        }
+        $all = -not $Burst -and $reports.Count -eq (4 + $WarmClicks)
+        if ($Burst) {
+        } elseif ($Preflight) {
             Assert 'every first and repeat switch completed' ($all -and @($reports | Where-Object { -not $_.Clean }).Count -eq 0)
         } else {
             # NOT the strict single-blend Clean: the sidebar's hover and the

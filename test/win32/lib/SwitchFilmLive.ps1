@@ -8,6 +8,7 @@
 . (Join-Path $PSScriptRoot 'BuildMode.ps1')
 . (Join-Path $PSScriptRoot 'InputClock.ps1')
 . (Join-Path $PSScriptRoot 'UserPresence.ps1')
+. (Join-Path $PSScriptRoot 'SwitchBurstLive.ps1')
 
 function Assert-SwitchFilmApp($App) {
     if (-not $App -or -not $App.Process -or $App.Process.HasExited) { throw 'app crashed or exited during switch film' }
@@ -90,7 +91,9 @@ function Save-SwitchFilmBadFrames($Film, $Result, [string]$Dir) {
     }
 }
 function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClicks,
-    [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade', [switch]$Preflight, [int]$KeepFilms = 0) {
+    [ValidateSet('fade','cut','noshrink','redirected')][string]$Variant = 'fade', [switch]$Preflight, [int]$KeepFilms = 0,
+    # T4691: film fast A/B/A bursts at these paces instead of single switches.
+    [int[]]$BurstGapMs = @(), [int]$BurstClicks = 10) {
     $exe = Join-Path $Repo 'zig-out\bin\ghoztty.exe'
     [void](Assert-GhozttyIsolatedBuild -Exe $exe -Announce)
     if ($WarmClicks -lt 10) { throw 'ten warm A/B switches required' }
@@ -215,6 +218,17 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             Start-Sleep -Milliseconds 250
         }
         $regions = Get-SwitchFilmRegions $w $h ([int]$sb[0].Width)
+        if ($BurstGapMs.Count) {
+            $ctx = [pscustomobject]@{ App=$app; Top=$top; Sidebar=[IntPtr]$sb[0].Hwnd; Desktop=$td; Log=$log; Out=$out
+                X=$x; Y=$y; W=$w; H=$h; Regions=$regions; Back=$(if ($Preflight) { $null } else { $back }); Budget=2GB }
+            $bursts = @(if ($Preflight) { Invoke-SwitchBurst $ctx $BurstGapMs $BurstClicks -Preflight }
+                # input-desktop-call: the live half of this file's own D104-gated entry.
+                else { Invoke-SwitchBurst $ctx $BurstGapMs $BurstClicks })
+            $unproven = Get-SwitchFilmVariantFault $Variant @(Get-Content -LiteralPath $log)
+            if ($unproven) { throw "variant $Variant did not take effect: $unproven" }
+            Write-Host "SWITCH BURST ($Variant): evidence $out"
+            return $bursts
+        }
         $reports = [System.Collections.ArrayList]::new()
         # A film with a hole proves nothing about the frame it lost, so warm
         # switches go on until -WarmClicks of them were filmed whole (10 more at

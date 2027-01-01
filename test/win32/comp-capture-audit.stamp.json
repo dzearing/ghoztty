@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2027-01-01T12:44:12-08:00",
-    "commit":  "0477472c42",
+    "generated":  "2027-01-01T13:09:33-08:00",
+    "commit":  "c45d8912d7",
     "uncommitted":  [
-                        "test/win32/link-rewrite.ps1"
+                        "test/win32/switch-exposure.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -546,7 +546,7 @@
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
                   "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
-                  "test/win32/switch-exposure.ps1":  "460ac805fa219a83a6277efa162a025b84350000b8b1ceba377224ad1f30aeb7",
+                  "test/win32/switch-exposure.ps1":  "baee1b3171887a0a63a0a04a8059dae8bb7b2582623a2335bef7c584a98593fa",
                   "test/win32/switch-timing.ps1":  "0eaff0e7cc92d4b200c1fc10fbac6eb5d4e2c6fc3d8bffd76b10742dc61d249e",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",
