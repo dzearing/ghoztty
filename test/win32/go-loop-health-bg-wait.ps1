@@ -151,6 +151,26 @@ try {
     Assert 'E2 and health is not DOWN' ($r.Code -ne 2 -and $r.Json.verdict -ne 'down') (Show $r)
     Assert 'E3 and a held loop gets no background-wait note' (@($r.Notes | Where-Object { $_ -match [regex]::Escape($fxTaskId) }).Count -eq 0) (Show $r)
 
+    # 2027-01-01: releases were on hold for the user's word, and the request
+    # they were holding turned every 2-hourly check DEGRADED.
+    Say 'G. a release on hold is the user''s choice, not a fault'
+    $fxHold = "$fxWatermark-hold"
+    $fxRequest = "$fxWatermark-request"
+    [IO.File]::WriteAllText($fxRequest, ('{"at":"' + $now.AddHours(-9).ToString($iso) + '","reason":"fx waiting fix","commit":"abc1234"}'))
+    $r = Invoke-Health
+    Assert 'G1 control: with no hold, an old request is a note' (@($r.Notes | Where-Object { $_ -match 'fx waiting fix' }).Count -eq 1) (Show $r)
+    [IO.File]::WriteAllText($fxHold, 'held')
+    $r = Invoke-Health
+    Assert 'G2 with the hold, the same request is no note' ($r.Json -and @($r.Notes | Where-Object { $_ -match 'fx waiting fix' }).Count -eq 0) (Show $r)
+    Assert 'G3 and it is still reported as held and waiting' ($r.Json -and $r.Json.publish_held -eq $true -and $r.Json.publish_request -eq 'fx waiting fix') (Show $r)
+    $fxOld = $now.AddDays(-5).ToString('yyyy-MM-dd')
+    [IO.File]::WriteAllText($fxWatermark, ('{"date":"' + $fxOld + '","tag":"win-vT4620","result":"published"}'))
+    $r = Invoke-Health
+    Assert 'G4 a quiet stretch under the hold is no note either' ($r.Json -and $r.Json.publish -eq 'stale-5d' -and @($r.Notes | Where-Object { $_ -match 'nothing has shipped' }).Count -eq 0) (Show $r)
+    [IO.File]::WriteAllText($fxWatermark, ('{"date":"' + $fxOld + '","tag":"win-vT4620","result":"failed"}'))
+    $r = Invoke-Health
+    Assert 'G5 but a failed release still is, hold or not' (@($r.Notes | Where-Object { $_ -match 'did not land' }).Count -eq 1) (Show $r)
+
     Say 'F. hygiene'
     foreach ($p in @($Health, $PSCommandPath)) {
         $src = Get-Content -LiteralPath $p -Raw

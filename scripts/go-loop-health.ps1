@@ -441,6 +441,12 @@ if ($publishState -eq 'ok' -and $publishCommit) {
     } catch { $publishBehind = $null }
 }
 
+# A release hold (daily-publish.ps1, `<watermark>-hold`) is the user's own
+# choice, not a fault: while it stands, a waiting request and a quiet stretch
+# are what was asked for. Say so on the line and do not degrade, or every check
+# is red until the user says publish. A FAILED release still degrades.
+$publishHeld = Test-Path -LiteralPath "$PublishWatermark-hold"
+
 # A pending request is the loop being ASKED to ship and not having shipped.
 try {
     if (Test-Path -LiteralPath $PublishRequest) {
@@ -756,7 +762,7 @@ if ($publishState -eq 'never') {
     $notes += ("the last publish did not land: $(if ($publishTag) { $publishTag } else { $publishDate }) was tagged and no release exists - " +
         'check the Release (Windows) run for that tag; once a fix has landed, the next task-boundary run of ' +
         'scripts\daily-publish.ps1 retries on its own (T1369)')
-} elseif ($publishState -like 'stale-*') {
+} elseif ($publishState -like 'stale-*' -and -not $publishHeld) {
     $notes += "nothing has shipped since $publishDate ($publishState) - the work that has landed since is not on the user's machine"
 }
 if ($deliverState -eq 'never') {
@@ -766,7 +772,7 @@ if ($deliverState -eq 'never') {
 }
 # `wrong` deliberately adds no note: it is on the line and in the claim report,
 # and it must not hold the run degraded until somebody delivers.
-if ($requestReason -and ($null -eq $requestAgeHours -or $requestAgeHours -ge $RequestStaleHours)) {
+if ($requestReason -and -not $publishHeld -and ($null -eq $requestAgeHours -or $requestAgeHours -ge $RequestStaleHours)) {
     $notes += ("a publish was requested and has not gone out" +
         $(if ($null -ne $requestAgeHours) { " ($([math]::Round($requestAgeHours))h ago)" } else { '' }) +
         ": $requestReason - the next task-boundary run of scripts\daily-publish.ps1 ships it")
@@ -851,6 +857,7 @@ if ($Json) {
         publish_commit = $publishCommit
         publish_behind = $publishBehind
         publish_request = $requestReason
+        publish_held   = $publishHeld
         night            = $nightState
         night_summary    = $nightLine
         deliver          = $deliverState
@@ -869,7 +876,7 @@ if ($Json) {
 } else {
     $task = if ($inProgress.Count) { $inProgress -join ',' } else { 'none' }
     "$(Now-Iso) $($verdict.ToUpper()) uptime=$uptime turn=$turn turn_age=$(Format-Age $turnAgeMin) pane_state=$paneWorking state=$state bg_wait=$($bgWaiting.Count) pane=$pane pid=$loopPid " +
-    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard $($disk.Text) $($tempRec.Text) lane=$laneId lanes=$lanesText"
+    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState$(if ($publishHeld) { '(held' + $(if ($requestReason) { ',request-waiting' } else { '' }) + ')' } else { '' }) night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard $($disk.Text) $($tempRec.Text) lane=$laneId lanes=$lanesText"
     foreach ($n in $notes) { "  - $n" }
 }
 
