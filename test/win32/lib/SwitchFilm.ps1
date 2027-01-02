@@ -121,6 +121,14 @@ public static class SwitchFilmPixel {
 '@
 }
 
+# T4626: times a workspace on show put its folded panes in a new order. During
+# a switch that is a jump the user sees: the first visit came up in one layout
+# and moved to another a few frames into the fade. Settled before the show it
+# logs another line, which is not counted.
+function Get-SwitchFilmLateLayouts([string[]]$Lines) {
+    return @($Lines | Where-Object { $_ -match 'stacked row swept: panes that gave way moved' }).Count
+}
+
 function Measure-SwitchFilm($Film, $Backing, $Before, $After, [hashtable]$Regions, [switch]$Partial) {
     # The existing detector owns capture-accounting, stripe controls and
     # per-region background visibility. It throws rather than blessing gaps.

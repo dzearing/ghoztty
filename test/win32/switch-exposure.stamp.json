@@ -1,10 +1,11 @@
 {
     "guard":  "switch-exposure",
     "script":  "test/win32/switch-exposure.ps1",
-    "generated":  "2027-01-02T01:31:27-08:00",
-    "commit":  "b6e6aa1550",
+    "generated":  "2027-01-02T02:26:38-08:00",
+    "commit":  "20e693f7d8",
     "uncommitted":  [
-                        "test/win32/lib/SwitchBurstLive.ps1",
+                        "test/win32/lib/SwitchFilm.ps1",
+                        "test/win32/lib/SwitchFilmLive.ps1",
                         "test/win32/switch-exposure.ps1"
                     ],
     "files":  {
@@ -12,19 +13,19 @@
                   "test/win32/lib/SwitchBurst.ps1":  "30e885d0d32880564e740974553a72a403784dea10a725e75b61e59357a389cc",
                   "test/win32/lib/SwitchBurstLive.ps1":  "1f6ba2d95e4658b9148bee26f599a3d6f18fc1ab09458e40df75ef334dc11311",
                   "test/win32/lib/SwitchExposure.ps1":  "f96904f36bcfc1a489fbd8ddc6f6875845bced107dec651187e8cfaa65ba41a5",
-                  "test/win32/lib/SwitchFilm.ps1":  "3565d7f8582b00e053d765e7b61a6423953fb63647fe782a6605599de086594a",
-                  "test/win32/lib/SwitchFilmLive.ps1":  "b28da0bab5517450465275504992cf452e78adda4a12665b119c01191179ca71",
+                  "test/win32/lib/SwitchFilm.ps1":  "13f45eef0f7888aa282cb87faa8fd21e4df1c13f557766676ca4c52b23cad769",
+                  "test/win32/lib/SwitchFilmLive.ps1":  "6a8de6a5ff7cf4117f4523ec7db037ced73d82acb1430fbc299e034e6d6a66e1",
                   "test/win32/lib/SwitchInk.ps1":  "dc38f33fce415fbbad730c352c5f98797aa25270ad87815582ab59cf80736edf",
-                  "test/win32/switch-exposure.ps1":  "25781a2bca110313d3dccb6b6fb2191ebd52af3613a8917eaddfad5186badce9"
+                  "test/win32/switch-exposure.ps1":  "b1e13039af2322381fbc6d24b738a3bab38852251eae192efa2e9318e3d4cb23"
               },
     "code":  {
                  "test/win32/lib/FrameCapture.ps1":  "code1:a19e722f1afb49d950ef97e34a930e1779b58566e86cd1427bbf88635058c56a",
                  "test/win32/lib/SwitchBurst.ps1":  "code1:4656272e26d12d2ad908f75fd206c0c80a53b5e9bac8e61bffaabc1ceeef1e3f",
                  "test/win32/lib/SwitchBurstLive.ps1":  "code1:06904699688dbfc556a08904f648064fa10e09920ff838265afc63463ee00d9d",
                  "test/win32/lib/SwitchExposure.ps1":  "code1:28c682e51a8ab7b618f1d572951ab690e53e294ab5f2e782e76522bdf79865ab",
-                 "test/win32/lib/SwitchFilm.ps1":  "code1:96bbea1c689cf8cf4dc7e5cf06a7ee11d7c45991de105b3c83a8d2bc0e0e7e4d",
-                 "test/win32/lib/SwitchFilmLive.ps1":  "code1:8b410f044516908391e3355be1dc5e0b2eece934330e3392cebb2f34b6eaeccb",
+                 "test/win32/lib/SwitchFilm.ps1":  "code1:c954625f28ce9d72c62907931a54c87f1d25444982e49a66755faa3070e4e765",
+                 "test/win32/lib/SwitchFilmLive.ps1":  "code1:620e436faa793c66ac20bbd9b7b54d204a4d231f97ef9f20a21b7957295ae703",
                  "test/win32/lib/SwitchInk.ps1":  "code1:af40ef09371a8bcf357b416e4172f3e71d17ea7de040c69e770920a742026e4f",
-                 "test/win32/switch-exposure.ps1":  "code1:97a5eb3163a046ec117562bdb66de9eff7335e4c956d5b136359ddf737dc9f9c"
+                 "test/win32/switch-exposure.ps1":  "code1:0178d5495d28d380611a22b6a4a8f9383e9303eaf337e83ea05cf1cc29388ab8"
              }
 }

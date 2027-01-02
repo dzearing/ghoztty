@@ -1,17 +1,16 @@
 {
     "guard":  "viewer-image-back-repaint",
     "script":  "test/win32/viewer-image-back-repaint.ps1",
-    "generated":  "2027-01-01T04:29:17-08:00",
-    "commit":  "4d5bcdff41",
+    "generated":  "2027-01-02T02:29:57-08:00",
+    "commit":  "20e693f7d8",
     "uncommitted":  [
-                        "src/apprt/win32/viewer_pane_links.zig",
-                        "src/apprt/win32/ViewerPane.zig"
+                        "src/apprt/win32/window_pane_handoff.zig"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_pane_links.zig":  "b57f16b4e7dfe0729c31f9adb707a000265dafa2d2b8da1ad0f74d9f1ffbea4d",
                   "src/apprt/win32/ViewerNavBar.zig":  "265f327cbc372f1c60eb40bda699f5625a9e2cda0883abbe4c744690c7eec0a8",
                   "src/apprt/win32/ViewerPane.zig":  "822024b4ba0ff7ca166e786a510bdd8c79ce0d78f2f0655bce70fe6e8c04024e",
-                  "src/apprt/win32/window_pane_handoff.zig":  "37086ea5f042f9fe3312718c005bdafa01d3568eda30277eab891a9c557966eb",
+                  "src/apprt/win32/window_pane_handoff.zig":  "53059734c6a46ca7149139589e63aed224b7ea8d8abee5783be54ba6b2fa5407",
                   "test/win32/viewer-image-back-repaint.ps1":  "df27236cdc2d1356121de365c4ff6642383c77cae63494864484948fb437aec3"
               },
     "code":  {

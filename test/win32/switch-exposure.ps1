@@ -359,6 +359,10 @@ try {
     Assert 'the no-shrink control refuses a run where no pane hid' ((Get-SwitchFilmVariantFault 'noshrink' @($noredir)) -match 'no pane was hidden')
     Assert 'the redirected control passes only with the surface kept' ($null -eq (Get-SwitchFilmVariantFault 'redirected' @($released,$shrunk)))
     Assert 'the redirected control refuses a no-surface window' ((Get-SwitchFilmVariantFault 'redirected' @($noredir,$released,$shrunk)) -match 'redirection surface')
+    $settled = "info(win32): stacked row settled before show: panes that gave way are at the row's edge"
+    $jump = "info(win32): stacked row swept: panes that gave way moved to the row's edge"
+    Assert 'a layout settled before the show is not a late one' ((Get-SwitchFilmLateLayouts @($settled,$released)) -eq 0)
+    Assert 'each re-layout of a workspace on show is counted' ((Get-SwitchFilmLateLayouts @($jump,$settled,$jump)) -eq 2)
     Complete-TestBody
 } finally { }
 if (($Live -or $Preflight) -and $script:failures -eq 0) {
@@ -391,6 +395,9 @@ if (($Live -or $Preflight) -and $script:failures -eq 0) {
             }
             $fastest = @($bursts | Where-Object Sound | Sort-Object GapMs | Select-Object -First 1)
             Assert 'the fastest burst really interrupted a fade' ($fastest.Count -and $fastest[0].Interrupted -gt 0)
+        }
+        if (-not $Burst) {
+            Assert 'no switch re-laid its panes out after they were on show' ($reports.Count -and @($reports | Where-Object { $_.LateLayouts -ne 0 }).Count -eq 0)
         }
         $all = -not $Burst -and $reports.Count -eq (4 + $WarmClicks)
         if ($Burst) {

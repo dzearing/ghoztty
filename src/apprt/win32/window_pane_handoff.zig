@@ -550,6 +550,8 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.pane_sidebar_hidden = want.hidden;
     self.pane_sidebar_width_dip = want.width_dip;
     log.info("workspace adopt sidebar expanded={} hidden={} width={d:.0}", .{ want.expanded, want.hidden, want.width_dip });
+    // Its folded panes take their final places before anything shows (T4626).
+    @import("window_stack_sweep.zig").settleBeforeShow(self);
     // Its own parts timed too (T4640): the biggest step of the hand-off.
     const desk_was = .{
         .memo_hits = self.pane_desk.memo_hits,

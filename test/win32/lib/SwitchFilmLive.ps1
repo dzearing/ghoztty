@@ -250,6 +250,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             $timingBefore = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace switch timing click_to_commit_us=' }).Count
             $fadesBefore = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade started' }).Count
             $endedBefore = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade ended' }).Count
+            $sweptBefore = Get-SwitchFilmLateLayouts (Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)
             if (-not $Preflight) {
                 # Carry the test's preceding click without treating it as a
                 # person's return; any newer human input still closes the gate.
@@ -300,12 +301,13 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
             $allTiming = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace switch timing click_to_commit_us=' })
             if ($allTiming.Count -le $timingBefore) { throw "no click-to-present timing logged at switch $i" }
             $timing = [string]$allTiming[$allTiming.Count-1]
+            $late = (Get-SwitchFilmLateLayouts (Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)) - $sweptBefore
             if ($Preflight) {
                 $fadeNow = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'workspace pane cross-fade started' }).Count
                 if ($CutControl -and $fadeNow -ne $fadesBefore) { throw "pane-cut control started a fade at switch $i" }
                 if (-not $CutControl -and $fadeNow -le $fadesBefore) { throw "no pane cross-fade started at switch $i" }
                 $report = [pscustomobject]@{ Switch=$i; Stage=$plan[$i].Stage; From=$leaving; To=$want;
-                    Geometry=$point; Timing=$timing; NarrowMinimized=$narrowMinimized; Clean=$true }
+                    Geometry=$point; Timing=$timing; NarrowMinimized=$narrowMinimized; LateLayouts=$late; Clean=$true }
                 [void]$reports.Add($report)
                 $report | ConvertTo-Json -Depth 5 -Compress | Add-Content -Encoding ascii (Join-Path $out 'switches.jsonl')
                 Write-Host "PREFLIGHT $i $leaving->$want $($point.Kind)=$($point.X),$($point.Y) narrow-minimized=$narrowMinimized $timing"
@@ -339,7 +341,7 @@ function Invoke-SwitchFilmLive([string]$Repo, [string]$Placement, [int]$WarmClic
                 DdaTicks=@($ddaQpc | ForEach-Object { $_ - $clickQpc }); DdaAccum=$ddaAccum; StartTicks=($film.Stats.StartQpc - $clickQpc); StopTicks=($film.Stats.StopQpc - $clickQpc);
                 StopMs=[math]::Round(($film.Stats.StopQpc - $clickQpc) * 1000.0 / [GfcClock]::Frequency, 1);
                 DdaPresents=$film.Stats.DdaPresents; RefreshHz=$film.Stats.RefreshHz;
-                FadeStarted=($swlog.Count-$fadesBefore); Timing=$timing; NarrowMinimized=$narrowMinimized; Clean=$score.Clean;
+                FadeStarted=($swlog.Count-$fadesBefore); Timing=$timing; NarrowMinimized=$narrowMinimized; LateLayouts=$late; Clean=$score.Clean;
                 BlankFrames=@($ink.Blank | ForEach-Object { "$($_.Index):$($_.Region):$($_.Share)" }); LowestInk=$ink.Lowest; InkRegions=$ink.Measured; Settled=$ink.Settled;
                 Whole=(-not $hole -and -not $film.Stats.QueueDropped -and $ink.Settled);
                 Incomplete=$hole; BadFrames=@($score.Bad | ForEach-Object { "$($_.Index):$([math]::Round($_.Alpha,2)):$($_.Regions -join '+')" }) }

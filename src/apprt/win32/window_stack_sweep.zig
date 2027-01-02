@@ -30,8 +30,35 @@ pub fn postIfPending(self: *Window) void {
 /// tab holds it, then lay out again. The tree change comes back through the
 /// rows (`noteStackRows`), which carries each collapse by its panes.
 pub fn apply(self: *Window) void {
+    if (!sweepQueued(self)) return;
+    log.info("stacked row swept: panes that gave way moved to the row's edge", .{});
+    self.noteStackRows();
+    self.layoutSplits();
+    self.syncPaneSidebar();
+    if (self.hwnd) |top| _ = w32.InvalidateRect(top, null, 0);
+}
+
+/// A parked workspace is about to be shown (T4626): do its sweeps now, before
+/// its first layout. Parked it has no window to post to, so a sweep queued
+/// there waited for that layout, and the workspace came up in the old order
+/// and jumped to the new one a few frames into the cross-fade. Call it with
+/// the window's hwnd and sidebar column in place, never from inside a layout.
+pub fn settleBeforeShow(self: *Window) void {
+    // Reading the grid notes the focused pane and the rows, which is what
+    // queues a sweep the layout would otherwise find for itself.
+    if (self.stackGrid()) |grid| {
+        var g = grid;
+        g.deinit();
+    }
+    if (!sweepQueued(self)) return;
+    log.info("stacked row settled before show: panes that gave way are at the row's edge", .{});
+    self.noteStackRows();
+}
+
+/// Put every queued row in its new order. True when a tree changed.
+fn sweepQueued(self: *Window) bool {
     const gpa = self.app.core_app.alloc;
-    const taken = self.stackState().sweeps.take(gpa) catch return;
+    const taken = self.stackState().sweeps.take(gpa) catch return false;
     defer {
         for (taken) |*s| s.deinit(gpa);
         gpa.free(taken);
@@ -45,12 +72,7 @@ pub fn apply(self: *Window) void {
             }
         }
     }
-    if (!any) return;
-    log.info("stacked row swept: panes that gave way moved to the row's edge", .{});
-    self.noteStackRows();
-    self.layoutSplits();
-    self.syncPaneSidebar();
-    if (self.hwnd) |top| _ = w32.InvalidateRect(top, null, 0);
+    return any;
 }
 
 fn sweepTab(self: *Window, tab: usize, sweep: pane_stack_sweep.Sweep) bool {
