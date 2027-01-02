@@ -29,12 +29,22 @@
 # -NegativeControl asserts every step costs Mac's pre-fix 31 ms or more and
 # MUST fail.
 #
+# Setup stops at the first request that fails (T4678). `+new-window` starts a
+# NEW app when none is running, so a setup that carried on past a crash built
+# the rest of its windows in a replacement app on the user's desktop and counted
+# them: the T4676 crash at window 26 read as "39 windows". Section 0 proves the
+# stop on every run, by running this script twice as a child whose app is made
+# to exit at window 3 (-ExitAtWindow): once between two requests (-ExitWhen
+# before) and once with a request on its way (-ExitWhen during).
+#
 #   powershell -NoProfile -File test\win32\pane-sidebar-scroll-cost.ps1 [-Windows 40]
 param(
     [string]$Exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe',
     [int]$Windows = 40,
     [switch]$NegativeControl,
-    [switch]$Interactive
+    [switch]$Interactive,
+    [int]$ExitAtWindow = 0,
+    [ValidateSet('before', 'during')][string]$ExitWhen = 'during'
 )
 
 $ErrorActionPreference = 'Continue'
@@ -59,7 +69,37 @@ function Invoke-Cli([string]$CliArgs) {
     cmd /c "`"$Cli`" $CliArgs > `"$tmp\out.txt`" 2> `"$tmp\err.txt`"" | Out-Null
     return $LASTEXITCODE
 }
-function Get-CliErr { (Get-Content "$tmp\err.txt" -Raw -ErrorAction SilentlyContinue) }
+function Get-CliErr { ([string](Get-Content "$tmp\err.txt" -Raw -ErrorAction SilentlyContinue)).Trim() }
+
+# The app this run launched, by its own process handle: a pid lookup would
+# accept whatever `+new-window` started in its place.
+function Test-AppGone { -not $script:app.Process -or $script:app.Process.HasExited }
+function Assert-AppAlive([string]$Before) {
+    if (Test-AppGone) { throw "setup stopped: app pid $($script:app.Pid) was already gone before $Before" }
+}
+
+# One setup request. Anything but success from the app this run launched ends
+# the run here, naming the request and the window it was for.
+$script:sent = 0
+$script:lastSent = ''
+function Invoke-Setup([string]$CliArgs, [int]$Window) {
+    $what = "request $($script:sent + 1) for window $Window of ${Windows}: $CliArgs"
+    $plant = $Window -eq $ExitAtWindow -and $CliArgs -like '+split *'
+    if ($plant -and $ExitWhen -eq 'before') { Stop-AppUnmarked }
+    Assert-AppAlive $what
+    if ($plant -and $ExitWhen -eq 'during') { Stop-AppUnmarked }
+    $script:sent++
+    $script:lastSent = $CliArgs
+    $code = Invoke-Cli $CliArgs
+    if (Test-AppGone) { throw "setup stopped: app pid $($script:app.Pid) exited during $what (exit $code; $(Get-CliErr))" }
+    if ($code -ne 0) { throw "setup stopped: app pid $($script:app.Pid) is running but refused $what (exit $code; $(Get-CliErr))" }
+}
+# The planted early exit. Process.Kill and not Stop-Process, which the harness
+# records as its own kill: this one has to get a postmortem like a real death.
+function Stop-AppUnmarked {
+    $script:app.Process.Kill()
+    [void]$script:app.Process.WaitForExit(10000)
+}
 
 function Get-Sidebar($top) { @(Get-TestChildWindows -Window $top -Class 'GhozttyPaneSidebar') | Select-Object -First 1 }
 function Px([double]$Dip) { Get-TestChromeDip -Dip $Dip -Scale $script:scale }
@@ -109,52 +149,89 @@ function Get-CpuPercent($proc, [int]$Ms = 3000) {
 }
 
 . (Join-Path $PSScriptRoot 'lib\Transcript.ps1')
-$transcript = New-TestTranscript -Name 't2332'
+$logName = if ($ExitAtWindow) { 't2332-exit' } else { 't2332' }
+$transcript = New-TestTranscript -Name $logName
 
 Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
 $launched = @()
 $script:reachedEnd = $false
 $script:scale = 1.0
+$script:app = $null
 
 & {
+if (-not $ExitAtWindow -and -not $NegativeControl) {
+    "== 0: setup stops where the app exits, and keeps its log (T4678)"
+    $shell = (Get-Process -Id $PID).Path
+    $priorRed = $env:GHOZTTY_TRANSCRIPT_EXPECTED_RED
+    $env:GHOZTTY_TRANSCRIPT_EXPECTED_RED = 'T4678 planted early exit'
+    foreach ($when in 'before', 'during') {
+        $out = @(& $shell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Exe $Exe -Windows 6 -ExitAtWindow 3 -ExitWhen $when 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+        $text = $out -join "`n"
+        $childPid = if ($text -match 'app pid (\d+) launched') { $Matches[1] } else { 'none' }
+        $want = if ($when -eq 'before') { 'was already gone before' } else { 'exited during' }
+        $sent = if ($when -eq 'before') { 5 } else { 6 }
+        $last = if ($when -eq 'before') { '+new-window --target=w3 ' } else { '+split --target=a3 ' }
+        $stop = @($out | Where-Object { $_ -match 'setup stopped: ' })
+        Assert "0 ${when}: the run is red (exit $code)" ($code -eq 1)
+        Assert "0 ${when}: it names the launched pid, the request and the window ($stop)" `
+            ($stop.Count -eq 1 -and $stop[0].Contains("app pid $childPid $want request 6 for window 3 of 6: +split --target=a3 "))
+        Assert "0 ${when}: no request was sent after that" ($text.Contains("setup requests sent: $sent, last: $last"))
+        Assert "0 ${when}: no replacement app was started" ($text -match 'PASS no other app was started')
+        Assert "0 ${when}: the postmortem is for that pid" ($text -match "GUI POSTMORTEM .*pid $childPid\b")
+        Assert "0 ${when}: the foreground checks still ran" ($Interactive -or ($text -match 'PASS the foreground watcher' -and $text -match 'PASS no test-desktop app'))
+        $kept = if ($text -match '\(app log kept: (.+?)\)') { $Matches[1] } else { '' }
+        $whole = $text -match 'PASS the kept app log is complete' -and $kept -and (Test-Path -LiteralPath $kept)
+        Assert "0 ${when}: the app's whole log was kept ($kept)" $whole
+        $reds = @($out | Where-Object { $_ -match '^\s+FAIL ' })
+        Assert "0 ${when}: only the stop itself is red ($($reds.Count) red lines, want 2: $($reds -join ' |'))" ($reds.Count -eq 2)
+        if ($whole) { Remove-Item -LiteralPath $kept -Force -ErrorAction SilentlyContinue }
+    }
+    $env:GHOZTTY_TRANSCRIPT_EXPECTED_RED = $priorRed
+}
 try {
     [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 500)
     Assert-GhozttyPrivateEndpoint -Exe $Exe
     $script:errlog = Join-Path $tmp 'app-stderr.log'
     $script:app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments @('--session-persistence=false', '--macos-pane-style=flat')
+    $launched = @($script:app.Pid)
+    "  (app pid $($script:app.Pid) launched)"
     $top = Wait-TestWindow -ProcessId $script:app.Pid -Class 'GhozttyWindow'
-    if ($top -eq [IntPtr]::Zero) { "  SETUP FAIL: top window not found"; $script:failures++; return }
+    if ($top -eq [IntPtr]::Zero) { throw "setup stopped: app pid $($script:app.Pid) never showed a top window" }
     Assert "window is NOT enumerable on the interactive desktop" (-not (Test-TestDesktopLeak -ProcessId $script:app.Pid))
     $dpi = Get-TestWindowDpi -Window $top
     if ($dpi -gt 0) { $script:scale = $dpi / 96.0 }
     "  (window dpi $dpi, scale $($script:scale))"
 
     "== 1: $Windows windows of two panes, all windows unfolded, a dozen busy"
-    Assert "setup: this window named 'proj0: w1' ($(Get-CliErr))" ((Invoke-Cli "+rename --target=window-1 --title=`"proj0: w1`"") -eq 0)
-    Assert "setup: p1 split ($(Get-CliErr))" ((Invoke-Cli "+split --direction=right --name=p1") -eq 0)
+    Invoke-Setup "+rename --target=window-1 --title=`"proj0: w1`"" 1
+    Invoke-Setup "+split --direction=right --name=p1" 1
     $made = 1
     for ($k = 2; $k -le $Windows; $k++) {
         $proj = $k % 8
-        if ((Invoke-Cli "+new-window --target=w$k --name=a$k --shell=cmd.exe --title=`"proj${proj}: w$k`"") -ne 0) { continue }
-        Start-Sleep -Milliseconds 250  # settle: pacing 80 pane spawns so the box is not flooded; a failed split is counted, not waited on
-        if ((Invoke-Cli "+split --target=a$k --direction=right --name=b$k --shell=cmd.exe") -eq 0) { $made++ }
-        Start-Sleep -Milliseconds 150  # settle: pacing the spawns, as above; the count is asserted after the loop
+        Invoke-Setup "+new-window --target=w$k --name=a$k --shell=cmd.exe --title=`"proj${proj}: w$k`"" $k
+        Start-Sleep -Milliseconds 250  # settle: pacing 80 pane spawns so the box is not flooded; a failed request ends the run
+        Invoke-Setup "+split --target=a$k --direction=right --name=b$k --shell=cmd.exe" $k
+        $made++
+        Start-Sleep -Milliseconds 150  # settle: pacing the spawns, as above
     }
     Assert "setup: $Windows windows of two panes ($made)" ($made -eq $Windows)
     $busy = @()
     for ($k = 2; $k -le 13 -and $k -le $Windows; $k++) {
-        if ((Invoke-Cli "+set-state --target=b$k --state=busy") -eq 0) { $busy += "b$k" }
+        Invoke-Setup "+set-state --target=b$k --state=busy" $k
+        $busy += "b$k"
     }
     Assert "setup: a dozen panes busy ($($busy.Count))" ($busy.Count -eq [math]::Min(12, $Windows - 1))
 
     # Back to the first window, expanded, on the all-windows scope.
+    Assert-AppAlive 'the sidebar was opened'
     [void](Set-TestWindowSize -Window $top -Width (Px 1100) -Height (Px 760))
     Assert "setup: the first window is the active one" (Set-TestActiveWindow -Window $top)
     Start-Sleep -Milliseconds 800  # settle: the resize relays out the column; every later step waits on a log line of its own
     $sb = Get-Sidebar $top
     Assert "setup: the window has a sidebar" ($null -ne $sb -and $sb.Visible)
-    if ($null -eq $sb) { return }
+    if ($null -eq $sb) { throw 'setup stopped: no sidebar to measure' }
     $mark = Get-LogCount
     [void](ClickAt $top $sb (Get-ToggleCenter $sb))
     Assert "setup: the panel expanded (log)" ($null -ne (Wait-Log 'pane sidebar rows mode=expanded' $mark 3000))
@@ -184,7 +261,8 @@ try {
     $view = $null
     if ($o -match ' scroll=(-?\d+)/(-?\d+) view=(-?\d+),(-?\d+) ') { $view = @{ Max = [int]$Matches[2]; Top = [int]$Matches[3]; Bottom = [int]$Matches[4] } }
     Assert "setup: the list overflows the panel (max $(if ($view) { $view.Max }))" ($null -ne $view -and $view.Max -gt 0)
-    if ($null -eq $view) { return }
+    Assert-AppAlive 'the first wheel step'
+    if ($null -eq $view) { throw 'setup stopped: the outline never gave the list a scroll range' }
 
     "== 2: a wheel step's paint, ten down and ten back"
     $mid = @{ X = [int]($sb.Width / 2); Y = [int](($view.Top + $view.Bottom) / 2) }
@@ -217,17 +295,23 @@ try {
     Assert "at rest the app is far from a busy core ($idle%, want < 25)" ($null -ne $idle -and $idle -lt 25)
 
     Assert "no crash" (-not ($script:app.Process -and $script:app.Process.HasExited))
-    $launched += $script:GhozttyTestDesktopPids
     $script:reachedEnd = $true
 } catch {
     "  FAIL body threw: $($_.Exception.Message)"
     $script:failures++
 } finally {
+    # Read before the cleanup below stops it: an app this run did not launch is
+    # one `+new-window` started because ours was gone.
+    $others = Get-RepoGhozttyProcess -Paths @($Exe)
+    $others = @($others | Where-Object { $script:app -and [int]$_.ProcessId -ne $script:app.Pid } | ForEach-Object { [int]$_.ProcessId })
+    $launched += $others
     Remove-TestDesktop
     [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 500)
 }
 
+"  setup requests sent: $($script:sent), last: $($script:lastSent)"
 Assert "the body ran to its last section" ($script:reachedEnd -eq $true)
+Assert "no other app was started in place of the launched one ($($others -join ' '))" ($others.Count -eq 0)
 $fgSeen = @(Stop-TestForegroundWatch)
 if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
     $launched = @($launched | Select-Object -Unique)
@@ -244,6 +328,9 @@ $hadReset = $script:errlog -and (Test-Path $script:errlog) -and
 if (($script:failures -gt 0 -or $hadReset) -and $script:errlog -and (Test-Path $script:errlog)) {
     $keep = Join-Path $env:TEMP "t2332-app-stderr-$PID.log"
     Copy-Item $script:errlog $keep -Force
+    $size = (Get-Item -LiteralPath $script:errlog).Length
+    $keptSize = (Get-Item -LiteralPath $keep -ErrorAction SilentlyContinue).Length
+    Assert "the kept app log is complete ($keptSize of $size bytes)" ($size -gt 0 -and $keptSize -eq $size)
     "  (app log kept: $keep)"
 }
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
@@ -259,5 +346,5 @@ if ($script:failures -eq 0 -and -not $NegativeControl) {
 }
 
 ""
-exit (Complete-TestTranscript -Name 't2332' -Path $transcript `
+exit (Complete-TestTranscript -Name $logName -Path $transcript `
         -Label 'T2332 ACCEPTANCE' -Pass $script:passes -Fail $script:failures).Code

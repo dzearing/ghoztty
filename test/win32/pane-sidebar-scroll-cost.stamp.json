@@ -1,8 +1,8 @@
 {
     "guard":  "pane-sidebar-scroll-cost",
     "script":  "test/win32/pane-sidebar-scroll-cost.ps1",
-    "generated":  "2027-01-01T09:49:19-08:00",
-    "commit":  "3d74c61408",
+    "generated":  "2027-01-01T23:35:41-08:00",
+    "commit":  "d431ff320e",
     "uncommitted":  [
                         "test/win32/pane-sidebar-scroll-cost.ps1"
                     ],
@@ -25,9 +25,9 @@
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
-                  "test/win32/pane-sidebar-scroll-cost.ps1":  "f030f6b9b4f42f69d4a82e8cd802211ee7de3afee3ab92771dadcbca2a648ab5"
+                  "test/win32/pane-sidebar-scroll-cost.ps1":  "94fe7ef014a43bff899dabd35f75c2ddbbed961e089a35f30bfef0b88f1f14bb"
               },
     "code":  {
-                 "test/win32/pane-sidebar-scroll-cost.ps1":  "code1:032b152a5d7532fa08d50fe06a2337f0ed654c7fe03b06f82e9b24150d6b1fcb"
+                 "test/win32/pane-sidebar-scroll-cost.ps1":  "code1:693c8d3f06f4f93be253d72edd4f96d0fd9d180c7d27c34ad1dfc670546d4ed3"
              }
 }

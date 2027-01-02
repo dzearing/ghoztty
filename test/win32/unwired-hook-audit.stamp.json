@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2027-01-01T23:11:27-08:00",
-    "commit":  "5f9b63e9e1",
+    "generated":  "2027-01-02T00:12:08-08:00",
+    "commit":  "d431ff320e",
     "uncommitted":  [
 
                     ],
@@ -1839,7 +1839,7 @@
                   "test/win32/pane-sidebar-rename.ps1":  "59ae17ddcee0857665100f6091041c1a789e7bb60c23fd5f11a4c81d1fd55bdf",
                   "test/win32/pane-sidebar-resize.ps1":  "736c43a2c354a2dacccbd81efab765fc6f59fb661619e015a6a726bab5ae245a",
                   "test/win32/pane-sidebar-scroll.ps1":  "8245d1d44801913e39a05fdeb007f191eef6391f368b029994df45898a3fd9b4",
-                  "test/win32/pane-sidebar-scroll-cost.ps1":  "f030f6b9b4f42f69d4a82e8cd802211ee7de3afee3ab92771dadcbca2a648ab5",
+                  "test/win32/pane-sidebar-scroll-cost.ps1":  "94fe7ef014a43bff899dabd35f75c2ddbbed961e089a35f30bfef0b88f1f14bb",
                   "test/win32/pane-sidebar-shared.ps1":  "54b5749bf565114ee78cef10a7957d4a81780b97fedb9be077c7a49eea95eb95",
                   "test/win32/pane-sidebar-this-window.ps1":  "fb2b905461e79f5eb709cf3201d22316e00598222df2a658283dee980dd12363",
                   "test/win32/pane-sidebar-window-order.ps1":  "15df570d23abd611720842b7ed74e5fa52e53c5ba99656ddfe81bc04dc464d8f",
