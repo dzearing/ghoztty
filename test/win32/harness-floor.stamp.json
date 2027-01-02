@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2027-01-01T20:19:46-08:00",
-    "commit":  "5d4ca62772",
+    "generated":  "2027-01-01T22:25:14-08:00",
+    "commit":  "54b78fc29d",
     "uncommitted":  [
-                        "test/win32/pane-tab-restore.ps1",
-                        "test/win32/title-jitter.ps1"
+                        "test/win32/window-presenter.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -765,7 +764,7 @@
                   "test/win32/window-name-env.ps1":  "378ec47be1d71dc47404f575789b838b123ba8cd48e0566889d031cf93a77612",
                   "test/win32/window-name-restore.ps1":  "127404766c05165a9f9a57cf1bbaa9cf876eff77d8547ef70fbff538cd2cd0f0",
                   "test/win32/window-placement-isolation.ps1":  "9cb338dbb4798ef759e79de7486f207f9f048b5d80d6a2d2bf857a0672948daa",
-                  "test/win32/window-presenter.ps1":  "b06942b30d4485bf9012e5530b2ef5c55c34af792beca40e3c16f56f9d44b3c5",
+                  "test/win32/window-presenter.ps1":  "5a46210acd1077819cb499433339e99544956f05bc588c7e5fab57d0ba8ecdd8",
                   "test/win32/window-size-memory.ps1":  "de44d45b030df89128ff89acd7bf09556272820bb433cf54a1ce9834ca4b25a8",
                   "test/win32/window-title.ps1":  "04acd1673ae8c82384fd45b27b72ccf3d082d56f6859dd2810fdf6a9cbc02547",
                   "test/win32/wmi-bound-audit.ps1":  "054555b6b278d56f99f41989e1b8aa7bac1b95b3eb460d0d59c6c03b8ab6220d",

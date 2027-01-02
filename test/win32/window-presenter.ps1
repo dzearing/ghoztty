@@ -182,6 +182,21 @@ function Get-Region([IntPtr]$h) {
     return [pscustomobject]@{ Rgn = $rgn; Kind = $kind; Box = $box }
 }
 
+# No two of these panes overlap. For about 300 ms after a +split the glide
+# holds the old pane at its full width UNDER the new one (by design, presenter
+# or not), and the union of the two is already the final union - so the box
+# check alone accepts a layout that has not landed yet (T4649).
+function Test-Disjoint($panes) {
+    $ps = @($panes)
+    for ($i = 0; $i -lt $ps.Count; $i++) {
+        for ($j = $i + 1; $j -lt $ps.Count; $j++) {
+            $x = $ps[$i]; $y = $ps[$j]
+            if ($x.Left -lt $y.Right -and $y.Left -lt $x.Right -and $x.Top -lt $y.Bottom -and $y.Top -lt $x.Bottom) { return $false }
+        }
+    }
+    return $true
+}
+
 # Everything A-D ask of one window, in one object.
 function Measure-Presenter([IntPtr]$top) {
     $kids = Get-Kids $top
@@ -189,7 +204,7 @@ function Measure-Presenter([IntPtr]$top) {
     $terms = @($kids | Where-Object { $_.Class -eq 'GhozttyTerminal' -and $_.Visible })
     $m = [pscustomobject]@{
         Kids = $kids; Presenters = $pres; Terms = $terms
-        ZOk = $false; Region = $null; BoxOk = $false; CentersIn = 0; FullClient = $false
+        ZOk = $false; Region = $null; BoxOk = $false; CentersIn = 0; FullClient = $false; Disjoint = (Test-Disjoint $terms)
     }
     if ($pres.Count -ne 1) { return $m }
     $p = $pres[0]
@@ -233,7 +248,7 @@ function Wait-Measure([IntPtr]$top, [int]$terms, [int]$timeoutMs = 10000) {
     while ($sw.ElapsedMilliseconds -lt $timeoutMs) {
         Close-Measure $m
         $m = Measure-Presenter $top
-        if ($m.Terms.Count -eq $terms -and $m.BoxOk -and $m.ZOk -and $m.FullClient) { return $m }
+        if ($m.Terms.Count -eq $terms -and $m.BoxOk -and $m.ZOk -and $m.FullClient -and $m.Disjoint) { return $m }
         Start-Sleep -Milliseconds 200
     }
     return $m
@@ -298,6 +313,13 @@ try {
     Assert "B2 the region is a region (kind=$($m2.Region.Kind))" ($m2.Region -and $m2.Region.Kind -ge 2)
     Assert "B3 the region's box is the union of the pane rects" $m2.BoxOk
     Assert "B4 each pane's center is in the region ($($m2.CentersIn))" ($m2.CentersIn -eq 2)
+    # The rects T4649 read mid-glide, and the landed ones: the settle check has
+    # to tell them apart, or B5 is back to racing the animation.
+    $mid = [pscustomobject]@{ Left = 389; Top = 380; Right = 1265; Bottom = 1015 }
+    $landed = [pscustomobject]@{ Left = 389; Top = 380; Right = 820; Bottom = 1015 }
+    $newPane = [pscustomobject]@{ Left = 835; Top = 380; Right = 1265; Bottom = 1015 }
+    Assert "B4b the settle check refuses a mid-glide overlap and accepts the landed split" (-not (Test-Disjoint @($mid, $newPane)) -and (Test-Disjoint @($landed, $newPane)))
+    Assert "B4c the panes landed side by side, not overlapping" $m2.Disjoint
     $gapOut = $false
     if ($m2.Terms.Count -eq 2 -and $m2.Region) {
         $l, $r = @($m2.Terms | Sort-Object Left)
@@ -527,4 +549,4 @@ if ($script:failures -eq 0) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'window-presenter' -MinPass 53
+Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'window-presenter' -MinPass 55
