@@ -1,24 +1,24 @@
 {
     "guard":  "pane-tab-restore",
     "script":  "test/win32/pane-tab-restore.ps1",
-    "generated":  "2026-12-24T16:23:06-08:00",
-    "commit":  "f8f6b3e5a0",
+    "generated":  "2027-01-01T18:27:40-08:00",
+    "commit":  "5d4ca62772",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_split_actions.zig"
+                        "test/win32/pane-tab-restore.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/App.zig":  "a6c5976c07a141759759f1bc397398a2b7e61bbc8427929c49351a8bf0c5da97",
+                  "src/apprt/win32/App.zig":  "2e0a36cb56da501fae63fd10d813e822bd3de093ca2e307c9c749106f79bb279",
                   "src/apprt/win32/pane_tabs.zig":  "d4ef2f86f7c13b85dcfcbaa86b2d1fefdf609d7273058cf64d356a578042f392",
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
-                  "src/apprt/win32/Window.zig":  "884cc968247c1820038e80e7c7cdbef5c8611b0cf982b6f63cf53339b94a4b4b",
+                  "src/apprt/win32/Window.zig":  "16f8b59ff647ca7e0ea204cb145f0e834d2e317c45c9b563935f1e14a4f41389",
                   "src/apprt/win32/window_pane_header.zig":  "d0d7be8101fa2756e0d5def27bc9b7a2d1575c8cb4e0151a25b2ffb538651c21",
                   "src/apprt/win32/window_pane_header_cmds.zig":  "93c0baaede26ecc9602acfde4e8c9d06ac575b4ee15ebc5bf5918366ebf9559e",
                   "src/apprt/win32/window_split_actions.zig":  "2eb27de29ec546e4bbf3601fa508a79774e8a1e63db51b047176a2afa291bc25",
-                  "src/apprt/win32/window_wndproc.zig":  "ab446156ed671239093baa21767d52e0c5676e5b06ed7fb5e476dae0820b88c9",
-                  "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af"
+                  "src/apprt/win32/window_wndproc.zig":  "fb45c3a994ea61fa887f8032b079ce659c267ddefaa94ea1b757f523e839eac3",
+                  "test/win32/pane-tab-restore.ps1":  "0f1123e7bfd406f19a55b89b7f524250c32526b97e2462c69d343c0681ad4aae"
               },
     "code":  {
-                 "test/win32/pane-tab-restore.ps1":  "code1:0049dcada94bf28c30287a349283b0eee6ea74764e8992deba0a2ce3e58d01e2"
+                 "test/win32/pane-tab-restore.ps1":  "code1:0f87ec978f337476034e3cdee938220bee436b32dd7aaac4b8683389f6ce5be2"
              }
 }

@@ -310,3 +310,41 @@ test "pane_stack_room: a collapsed row that fit what it showed makes room among 
     // c (least recent of a, c, d on show) gives way; d keeps the caret.
     try testing.expect(Pin.eql(state.pin(&.{ 1, 2, 3, 4, 5 }), Pin.fromShown(shownOf(&.{ 0, 3, 4 }))));
 }
+
+test "pane_stack_room: a restore's half-built rows make no room, the whole tree is noted once" {
+    // T4628: P beside one place of three tabs (s1, t2, t1) comes back as
+    // P | s1, then s1 | t1, then s1 | t2 before the tabs are grouped.
+    var held = PaneStackState.init(testing.allocator);
+    defer held.deinit();
+    var stepped = PaneStackState.init(testing.allocator);
+    defer stepped.deinit();
+    const two = [_][]const Id{ &.{1}, &.{2} };
+    const three = [_][]const Id{ &.{1}, &.{2}, &.{3} };
+    const four = [_][]const Id{ &.{1}, &.{2}, &.{4}, &.{3} };
+    const whole = [_][]const Id{ &.{1}, &.{4} };
+
+    held.building = true;
+    for ([_]*PaneStackState{ &held, &stepped }) |state| {
+        try state.noteRows(&.{&two});
+        try noteRoom(state, &.{ 1, 2 }, roomFor(2, 2));
+        for ([_]Id{ 1, 2 }) |id| state.noteFocus(id);
+        try state.noteRows(&.{&three});
+        try noteRoom(state, &.{ 1, 2, 3 }, roomFor(2, 3));
+    }
+    // Noted step by step, 1 gives way: the defect, and why the hold exists.
+    try testing.expect(!stepped.pin(&.{ 1, 2, 3 }).?.shows(0));
+    try testing.expect(held.pin(&.{ 1, 2, 3 }) == null);
+
+    try held.noteRows(&.{&four});
+    held.building = false;
+    try held.noteRows(&.{&whole});
+    try testing.expect(held.pin(&.{ 1, 4 }) == null);
+    try testing.expect(!held.sweeps.pending());
+
+    // Released, a pane the user opens makes room again.
+    try noteRoom(&held, &.{ 1, 4 }, roomFor(2, 2));
+    held.noteFocus(4);
+    const opened = [_][]const Id{ &.{1}, &.{4}, &.{5} };
+    try held.noteRows(&.{&opened});
+    try testing.expect(!held.pin(&.{ 1, 4, 5 }).?.shows(0));
+}

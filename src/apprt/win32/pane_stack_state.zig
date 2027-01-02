@@ -207,6 +207,8 @@ pub const PaneStackState = struct {
     /// Every row's room as last laid out, side by side or stacked: whether a
     /// pane joining a row fits beside the others (T4586, `pane_stack_room`).
     rooms: room_mod.Rooms = .{},
+    /// A restore is adding panes one by one: `noteRows` waits (T4628).
+    building: bool = false,
 
     pub fn init(gpa: Allocator) PaneStackState {
         return .{ .gpa = gpa };
@@ -719,6 +721,7 @@ pub const PaneStackState = struct {
     /// last, the tree changed in between: `rowsDidChange` carries the
     /// collapses over. The first rows seen are only noted.
     pub fn noteRows(self: *PaneStackState, now: Rows) Allocator.Error!void {
+        if (self.building) return;
         if (self.seen != null and rowsEql(self.seen_rows, now)) return;
         var arena = std.heap.ArenaAllocator.init(self.gpa);
         errdefer arena.deinit();

@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2027-01-01T17:52:47-08:00",
-    "commit":  "7bf723ed4f",
+    "generated":  "2027-01-01T19:27:18-08:00",
+    "commit":  "5d4ca62772",
     "uncommitted":  [
-
+                        "test/win32/pane-tab-restore.ps1",
+                        "test/win32/title-jitter.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -386,7 +387,7 @@
                   "test/win32/pane-stack-strip-uia.ps1":  "a083e739b32a447ee020022a098b593f35c674adcb4213305fd9d943851576ae",
                   "test/win32/pane-stack-unfold.ps1":  "97a01c4bc8e4e3ed0596f7478c858852b07d0026084a292aabdc0ebe121d616b",
                   "test/win32/pane-tab-drop.ps1":  "ffdf555b35227298fbceab81becd8a9ac1bfa546c9c03ccf26fba24c0c0d6ccf",
-                  "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af",
+                  "test/win32/pane-tab-restore.ps1":  "0f1123e7bfd406f19a55b89b7f524250c32526b97e2462c69d343c0681ad4aae",
                   "test/win32/pane-tab-split.ps1":  "53673ea917ef45f1f169f243c38da3c69706b7798ab11b3eeab147719d18a92a",
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
@@ -570,7 +571,7 @@
                   "test/win32/title-churn-redraw.ps1":  "e76dd03723ce484c7b6fa8cfa96272bac7cdf8048bc900b9360624cc87855369",
                   "test/win32/title-flood.ps1":  "eaf112fc93d1a24927339dbd75e75e4fd38a67e5b1bacdef0c546afb555999f0",
                   "test/win32/title-font.ps1":  "863e9c56f7baf8470082b7ab8200d1a9ae061a5211e5dc2ccd2e13087dbb151a",
-                  "test/win32/title-jitter.ps1":  "1ec697834b39fd4431330b14aedaf55633225def7decce2db8767facc297b569",
+                  "test/win32/title-jitter.ps1":  "ab205a38bd60729cb6b5d2fe1e724f34f7957a1b06b2b6374d85cdb52fdc668b",
                   "test/win32/translucent-window.ps1":  "d51aad6052a23b6bd6f0970d101c110dd0548a54f04d3948be51004bae7aecd0",
                   "test/win32/tree-swap-audit.ps1":  "4eb7e97abf56414e802597c755fa5628ec45759d4ca41dd45e674582c9f53f7c",
                   "test/win32/tui-copy-reflow.ps1":  "dec77b59fcb3b0402918a1c7ebccbb4cfcb9a302a447b1763ccc0429857fc827",

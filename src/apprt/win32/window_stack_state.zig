@@ -263,6 +263,21 @@ pub fn noteStackRows(self: *Window) void {
     self.stackState().noteRows(rows) catch |err| log.warn("stacked rows not carried over: {}", .{err});
 }
 
+/// A restore rebuilds a tab by splitting its panes in one at a time, and only
+/// then hides the stashed ones and groups the pane tabs (T4628). Those steps
+/// are not panes joining a row: noted one by one, three tabs of one place were
+/// briefly a four-pane row, and the pane beside them was minimized to make
+/// room (T4586) and stayed that way. Mac sets the restored tree whole. So the
+/// rows are held from here to `releaseStackRows`, which notes the whole tree.
+pub fn holdStackRows(self: *Window) void {
+    self.stackState().building = true;
+}
+
+pub fn releaseStackRows(self: *Window) void {
+    self.stackState().building = false;
+    self.noteStackRows();
+}
+
 /// Every stacked row's collapse as it stands, for a close's undo to put back
 /// (T2126, Mac 2811a3043: the stack state is saved with the tree). Taken
 /// before the tree changes, after the layout's own view is brought up to date.

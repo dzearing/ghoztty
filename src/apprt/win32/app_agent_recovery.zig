@@ -910,6 +910,8 @@ pub fn rebuildTabRootInPlace(
     // were never lost — only the surfaces were — so we replay just the splits.
     var stash: RestoredStash = .{};
     defer stash.deinit(self.core_app.alloc);
+    window.holdStackRows();
+    defer window.releaseStackRows();
     if (self.restoreBuildSubtree(window, tab.nodes, 0, root, tr, attach, &stash, 0)) {
         window.applyRecordedStash(tab_index, stash.entries.items);
         window.applyRecordedTabs(tab_index, stash.tabs.items);

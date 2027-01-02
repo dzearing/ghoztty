@@ -236,6 +236,7 @@ try {
     $setupOk = (Test-Tab (Get-LeafByName $l0 's1') 0 0 $false) -and (Test-Tab (Get-LeafByName $l0 't2') 0 1 $true) -and
         (Test-Tab (Get-LeafByName $l0 't1') 0 2 $false) -and -not (Test-HasTab (Get-LeafById $l0 $idP))
     Assert $setupOk 'setup: s1, t2 (on show), t1 share one place in that order before the quit'
+    Assert (@($l0 | Where-Object { $_.minimized }).Count -eq 0) 'setup: nothing is minimized before the quit'
     if (-not $setupOk) { Write-TestAssertedNothing -Reason 'the tab group never formed as set up' }
 
     $want = @{ $idP = ''; $idS1 = '0/0/-'; $idT2 = '0/1/a'; $idT1 = '0/2/-' }
@@ -274,10 +275,17 @@ try {
     Assert (Test-Tab $s1 0 0 $false) 'B: s1 is tab_group 0, tab_index 0, tab_active false'
     Assert (Test-Tab $t1 0 2 $false) 'B: t1 is tab_group 0, tab_index 2, tab_active false'
     Assert (-not (Test-HasTab $pL)) 'B: P is not a tab'
+    # T4628: the restore splits the panes in one at a time, and the half-built
+    # four-pane row used to fold P away to make room before the tabs regrouped.
+    $mini = @($lR | Where-Object { $_.minimized } | ForEach-Object { $_.id })
+    Assert ($null -ne $pL -and $mini.Count -eq 0) "B: nothing was minimized by the restart (minimized: $(if ($mini.Count) { $mini -join ' ' } else { 'none' }))"
 
     $panes = @(Get-Panes $top)
     $vis = @($panes | Where-Object Visible)
     $hidden = @($panes | Where-Object { -not $_.Visible })
+    foreach ($w in $panes) {
+        Say ("      pane hwnd {0}: visible={1} {2},{3} {4}x{5}" -f $w.Hwnd, $w.Visible, $w.Left, $w.Top, $w.Width, $w.Height)
+    }
     Assert ($vis.Count -eq 2) "C: exactly two pane HWNDs are on screen, P and the tab on show (got $($vis.Count) of $($panes.Count))"
     if ($vis.Count -eq 2 -and $hidden.Count -eq 2) {
         $shown = @($vis | Sort-Object Left)[1]

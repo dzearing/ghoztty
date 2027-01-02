@@ -331,12 +331,35 @@ try {
     # ~310 px tab), so it read one extent even on the T60_NEUTERED build whose
     # tab really did resize. The rect the app PUBLISHES (T231) is the tab's own
     # box, and it is the half of 2a that scored red on the neutered build.
+    # T4628: while cmd runs `title X` it names itself "cmd.exe - title X". A
+    # strip paint landing in that instant ratchets the tab out to the longer
+    # name, and the strip keeps it there on purpose (T249, applySticky). A
+    # changed strip width starts the ratchet over from the titles as they are,
+    # so each frame is measured by its own title and not by a transient one.
+    function Reset-TabRatchet {
+        foreach ($w in 1360, 1400) {
+            Set-TestWindowSize -Window $top -Width $w -Height 800 | Out-Null
+            Start-Sleep -Milliseconds 250
+        }
+    }
+
     $extents = @()
     $published = @()
     $seenTitles = @()
     foreach ($cp in $frames) {
         Send-PaneLine ('title ' + [char]$cp + ' ' + $suffix)
+        # T4628: under load cmd had not run the line when the fixed wait ended,
+        # and the title read was still cmd.exe. Wait for the one just set. By
+        # suffix and by change, not by glyph: the CLI's UTF-8 is decoded
+        # through the OEM code page here, so the glyph itself never compares.
+        $titleBy = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $titleBy) {
+            $now = Get-TabTitle
+            if ($now -like "*$suffix" -and $seenTitles -notcontains $now) { break }
+            Start-Sleep -Milliseconds 200
+        }
         $seenTitles += (Get-TabTitle)
+        Reset-TabRatchet
         $t = @(Get-TestTabExtents -Window $top -Metrics $ms)
         if ($t.Count -lt 2) { Write-Host "SETUP FAIL: expected 2 tab extents, got $($t.Count)"; exit 1 }
         $extents += ("{0},{1}" -f $t[1].Left, $t[1].Right)
@@ -382,6 +405,7 @@ try {
     }
     $baseW = Get-PublishedTabWidth
     Send-PaneLine ('title ' + [char]0x2733 + ' ' + $suffix + ' and then a great deal more title than that')
+    Reset-TabRatchet
     $wider = Get-PublishedTabWidth
     $t = @(Get-TestTabExtents -Window $top -Metrics $ms)
     $scanW = if ($t.Count -ge 2) { $t[1].Right - $t[1].Left } else { 0 }
