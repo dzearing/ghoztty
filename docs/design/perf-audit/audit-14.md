@@ -21,7 +21,7 @@ Findings that several areas reported for the same lines were filed once.
 |---|---|---|---|---|---|
 | R: renderer and GPU | 21 | R09, R10 | R40 (larger) | R48 (= W43), R49, R50, R51 (= M39), R52 (= M41) | [R-findings.md](audit-14/R-findings.md) |
 | W: the win32 frontend | 20 | W08, W10, W14, W20 | W10, W33 (larger); W14, W20 (smaller) | W42 (= M41), W43, W44 (= M39), W45 | [W-findings.md](audit-14/W-findings.md) |
-| M: memory and leaks | 20 | M09, M13 | M25 (larger) | M39, M40 (= V55), M41 | [M-findings.md](audit-14/M-findings.md) |
+| M: memory and leaks | 20 | M09, M13 | M25 (larger) | M39, M40 (= V55), M41, M42 (from the baseline) | [M-findings.md](audit-14/M-findings.md) |
 | I: IPC and the agent | 22 | I05, I12, I14, I20 | none | I41, I42, I43 | [I-findings.md](audit-14/I-findings.md) |
 | V: viewer panes | 31 | V12, V15, V18, V21, V24 | V39, V48 (larger) | V54, V55, V56, V57 | [V-findings.md](audit-14/V-findings.md) |
 | C: shared Zig core | 22 | C11, C12, C14, C18 | C09, C31 (larger) | C37, C38, C39 | [C-findings.md](audit-14/C-findings.md) |
@@ -34,7 +34,7 @@ Findings that several areas reported for the same lines were filed once.
 | V33 | T3312 (still `todo`) | 35812041db | a viewer hidden before its controller arrives is now trimmed. Read in the code, not yet shown by a test |
 | W20 (most of it) | T4361, T4362 (still `todo`) | 78ddad143c, 2fe164b551 | the pane desk and the chrome host now survive a workspace switch |
 
-Only three items moved to fixed in eleven days, while 14 cards were filed.
+Only three items moved to fixed in eleven days, while 15 cards were filed.
 The perf backlog is growing, not shrinking.
 
 ## New findings
@@ -47,6 +47,7 @@ The perf backlog is growing, not shrinking.
 | V55 = M40 | T4712 | P2 | every background workspace's web pages load at launch, unpaced | 35812041db |
 | W43 = R48 | T4715 | P2 | with pane headers on, every glide step lays out and repaints the window | 7cb37ad8c5 (by design) |
 | M41 = W42 = R52 | T4717 | P2 | with an update staged, the app wakes for all desktop input until it exits | 6fca46a8f3 |
+| M42 | T4721 | P2 | shared GPU memory grows about 6 MB per open/close cycle; leak or slow fill not yet known | between f049aa58e2 and 2c97a82107 |
 | I41, I42 | T4706 | P3 | a deferred agent handoff, or a failed version probe, is retried every 30 s forever | 123425b7e9 |
 | I43 | T4707 | P3 | every session open, close and relaunch rewrites the whole roster | old code |
 | C39 | T4710 | P3 | each mouse message inside a link compares the whole line | b85ed15637 |
@@ -56,7 +57,7 @@ The perf backlog is growing, not shrinking.
 | R49 | T4718 | P3 | a GPU reset skips releases and can restart its own 4 s quarantine | 22700d46dd |
 | R50 | T4719 | P3 | nine or more log writes before a switched workspace appears | several |
 
-No cost in this table was measured: each is computed, inferred or quoted from
+Except for M42, no cost in this table was measured: each is computed, inferred or quoted from
 a task, as its area file says. All new tasks depend on T4531 and are in
 T2957's deps.
 
@@ -84,13 +85,47 @@ improvement the user asked for. Their fixes must keep that improvement.
 
 ## The baseline
 
-Running at the time of this commit; T4531 fills this section in when
-`baseline-14.json` is measured.
+Measured on 2027-01-01 at **f31a40a18f** with the display lit at the start and
+the end: `baseline-14.json`, compared against `baseline-13.json` (06259abeac,
+2026-12-22).
+
+```
+powershell -NoProfile -File scripts\perf-baseline.ps1 -Compare docs\design\perf-audit\baseline-13.json,docs\design\perf-audit\baseline-14.json
+```
+
+**31 of 955 metrics are OUT of tolerance**, down from 60 of 889 last round, and
+many of the 31 moved the right way. Twelve idle-CPU rows were not scored (the
+documents are ten days apart with no reference arm, T3242).
+
+- **Release busy CPU is not a regression.** It read 15.6 s against 10.7 s, and
+  18.8 s through the agent, but other programs (an Unreal build among them)
+  were using 25-65% of the box. Re-run alone at 17-19% outside load
+  (`audit-14/release-busy-rerun.json`): 11.9 s and 12.2 s, inside tolerance.
+  Resize wakeups fell back inside tolerance in the same re-run
+  (5,878 -> 4,954 per second against 3,866 +-1,570).
+- **Release GPU memory after the second cycle is noise.** +17.6 MB in the
+  baseline, 0 MB in `audit-14/release-cycle-rerun.json`.
+- **Shared GPU memory grows about 6 MB per open/close cycle (PA-M42, T4721,
+  P2).** Not an OUT row: the +-8 MB tolerance is wider than the slope. It was
+  about 0 in baseline-9 and has been 5.3-8.1 MB in every baseline since 10.
+  The total still ends below baseline-9's, so this may be a pool filling more
+  slowly and not a leak. T4721 has the long run that decides it.
+- **The closed-pane residue (PA-M23, T3864) is unchanged.** Last round's
+  step up is now the level both documents share.
+- **Better:** what a closed viewer leaves fell in Release (26.0 -> 20.3 MB);
+  a 5 MB patch peaks 14 MB lower; a hidden viewer whose file keeps changing
+  costs 0.10% CPU in Debug, from 0.99%.
+- **Worse, watch it:** the web page processes' working set while hidden rose
+  in Release (23.3 -> 34.2 MB). Their private bytes did not (499.2 -> 499.9
+  MB), so this is one sample of what Windows had paged in. Not filed.
+- **The drag ghost (T4357) still never runs,** third document in a row.
+- **This baseline cannot see the workspace findings** (T4711, T4712): it has no
+  single-window phase. T4711 asks for one.
 
 ## Open PA tasks (audit-15's requeue list)
 
 T2984, T3244, T3250, T3299-T3301, T3303, T3305-T3307, T3312-T3315,
 T3862-T3875, T4064-T4066, T4123-T4136, T4186-T4193, T4199-T4201, T4203,
 T4207, T4211-T4217, T4221, T4231-T4237, T4252-T4258, T4263, T4264,
-T4350-T4355, T4357, T4522-T4528, T4706-T4719. T4720 re-queues itself when 10
+T4350-T4355, T4357, T4522-T4528, T4706-T4719, T4721 (111 tasks). T4720 re-queues itself when 10
 of them close, or on 2027-01-08.

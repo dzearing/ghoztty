@@ -1,0 +1,1274 @@
+{
+    "schema":  "ghoztty-perf-baseline/1",
+    "task":  "T2958",
+    "generated":  "2027-01-01T17:46:14.1300445-08:00",
+    "commit":  "7bf723ed4f",
+    "boot_time":  "2026-12-11T18:01:11.9625660-08:00",
+    "parameters":  {
+                       "busy_repeats":  3,
+                       "cycle_shape":  "mixed",
+                       "cycle_panes":  10,
+                       "settled_cycles":  5,
+                       "cycle_max_warmup":  8,
+                       "settle_budget_mb":  2,
+                       "cycle_idle_seconds":  30,
+                       "viewer_visible_seconds":  60,
+                       "viewer_hidden_seconds":  60,
+                       "viewer_close_seconds":  90,
+                       "viewer_writer_seconds":  30,
+                       "viewer_repeat_cycles":  2,
+                       "app_env":  {
+
+                                   },
+                       "app_args":  [
+
+                                    ]
+                   },
+    "tolerance":  {
+                      "cpu_pct":  {
+                                      "abs":  0.5,
+                                      "note":  "percent of one core",
+                                      "rel":  0.5
+                                  },
+                      "idle_cpu_pct":  {
+                                           "abs":  0.05,
+                                           "note":  "idle percent of one core: floor of two clock ticks over 60 s",
+                                           "rel":  0.5
+                                       },
+                      "wakeups":  {
+                                      "abs":  20,
+                                      "note":  "context switches per second",
+                                      "rel":  0.35
+                                  },
+                      "seconds":  {
+                                      "abs":  0.5,
+                                      "note":  "wall or CPU seconds",
+                                      "rel":  0.3
+                                  },
+                      "mb":  {
+                                 "abs":  5,
+                                 "note":  "megabytes",
+                                 "rel":  0.15
+                             },
+                      "delta_mb":  {
+                                       "abs":  15,
+                                       "note":  "megabytes left behind by an open/close cycle: a difference of two readings, so it carries the noise of both (run1 27.3 vs run2 36.1 MB on 2026-11-14)",
+                                       "rel":  0.5
+                                   },
+                      "gpu_mb":  {
+                                     "abs":  5,
+                                     "note":  "GPU megabytes",
+                                     "rel":  0.2
+                                 },
+                      "gpu_pct":  {
+                                      "abs":  3,
+                                      "note":  "GPU engine percent",
+                                      "rel":  0.75
+                                  },
+                      "handles":  {
+                                      "abs":  30,
+                                      "note":  "kernel handles",
+                                      "rel":  0.1
+                                  },
+                      "objects":  {
+                                      "abs":  10,
+                                      "note":  "GDI or USER objects",
+                                      "rel":  0.1
+                                  },
+                      "object_delta":  {
+                                           "abs":  1,
+                                           "note":  "GDI objects an animation round left behind: exact counts, one per pane that kept its snapshot",
+                                           "rel":  0
+                                       },
+                      "threads":  {
+                                      "abs":  3,
+                                      "note":  "threads",
+                                      "rel":  0.15
+                                  },
+                      "count":  {
+                                    "abs":  1,
+                                    "note":  "process or session counts",
+                                    "rel":  0
+                                },
+                      "patch_retained_mb":  {
+                                                "abs":  1,
+                                                "note":  "megabytes a diff pane kept after showing a multi-megabyte patch (viewer.large_patch.retained_mb): T3039\u0027s criterion is within 1 MB",
+                                                "rel":  0
+                                            },
+                      "perf_rate":  {
+                                        "abs":  5,
+                                        "note":  "the app\u0027s GHOZTTY_PERF counters (reads, batches, renders, wakeups, fps per second; bytes per batch): rates set by the scheduler as much as by the code, so the wakeups tolerance",
+                                        "rel":  0.35
+                                    },
+                      "ref_ratio":  {
+                                        "abs":  0.15,
+                                        "note":  "head / reference ratio from the idle reference arm (T3242): run interleaved in one session, so box drift divides out",
+                                        "rel":  0
+                                    }
+                  },
+    "builds":  {
+                   "release":  {
+                                   "exe":  "D:\\git\\ghoztty\\zig-out-release\\bin\\ghoztty.exe",
+                                   "build":  "Release",
+                                   "version":  "Ghostty 1.4.0-users-dzearing-windows-amd64-+f31a40a18f  Version (this binary)   - version: 1.4.0-users-dzearing-windows-amd64-+f31a40a18f   - commit: f31a40a18f (this binary)   - channel: tip   - update check: off (not the installed release) Build Config   - Zig version   : 0.15.2   - build mode    : .ReleaseFast   - app runtime   : .win32   - font engine   : .freetype_windows   - renderer      : renderer.generic.Renderer(renderer.OpenGL)   - libxev        : iocp   - relay sign-in : configured (309808407086-4nd7gro7ms2md6ods0gun5jc5s9li3ia.apps.googleusercontent.com) Running Instance (the app running now, not this binary)   - none detected",
+                                   "cycle":  {
+                                                 "method":  "one window, persistence off, cmd panes: settled sample (lib\\ProcessMemory.ps1 Get-Sample + working set) at start, with 10 panes open over 3 tabs (ctrl+shift+t x2, then +split 3/2/2), and after +close of every added pane plus the 1 s undo window; cycles 1 and 2 as cycle1/cycle2, then the settle block (T3005) when -SettledCycles \u003e 0. GPU memory is the GPU Process Memory counter set summed over adapters.",
+                                                 "shape":  "mixed",
+                                                 "panes":  10,
+                                                 "start":  {
+                                                               "private_mb":  221.6,
+                                                               "working_set_mb":  162.3,
+                                                               "handles":  853,
+                                                               "gdi":  48,
+                                                               "user":  39,
+                                                               "threads":  79,
+                                                               "gpu_dedicated_mb":  68.4,
+                                                               "gpu_shared_mb":  11.4,
+                                                               "child_procs":  2,
+                                                               "child_private_mb":  9
+                                                           },
+                                                 "cycle1":  {
+                                                                "open":  {
+                                                                             "private_mb":  603.8,
+                                                                             "working_set_mb":  432.1,
+                                                                             "handles":  1566,
+                                                                             "gdi":  83,
+                                                                             "user":  123,
+                                                                             "threads":  137,
+                                                                             "gpu_dedicated_mb":  155.3,
+                                                                             "gpu_shared_mb":  64.6,
+                                                                             "child_procs":  20,
+                                                                             "child_private_mb":  86.7
+                                                                         },
+                                                                "closed":  {
+                                                                               "private_mb":  580.4,
+                                                                               "working_set_mb":  405.9,
+                                                                               "handles":  1324,
+                                                                               "gdi":  65,
+                                                                               "user":  93,
+                                                                               "threads":  137,
+                                                                               "gpu_dedicated_mb":  140.7,
+                                                                               "gpu_shared_mb":  54.7,
+                                                                               "child_procs":  2,
+                                                                               "child_private_mb":  5.9
+                                                                           }
+                                                            },
+                                                 "cycle2":  {
+                                                                "open":  {
+                                                                             "private_mb":  624,
+                                                                             "working_set_mb":  441.9,
+                                                                             "handles":  1567,
+                                                                             "gdi":  83,
+                                                                             "user":  125,
+                                                                             "threads":  134,
+                                                                             "gpu_dedicated_mb":  158.8,
+                                                                             "gpu_shared_mb":  58.9,
+                                                                             "child_procs":  20,
+                                                                             "child_private_mb":  86.8
+                                                                         },
+                                                                "closed":  {
+                                                                               "private_mb":  605,
+                                                                               "working_set_mb":  421.3,
+                                                                               "handles":  1327,
+                                                                               "gdi":  65,
+                                                                               "user":  95,
+                                                                               "threads":  134,
+                                                                               "gpu_dedicated_mb":  140.7,
+                                                                               "gpu_shared_mb":  60.8,
+                                                                               "child_procs":  2,
+                                                                               "child_private_mb":  5.9
+                                                                           }
+                                                            },
+                                                 "leak":  {
+                                                              "first_cycle_private_mb":  358.8,
+                                                              "second_cycle_private_mb":  24.6,
+                                                              "second_cycle_handles":  3,
+                                                              "second_cycle_gdi":  0,
+                                                              "second_cycle_user":  2,
+                                                              "second_cycle_threads":  -3,
+                                                              "second_cycle_gpu_dedicated_mb":  0,
+                                                              "settled_private_mb_per_cycle":  12.43,
+                                                              "settled_working_set_mb_per_cycle":  9.17,
+                                                              "settled_handles_per_cycle":  0.94,
+                                                              "settled_gdi_per_cycle":  0,
+                                                              "settled_user_per_cycle":  0,
+                                                              "settled_threads_per_cycle":  0.43,
+                                                              "settled_gpu_dedicated_mb_per_cycle":  0.97,
+                                                              "settled_gpu_shared_mb_per_cycle":  6.27
+                                                          },
+                                                 "residue":  {
+                                                                 "method":  "object census (handle types: SystemExtendedHandleInformation + ObjectTypesInformation; windows: top-level, child and message-only windows of the pid on the test desktop, by class; threads: by start module and name) at start and after each cycle closed; user_non_window_delta = GetGuiResources(USER) delta minus window-count delta",
+                                                                 "first_cycle":  {
+                                                                                     "handle_types":  [
+                                                                                                          {
+                                                                                                              "name":  "Event",
+                                                                                                              "delta":  268
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "Semaphore",
+                                                                                                              "delta":  62
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "Timer",
+                                                                                                              "delta":  59
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "Thread",
+                                                                                                              "delta":  40
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "IoCompletion",
+                                                                                                              "delta":  36
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "Section",
+                                                                                                              "delta":  6
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "ALPC Port",
+                                                                                                              "delta":  -2
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "DxgkCompositionObject",
+                                                                                                              "delta":  1
+                                                                                                          },
+                                                                                                          {
+                                                                                                              "name":  "Mutant",
+                                                                                                              "delta":  1
+                                                                                                          }
+                                                                                                      ],
+                                                                                     "windows":  [
+                                                                                                     {
+                                                                                                         "name":  "top:IME",
+                                                                                                         "delta":  9
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "name":  "top:NVOpenGLPbuffer",
+                                                                                                         "delta":  9
+                                                                                                     }
+                                                                                                 ],
+                                                                                     "threads":  [
+                                                                                                     {
+                                                                                                         "name":  "nvwgf2umx.dll",
+                                                                                                         "delta":  23
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "name":  "ghoztty.exe [io]",
+                                                                                                         "delta":  9
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "name":  "ghoztty.exe [io-reader]",
+                                                                                                         "delta":  9
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "name":  "ghoztty.exe [renderer]",
+                                                                                                         "delta":  9
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "name":  "nvoglv64.dll",
+                                                                                                         "delta":  9
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "name":  "CRYPT32.dll",
+                                                                                                         "delta":  -1
+                                                                                                     }
+                                                                                                 ],
+                                                                                     "window_count_delta":  18,
+                                                                                     "user_object_delta":  54,
+                                                                                     "gdi_object_delta":  17,
+                                                                                     "user_non_window_delta":  36
+                                                                                 },
+                                                                 "second_cycle":  {
+                                                                                      "handle_types":  [
+                                                                                                           {
+                                                                                                               "name":  "Event",
+                                                                                                               "delta":  3
+                                                                                                           },
+                                                                                                           {
+                                                                                                               "name":  "ALPC Port",
+                                                                                                               "delta":  -2
+                                                                                                           },
+                                                                                                           {
+                                                                                                               "name":  "IoCompletion",
+                                                                                                               "delta":  2
+                                                                                                           }
+                                                                                                       ],
+                                                                                      "windows":  [
+
+                                                                                                  ],
+                                                                                      "threads":  [
+                                                                                                      {
+                                                                                                          "name":  "ntdll.dll",
+                                                                                                          "delta":  -3
+                                                                                                      }
+                                                                                                  ],
+                                                                                      "window_count_delta":  0,
+                                                                                      "user_object_delta":  2,
+                                                                                      "gdi_object_delta":  0,
+                                                                                      "user_non_window_delta":  2
+                                                                                  },
+                                                                 "at_start":  {
+                                                                                  "user":  39,
+                                                                                  "windows":  17,
+                                                                                  "window_classes":  [
+                                                                                                         {
+                                                                                                             "name":  "top:IME",
+                                                                                                             "count":  4
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "top:NVOpenGLPbuffer",
+                                                                                                             "count":  3
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "top:tooltips_class32",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "top:MSCTFIME UI",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "child:GhozttyTerminal",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "msg:GhozttyMsg",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "child:GhozttyPaneSidebar",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "msg:OleMainThreadWndClass",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "msg:CicMarshalWndClass",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "top:GhozttyPresenter",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "top:GhozttyWindow",
+                                                                                                             "count":  1
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "name":  "top:GhozttyScrollbar",
+                                                                                                             "count":  1
+                                                                                                         }
+                                                                                                     ],
+                                                                                  "handle_types":  [
+                                                                                                       {
+                                                                                                           "name":  "Event",
+                                                                                                           "count":  229
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "EtwRegistration",
+                                                                                                           "count":  158
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Semaphore",
+                                                                                                           "count":  98
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Thread",
+                                                                                                           "count":  69
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Timer",
+                                                                                                           "count":  68
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "File",
+                                                                                                           "count":  55
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Key",
+                                                                                                           "count":  46
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "WaitCompletionPacket",
+                                                                                                           "count":  34
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Section",
+                                                                                                           "count":  26
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Mutant",
+                                                                                                           "count":  16
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "IoCompletion",
+                                                                                                           "count":  16
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "ALPC Port",
+                                                                                                           "count":  9
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "IRTimer",
+                                                                                                           "count":  7
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "DxgkCompositionObject",
+                                                                                                           "count":  6
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "TpWorkerFactory",
+                                                                                                           "count":  3
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Process",
+                                                                                                           "count":  3
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "WindowStation",
+                                                                                                           "count":  2
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Directory",
+                                                                                                           "count":  2
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "DxgkSharedResource",
+                                                                                                           "count":  2
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Job",
+                                                                                                           "count":  1
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "SchedulerSharedData",
+                                                                                                           "count":  1
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "DxgkSharedSyncObject",
+                                                                                                           "count":  1
+                                                                                                       },
+                                                                                                       {
+                                                                                                           "name":  "Desktop",
+                                                                                                           "count":  1
+                                                                                                       }
+                                                                                                   ],
+                                                                                  "thread_groups":  [
+                                                                                                        {
+                                                                                                            "name":  "nvwgf2umx.dll",
+                                                                                                            "count":  54
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ntdll.dll",
+                                                                                                            "count":  6
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe",
+                                                                                                            "count":  6
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "nvoglv64.dll",
+                                                                                                            "count":  4
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe [viewer-worker]",
+                                                                                                            "count":  3
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe [io-reader]",
+                                                                                                            "count":  1
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "CRYPT32.dll",
+                                                                                                            "count":  1
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe [hang-watchdog]",
+                                                                                                            "count":  1
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe [main]",
+                                                                                                            "count":  1
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe [io]",
+                                                                                                            "count":  1
+                                                                                                        },
+                                                                                                        {
+                                                                                                            "name":  "ghoztty.exe [renderer]",
+                                                                                                            "count":  1
+                                                                                                        }
+                                                                                                    ]
+                                                                              }
+                                                             },
+                                                 "settle":  {
+                                                                "method":  "after cycles 1-2, warm-up cycles until two in a row each grow private bytes and GPU dedicated+shared memory by \u003c= 2 MB (cap 8), then 5 measured cycles; slope = least-squares growth per cycle of the settled closed samples (the last warm-up closed sample plus each measured one). ~0 after settling = bounded fill; a steady positive slope = a leak",
+                                                                "warmup_cycles":  8,
+                                                                "settled":  false,
+                                                                "measured_cycles":  5,
+                                                                "warmup_deltas":  [
+                                                                                      {
+                                                                                          "private_mb":  2.3,
+                                                                                          "gpu_mb":  1.4
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  8,
+                                                                                          "gpu_mb":  4.1
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  12,
+                                                                                          "gpu_mb":  5.9
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  2,
+                                                                                          "gpu_mb":  8.7
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  -0.6,
+                                                                                          "gpu_mb":  -4.8
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  1.6,
+                                                                                          "gpu_mb":  4.9
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  4.1,
+                                                                                          "gpu_mb":  0.2
+                                                                                      },
+                                                                                      {
+                                                                                          "private_mb":  -47.7,
+                                                                                          "gpu_mb":  -4.8
+                                                                                      }
+                                                                                  ],
+                                                                "closed_private_mb":  [
+                                                                                          586.7,
+                                                                                          641.4,
+                                                                                          646.2,
+                                                                                          651.8,
+                                                                                          655.7,
+                                                                                          664
+                                                                                      ],
+                                                                "closed_gpu_shared_mb":  [
+                                                                                             81.5,
+                                                                                             99.4,
+                                                                                             103.4,
+                                                                                             107.4,
+                                                                                             111.4,
+                                                                                             117.4
+                                                                                         ],
+                                                                "census_slopes":  {
+                                                                                      "method":  "T3120: Get-ObjectCensus after the last warm-up cycle and after each measured cycle; per_cycle = least-squares slope of that kind over the series; only kinds whose count moved are listed",
+                                                                                      "handle_types":  [
+                                                                                                           {
+                                                                                                               "name":  "Semaphore",
+                                                                                                               "per_cycle":  0.43,
+                                                                                                               "series":  [
+                                                                                                                              160,
+                                                                                                                              163,
+                                                                                                                              163,
+                                                                                                                              163,
+                                                                                                                              163,
+                                                                                                                              163
+                                                                                                                          ]
+                                                                                                           },
+                                                                                                           {
+                                                                                                               "name":  "Timer",
+                                                                                                               "per_cycle":  0.43,
+                                                                                                               "series":  [
+                                                                                                                              127,
+                                                                                                                              130,
+                                                                                                                              130,
+                                                                                                                              130,
+                                                                                                                              130,
+                                                                                                                              130
+                                                                                                                          ]
+                                                                                                           },
+                                                                                                           {
+                                                                                                               "name":  "DxgkCompositionObject",
+                                                                                                               "per_cycle":  0.14,
+                                                                                                               "series":  [
+                                                                                                                              6,
+                                                                                                                              6,
+                                                                                                                              7,
+                                                                                                                              7,
+                                                                                                                              6,
+                                                                                                                              7
+                                                                                                                          ]
+                                                                                                           },
+                                                                                                           {
+                                                                                                               "name":  "Section",
+                                                                                                               "per_cycle":  -0.06,
+                                                                                                               "series":  [
+                                                                                                                              31,
+                                                                                                                              31,
+                                                                                                                              32,
+                                                                                                                              31,
+                                                                                                                              29,
+                                                                                                                              32
+                                                                                                                          ]
+                                                                                                           }
+                                                                                                       ],
+                                                                                      "windows":  [
+
+                                                                                                  ],
+                                                                                      "threads":  [
+                                                                                                      {
+                                                                                                          "name":  "ntdll.dll",
+                                                                                                          "per_cycle":  0.43,
+                                                                                                          "series":  [
+                                                                                                                         1,
+                                                                                                                         4,
+                                                                                                                         4,
+                                                                                                                         4,
+                                                                                                                         4,
+                                                                                                                         4
+                                                                                                                     ]
+                                                                                                      }
+                                                                                                  ],
+                                                                                      "user_non_window":  {
+                                                                                                              "per_cycle":  0,
+                                                                                                              "series":  [
+                                                                                                                             63,
+                                                                                                                             63,
+                                                                                                                             63,
+                                                                                                                             63,
+                                                                                                                             63,
+                                                                                                                             63
+                                                                                                                         ]
+                                                                                                          }
+                                                                                  }
+                                                            },
+                                                 "last_closed":  {
+                                                                     "private_mb":  664,
+                                                                     "working_set_mb":  486.9,
+                                                                     "handles":  1337,
+                                                                     "gdi":  65,
+                                                                     "user":  98,
+                                                                     "threads":  135,
+                                                                     "gpu_dedicated_mb":  142.2,
+                                                                     "gpu_shared_mb":  117.4,
+                                                                     "child_procs":  2,
+                                                                     "child_private_mb":  8
+                                                                 },
+                                                 "closed_idle":  {
+                                                                     "private_mb":  625.9,
+                                                                     "working_set_mb":  470.3,
+                                                                     "handles":  1333,
+                                                                     "gdi":  65,
+                                                                     "user":  98,
+                                                                     "threads":  133,
+                                                                     "gpu_dedicated_mb":  142.2,
+                                                                     "gpu_shared_mb":  117.4,
+                                                                     "child_procs":  2,
+                                                                     "child_private_mb":  5.9,
+                                                                     "after_seconds":  30
+                                                                 },
+                                                 "regions":  {
+                                                                 "start":  {
+                                                                               "heap_mb":  19.2,
+                                                                               "writecombine_mb":  43.5,
+                                                                               "uncached_mb":  0,
+                                                                               "stack_mb":  10.5,
+                                                                               "private_rw_mb":  87.9,
+                                                                               "mapped_mb":  45.1,
+                                                                               "image_mb":  408.7,
+                                                                               "private_total_mb":  161.2,
+                                                                               "regions":  {
+                                                                                               "heap":  12,
+                                                                                               "writecombine":  12,
+                                                                                               "uncached":  2,
+                                                                                               "stack":  158,
+                                                                                               "private_rw":  114,
+                                                                                               "mapped":  49,
+                                                                                               "image":  714
+                                                                                           }
+                                                                           },
+                                                                 "cycle1_closed":  {
+                                                                                       "heap_mb":  32.1,
+                                                                                       "writecombine_mb":  117.5,
+                                                                                       "uncached_mb":  0,
+                                                                                       "stack_mb":  49.1,
+                                                                                       "private_rw_mb":  320.7,
+                                                                                       "mapped_mb":  45.7,
+                                                                                       "image_mb":  408.7,
+                                                                                       "private_total_mb":  519.4,
+                                                                                       "regions":  {
+                                                                                                       "heap":  72,
+                                                                                                       "writecombine":  29,
+                                                                                                       "uncached":  2,
+                                                                                                       "stack":  274,
+                                                                                                       "private_rw":  207,
+                                                                                                       "mapped":  61,
+                                                                                                       "image":  714
+                                                                                                   }
+                                                                                   },
+                                                                 "settle_start":  {
+                                                                                      "heap_mb":  33.4,
+                                                                                      "writecombine_mb":  143.3,
+                                                                                      "uncached_mb":  0,
+                                                                                      "stack_mb":  49,
+                                                                                      "private_rw_mb":  299.9,
+                                                                                      "mapped_mb":  45.7,
+                                                                                      "image_mb":  408.7,
+                                                                                      "private_total_mb":  525.6,
+                                                                                      "regions":  {
+                                                                                                      "heap":  99,
+                                                                                                      "writecombine":  52,
+                                                                                                      "uncached":  2,
+                                                                                                      "stack":  264,
+                                                                                                      "private_rw":  271,
+                                                                                                      "mapped":  61,
+                                                                                                      "image":  712
+                                                                                                  }
+                                                                                  },
+                                                                 "last_closed":  {
+                                                                                     "heap_mb":  34.8,
+                                                                                     "writecombine_mb":  180.4,
+                                                                                     "uncached_mb":  0,
+                                                                                     "stack_mb":  49.1,
+                                                                                     "private_rw_mb":  338.5,
+                                                                                     "mapped_mb":  45.7,
+                                                                                     "image_mb":  408.7,
+                                                                                     "private_total_mb":  602.8,
+                                                                                     "regions":  {
+                                                                                                     "heap":  102,
+                                                                                                     "writecombine":  59,
+                                                                                                     "uncached":  2,
+                                                                                                     "stack":  270,
+                                                                                                     "private_rw":  233,
+                                                                                                     "mapped":  61,
+                                                                                                     "image":  710
+                                                                                                 }
+                                                                                 },
+                                                                 "closed_idle":  {
+                                                                                     "heap_mb":  35.1,
+                                                                                     "writecombine_mb":  180.2,
+                                                                                     "uncached_mb":  0,
+                                                                                     "stack_mb":  49,
+                                                                                     "private_rw_mb":  300.2,
+                                                                                     "mapped_mb":  45.7,
+                                                                                     "image_mb":  408.7,
+                                                                                     "private_total_mb":  564.7,
+                                                                                     "regions":  {
+                                                                                                     "heap":  100,
+                                                                                                     "writecombine":  59,
+                                                                                                     "uncached":  2,
+                                                                                                     "stack":  266,
+                                                                                                     "private_rw":  275,
+                                                                                                     "mapped":  61,
+                                                                                                     "image":  710
+                                                                                                 }
+                                                                                 },
+                                                                 "method":  "VirtualQueryEx walk of every committed region, classed: heap = MEM_PRIVATE in an allocation whose base carries the NT heap segment (0xffeeffee) or segment heap (0xddeeddee) signature at +0x10; writecombine = MEM_PRIVATE with PAGE_WRITECOMBINE (the GPU driver upload pool); uncached = PAGE_NOCACHE; stack = an allocation holding a PAGE_GUARD region; private_rw = every other MEM_PRIVATE region (Zig page allocator incl. the Debug DebugAllocator, driver arenas, heap large blocks); mapped = MEM_MAPPED; image = MEM_IMAGE. Taken at start, after cycle 1 closed, at the settle start, after the last cycle closed, and closed-and-idle",
+                                                                 "first_cycle":  {
+                                                                                     "heap_mb":  12.9,
+                                                                                     "writecombine_mb":  74,
+                                                                                     "uncached_mb":  0,
+                                                                                     "stack_mb":  38.6,
+                                                                                     "private_rw_mb":  232.8,
+                                                                                     "mapped_mb":  0.6,
+                                                                                     "image_mb":  0,
+                                                                                     "private_total_mb":  358.2
+                                                                                 },
+                                                                 "settled":  {
+                                                                                 "heap_mb":  1.4,
+                                                                                 "writecombine_mb":  37.1,
+                                                                                 "uncached_mb":  0,
+                                                                                 "stack_mb":  0.1,
+                                                                                 "private_rw_mb":  38.6,
+                                                                                 "mapped_mb":  0,
+                                                                                 "image_mb":  0,
+                                                                                 "private_total_mb":  77.2
+                                                                             },
+                                                                 "idle":  {
+                                                                              "heap_mb":  0.3,
+                                                                              "writecombine_mb":  -0.2,
+                                                                              "uncached_mb":  0,
+                                                                              "stack_mb":  -0.1,
+                                                                              "private_rw_mb":  -38.3,
+                                                                              "mapped_mb":  0,
+                                                                              "image_mb":  0,
+                                                                              "private_total_mb":  -38.1
+                                                                          },
+                                                                 "private_rw_allocs":  {
+                                                                                           "method":  "T3130: VirtualQueryEx walk grouped by AllocationBase, private_rw allocations only; kind heap_large = first qword points into an NT heap (a HEAP_VIRTUAL_ALLOC block), exact = the whole reservation committed (Zig page_allocator shape), arena = part of the reservation only reserved (grow-in-place pools, e.g. GL driver arenas). first_cycle = start -\u003e cycle 1 closed; open1 = start -\u003e 10 panes open in cycle 1. New allocations count whole, grown ones by their growth",
+                                                                                           "first_cycle":  {
+                                                                                                               "grew_mb":  232.9,
+                                                                                                               "released_mb":  0.2,
+                                                                                                               "by_kind":  {
+                                                                                                                               "heap_large":  {
+                                                                                                                                                  "mb":  0,
+                                                                                                                                                  "count":  0
+                                                                                                                                              },
+                                                                                                                               "exact":  {
+                                                                                                                                             "mb":  19.6,
+                                                                                                                                             "count":  46
+                                                                                                                                         },
+                                                                                                                               "arena":  {
+                                                                                                                                             "mb":  213.5,
+                                                                                                                                             "count":  7
+                                                                                                                                         }
+                                                                                                                           },
+                                                                                                               "by_bucket":  {
+                                                                                                                                 "lt64k":  {
+                                                                                                                                               "mb":  0.2,
+                                                                                                                                               "count":  36
+                                                                                                                                           },
+                                                                                                                                 "64k-1m":  {
+                                                                                                                                                "mb":  1.1,
+                                                                                                                                                "count":  7
+                                                                                                                                            },
+                                                                                                                                 "1m-4m":  {
+                                                                                                                                               "mb":  3.3,
+                                                                                                                                               "count":  4
+                                                                                                                                           },
+                                                                                                                                 "4m-16m":  {
+                                                                                                                                                "mb":  36.4,
+                                                                                                                                                "count":  5
+                                                                                                                                            },
+                                                                                                                                 "16m-64m":  {
+                                                                                                                                                 "mb":  0,
+                                                                                                                                                 "count":  0
+                                                                                                                                             },
+                                                                                                                                 "ge64m":  {
+                                                                                                                                               "mb":  192,
+                                                                                                                                               "count":  1
+                                                                                                                                           }
+                                                                                                                             },
+                                                                                                               "by_size":  [
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  6.16,
+                                                                                                                                   "count":  2,
+                                                                                                                                   "total_mb":  12.3,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  4.11,
+                                                                                                                                   "count":  1,
+                                                                                                                                   "total_mb":  4.1,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  1.83,
+                                                                                                                                   "count":  1,
+                                                                                                                                   "total_mb":  1.8,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0.27,
+                                                                                                                                   "count":  2,
+                                                                                                                                   "total_mb":  0.5,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0.16,
+                                                                                                                                   "count":  2,
+                                                                                                                                   "total_mb":  0.3,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0.21,
+                                                                                                                                   "count":  1,
+                                                                                                                                   "total_mb":  0.2,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0.06,
+                                                                                                                                   "count":  1,
+                                                                                                                                   "total_mb":  0.1,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0,
+                                                                                                                                   "count":  33,
+                                                                                                                                   "total_mb":  0,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0.02,
+                                                                                                                                   "count":  2,
+                                                                                                                                   "total_mb":  0,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               },
+                                                                                                                               {
+                                                                                                                                   "commit_mb":  0.01,
+                                                                                                                                   "count":  1,
+                                                                                                                                   "total_mb":  0,
+                                                                                                                                   "kinds":  "exact"
+                                                                                                                               }
+                                                                                                                           ],
+                                                                                                               "top":  [
+                                                                                                                           {
+                                                                                                                               "base":  "0x20b993b0000",
+                                                                                                                               "kind":  "arena",
+                                                                                                                               "reserve_mb":  1024,
+                                                                                                                               "commit_mb":  240.94,
+                                                                                                                               "grew_mb":  192,
+                                                                                                                               "new":  false
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20b94bb0000",
+                                                                                                                               "kind":  "arena",
+                                                                                                                               "reserve_mb":  32,
+                                                                                                                               "commit_mb":  14.64,
+                                                                                                                               "grew_mb":  11.12,
+                                                                                                                               "new":  false
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20b96bb0000",
+                                                                                                                               "kind":  "arena",
+                                                                                                                               "reserve_mb":  32,
+                                                                                                                               "commit_mb":  9.08,
+                                                                                                                               "grew_mb":  8.89,
+                                                                                                                               "new":  false
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be78a0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  6.16,
+                                                                                                                               "commit_mb":  6.16,
+                                                                                                                               "grew_mb":  6.16,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be86c0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  6.16,
+                                                                                                                               "commit_mb":  6.16,
+                                                                                                                               "grew_mb":  6.16,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be82a0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  4.11,
+                                                                                                                               "commit_mb":  4.11,
+                                                                                                                               "grew_mb":  4.11,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be7ed0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  1.83,
+                                                                                                                               "commit_mb":  1.83,
+                                                                                                                               "grew_mb":  1.83,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20b00000000",
+                                                                                                                               "kind":  "arena",
+                                                                                                                               "reserve_mb":  1024,
+                                                                                                                               "commit_mb":  1.25,
+                                                                                                                               "grew_mb":  0.5,
+                                                                                                                               "new":  false
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20b52bb0000",
+                                                                                                                               "kind":  "arena",
+                                                                                                                               "reserve_mb":  1024,
+                                                                                                                               "commit_mb":  1.25,
+                                                                                                                               "grew_mb":  0.5,
+                                                                                                                               "new":  false
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x7219200000",
+                                                                                                                               "kind":  "arena",
+                                                                                                                               "reserve_mb":  2,
+                                                                                                                               "commit_mb":  1.07,
+                                                                                                                               "grew_mb":  0.45,
+                                                                                                                               "new":  false
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be6cc0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  0.27,
+                                                                                                                               "commit_mb":  0.27,
+                                                                                                                               "grew_mb":  0.27,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20bdeef0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  0.27,
+                                                                                                                               "commit_mb":  0.27,
+                                                                                                                               "grew_mb":  0.27,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20bdeea0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  0.21,
+                                                                                                                               "commit_mb":  0.21,
+                                                                                                                               "grew_mb":  0.21,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be6d50000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  0.16,
+                                                                                                                               "commit_mb":  0.16,
+                                                                                                                               "grew_mb":  0.16,
+                                                                                                                               "new":  true
+                                                                                                                           },
+                                                                                                                           {
+                                                                                                                               "base":  "0x20be35d0000",
+                                                                                                                               "kind":  "exact",
+                                                                                                                               "reserve_mb":  0.16,
+                                                                                                                               "commit_mb":  0.16,
+                                                                                                                               "grew_mb":  0.16,
+                                                                                                                               "new":  true
+                                                                                                                           }
+                                                                                                                       ]
+                                                                                                           },
+                                                                                           "open1":  {
+                                                                                                         "grew_mb":  255.1,
+                                                                                                         "released_mb":  0.2,
+                                                                                                         "by_kind":  {
+                                                                                                                         "heap_large":  {
+                                                                                                                                            "mb":  7.9,
+                                                                                                                                            "count":  9
+                                                                                                                                        },
+                                                                                                                         "exact":  {
+                                                                                                                                       "mb":  25.4,
+                                                                                                                                       "count":  128
+                                                                                                                                   },
+                                                                                                                         "arena":  {
+                                                                                                                                       "mb":  222.1,
+                                                                                                                                       "count":  7
+                                                                                                                                   }
+                                                                                                                     },
+                                                                                                         "by_bucket":  {
+                                                                                                                           "lt64k":  {
+                                                                                                                                         "mb":  0.5,
+                                                                                                                                         "count":  99
+                                                                                                                                     },
+                                                                                                                           "64k-1m":  {
+                                                                                                                                          "mb":  19.7,
+                                                                                                                                          "count":  36
+                                                                                                                                      },
+                                                                                                                           "1m-4m":  {
+                                                                                                                                         "mb":  4.2,
+                                                                                                                                         "count":  4
+                                                                                                                                     },
+                                                                                                                           "4m-16m":  {
+                                                                                                                                          "mb":  23.1,
+                                                                                                                                          "count":  3
+                                                                                                                                      },
+                                                                                                                           "16m-64m":  {
+                                                                                                                                           "mb":  18.2,
+                                                                                                                                           "count":  1
+                                                                                                                                       },
+                                                                                                                           "ge64m":  {
+                                                                                                                                         "mb":  189.5,
+                                                                                                                                         "count":  1
+                                                                                                                                     }
+                                                                                                                       },
+                                                                                                         "by_size":  [
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.56,
+                                                                                                                             "count":  18,
+                                                                                                                             "total_mb":  10.1,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.88,
+                                                                                                                             "count":  9,
+                                                                                                                             "total_mb":  7.9,
+                                                                                                                             "kinds":  "heap_large"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  6.16,
+                                                                                                                             "count":  1,
+                                                                                                                             "total_mb":  6.2,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  4.11,
+                                                                                                                             "count":  1,
+                                                                                                                             "total_mb":  4.1,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  2.74,
+                                                                                                                             "count":  1,
+                                                                                                                             "total_mb":  2.7,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.27,
+                                                                                                                             "count":  3,
+                                                                                                                             "total_mb":  0.8,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.54,
+                                                                                                                             "count":  1,
+                                                                                                                             "total_mb":  0.5,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.16,
+                                                                                                                             "count":  2,
+                                                                                                                             "total_mb":  0.3,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.03,
+                                                                                                                             "count":  2,
+                                                                                                                             "total_mb":  0.1,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.01,
+                                                                                                                             "count":  12,
+                                                                                                                             "total_mb":  0.1,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0.06,
+                                                                                                                             "count":  1,
+                                                                                                                             "total_mb":  0.1,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         },
+                                                                                                                         {
+                                                                                                                             "commit_mb":  0,
+                                                                                                                             "count":  83,
+                                                                                                                             "total_mb":  0,
+                                                                                                                             "kinds":  "exact"
+                                                                                                                         }
+                                                                                                                     ],
+                                                                                                         "top":  [
+                                                                                                                     {
+                                                                                                                         "base":  "0x20b993b0000",
+                                                                                                                         "kind":  "arena",
+                                                                                                                         "reserve_mb":  1024,
+                                                                                                                         "commit_mb":  238.44,
+                                                                                                                         "grew_mb":  189.5,
+                                                                                                                         "new":  false
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20b94bb0000",
+                                                                                                                         "kind":  "arena",
+                                                                                                                         "reserve_mb":  32,
+                                                                                                                         "commit_mb":  21.75,
+                                                                                                                         "grew_mb":  18.23,
+                                                                                                                         "new":  false
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20b96bb0000",
+                                                                                                                         "kind":  "arena",
+                                                                                                                         "reserve_mb":  32,
+                                                                                                                         "commit_mb":  13.07,
+                                                                                                                         "grew_mb":  12.88,
+                                                                                                                         "new":  false
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be78a0000",
+                                                                                                                         "kind":  "exact",
+                                                                                                                         "reserve_mb":  6.16,
+                                                                                                                         "commit_mb":  6.16,
+                                                                                                                         "grew_mb":  6.16,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be82a0000",
+                                                                                                                         "kind":  "exact",
+                                                                                                                         "reserve_mb":  4.11,
+                                                                                                                         "commit_mb":  4.11,
+                                                                                                                         "grew_mb":  4.11,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be1140000",
+                                                                                                                         "kind":  "exact",
+                                                                                                                         "reserve_mb":  2.74,
+                                                                                                                         "commit_mb":  2.74,
+                                                                                                                         "grew_mb":  2.74,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be6f30000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be3a30000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be34e0000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be37e0000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20bded90000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be7210000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be00e0000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20bdf050000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     },
+                                                                                                                     {
+                                                                                                                         "base":  "0x20be0f60000",
+                                                                                                                         "kind":  "heap_large",
+                                                                                                                         "reserve_mb":  0.88,
+                                                                                                                         "commit_mb":  0.88,
+                                                                                                                         "grew_mb":  0.88,
+                                                                                                                         "new":  true
+                                                                                                                     }
+                                                                                                                 ]
+                                                                                                     }
+                                                                                       }
+                                                             }
+                                             },
+                                   "display":  {
+                                                   "start":  "on",
+                                                   "end":  "on",
+                                                   "allowed_dark":  false
+                                               }
+                               }
+               }
+}

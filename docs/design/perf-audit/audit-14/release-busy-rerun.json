@@ -1,0 +1,963 @@
+{
+    "schema":  "ghoztty-perf-baseline/1",
+    "task":  "T2958",
+    "generated":  "2027-01-01T17:38:46.6949544-08:00",
+    "commit":  "7bf723ed4f",
+    "boot_time":  "2026-12-11T18:01:11.9625660-08:00",
+    "parameters":  {
+                       "busy_repeats":  3,
+                       "cycle_shape":  "mixed",
+                       "cycle_panes":  10,
+                       "settled_cycles":  5,
+                       "cycle_max_warmup":  8,
+                       "settle_budget_mb":  2,
+                       "cycle_idle_seconds":  30,
+                       "viewer_visible_seconds":  60,
+                       "viewer_hidden_seconds":  60,
+                       "viewer_close_seconds":  90,
+                       "viewer_writer_seconds":  30,
+                       "viewer_repeat_cycles":  2,
+                       "app_env":  {
+
+                                   },
+                       "app_args":  [
+
+                                    ]
+                   },
+    "tolerance":  {
+                      "cpu_pct":  {
+                                      "abs":  0.5,
+                                      "note":  "percent of one core",
+                                      "rel":  0.5
+                                  },
+                      "idle_cpu_pct":  {
+                                           "abs":  0.05,
+                                           "note":  "idle percent of one core: floor of two clock ticks over 60 s",
+                                           "rel":  0.5
+                                       },
+                      "wakeups":  {
+                                      "abs":  20,
+                                      "note":  "context switches per second",
+                                      "rel":  0.35
+                                  },
+                      "seconds":  {
+                                      "abs":  0.5,
+                                      "note":  "wall or CPU seconds",
+                                      "rel":  0.3
+                                  },
+                      "mb":  {
+                                 "abs":  5,
+                                 "note":  "megabytes",
+                                 "rel":  0.15
+                             },
+                      "delta_mb":  {
+                                       "abs":  15,
+                                       "note":  "megabytes left behind by an open/close cycle: a difference of two readings, so it carries the noise of both (run1 27.3 vs run2 36.1 MB on 2026-11-14)",
+                                       "rel":  0.5
+                                   },
+                      "gpu_mb":  {
+                                     "abs":  5,
+                                     "note":  "GPU megabytes",
+                                     "rel":  0.2
+                                 },
+                      "gpu_pct":  {
+                                      "abs":  3,
+                                      "note":  "GPU engine percent",
+                                      "rel":  0.75
+                                  },
+                      "handles":  {
+                                      "abs":  30,
+                                      "note":  "kernel handles",
+                                      "rel":  0.1
+                                  },
+                      "objects":  {
+                                      "abs":  10,
+                                      "note":  "GDI or USER objects",
+                                      "rel":  0.1
+                                  },
+                      "object_delta":  {
+                                           "abs":  1,
+                                           "note":  "GDI objects an animation round left behind: exact counts, one per pane that kept its snapshot",
+                                           "rel":  0
+                                       },
+                      "threads":  {
+                                      "abs":  3,
+                                      "note":  "threads",
+                                      "rel":  0.15
+                                  },
+                      "count":  {
+                                    "abs":  1,
+                                    "note":  "process or session counts",
+                                    "rel":  0
+                                },
+                      "patch_retained_mb":  {
+                                                "abs":  1,
+                                                "note":  "megabytes a diff pane kept after showing a multi-megabyte patch (viewer.large_patch.retained_mb): T3039\u0027s criterion is within 1 MB",
+                                                "rel":  0
+                                            },
+                      "perf_rate":  {
+                                        "abs":  5,
+                                        "note":  "the app\u0027s GHOZTTY_PERF counters (reads, batches, renders, wakeups, fps per second; bytes per batch): rates set by the scheduler as much as by the code, so the wakeups tolerance",
+                                        "rel":  0.35
+                                    },
+                      "ref_ratio":  {
+                                        "abs":  0.15,
+                                        "note":  "head / reference ratio from the idle reference arm (T3242): run interleaved in one session, so box drift divides out",
+                                        "rel":  0
+                                    }
+                  },
+    "builds":  {
+                   "release":  {
+                                   "exe":  "D:\\git\\ghoztty\\zig-out-release\\bin\\ghoztty.exe",
+                                   "build":  "Release",
+                                   "version":  "Ghostty 1.4.0-users-dzearing-windows-amd64-+f31a40a18f  Version (this binary)   - version: 1.4.0-users-dzearing-windows-amd64-+f31a40a18f   - commit: f31a40a18f (this binary)   - channel: tip   - update check: off (not the installed release) Build Config   - Zig version   : 0.15.2   - build mode    : .ReleaseFast   - app runtime   : .win32   - font engine   : .freetype_windows   - renderer      : renderer.generic.Renderer(renderer.OpenGL)   - libxev        : iocp   - relay sign-in : configured (309808407086-4nd7gro7ms2md6ods0gun5jc5s9li3ia.apps.googleusercontent.com) Running Instance (the app running now, not this binary)   - none detected",
+                                   "busy":  {
+                                                "method":  "+split a cmd pane running `type` of a 64 MB file (108-char ASCII lines) then writing a marker; wall time from the split to the marker, app CPU over the same span; GPU Engine(pid_*) summed, 1 s samples. Run 3 time(s), each in a fresh app (T3080): every scalar is the MEDIAN over the runs; agent, perf and wakeup_attribution are the median-cpu_s run\u0027s; spread is the run-to-run range",
+                                                "output_mb":  64,
+                                                "persistence":  false,
+                                                "repeats":  3,
+                                                "wall_s":  26.24,
+                                                "cpu_s":  11.859,
+                                                "cpu_pct":  45.19,
+                                                "cpu_cycle_s":  11.631,
+                                                "wakeups_per_s":  5547.8,
+                                                "gpu_engine_pct":  1.16,
+                                                "gpu_engine_peak_pct":  2.99,
+                                                "perf":  {
+                                                             "method":  "GHOZTTY_PERF=1 in the app\u0027s environment; the app\u0027s own 1 s counter lines written over the busy span (Debug: stderr; release: the sandbox ghoztty.log) - pty reader (termio/Exec.zig), agent_feed (termio/Remote.zig, persistence on), queue_render (termio/stream_handler.zig), renderer wakeups (renderer/Thread.zig), fps (renderer/OpenGL.zig). Rates are the mean over the windows the busy pane produced; wakeups is the median over all renderer threads\u0027 windows; bytes_per_batch is total bytes / total batches",
+                                                             "windows":  {
+                                                                             "pty":  27,
+                                                                             "agent_feed":  0,
+                                                                             "queue_render":  27,
+                                                                             "fps":  49,
+                                                                             "wakeups":  49
+                                                                         },
+                                                             "reads_per_s":  2074.9,
+                                                             "batches_per_s":  646,
+                                                             "pty_kb_per_s":  2895.8,
+                                                             "coalesce_waits_per_s":  645.7,
+                                                             "bytes_per_batch":  4591,
+                                                             "queue_render_per_s":  670.8,
+                                                             "render_notifies_per_s":  119.1,
+                                                             "renderer_wakeups_per_s":  119,
+                                                             "fps":  119.5,
+                                                             "fps_max_gap_ms":  11
+                                                         },
+                                                "wakeup_attribution":  {
+                                                                           "method":  "per-thread ContextSwitches (SystemProcessInformation) at both ends of the span; a thread\u0027s group is its start module (NtQueryInformationThread Win32StartAddress against the process\u0027s module list) plus its SetThreadDescription name; threads that exited inside the span are not counted; mcycles_per_s is QueryThreadCycleTime at both ends (exact, not tick-sampled; T3111)",
+                                                                           "threads_seen":  82,
+                                                                           "threads_exited":  1,
+                                                                           "attributed_wakeups_per_s":  5431.4,
+                                                                           "top_threads":  [
+                                                                                               {
+                                                                                                   "tid":  54700,
+                                                                                                   "name":  "",
+                                                                                                   "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                   "group":  "nvoglv64.dll",
+                                                                                                   "new":  true,
+                                                                                                   "wakeups_per_s":  1702.74,
+                                                                                                   "mcycles_per_s":  381.761
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  94256,
+                                                                                                   "name":  "renderer",
+                                                                                                   "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                   "group":  "ghoztty.exe [renderer]",
+                                                                                                   "new":  true,
+                                                                                                   "wakeups_per_s":  1541.92,
+                                                                                                   "mcycles_per_s":  501.024
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  57196,
+                                                                                                   "name":  "io-reader",
+                                                                                                   "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                   "group":  "ghoztty.exe [io-reader]",
+                                                                                                   "new":  true,
+                                                                                                   "wakeups_per_s":  1316.62,
+                                                                                                   "mcycles_per_s":  277.735
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  81276,
+                                                                                                   "name":  "",
+                                                                                                   "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                   "group":  "nvwgf2umx.dll",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  535.82,
+                                                                                                   "mcycles_per_s":  131.375
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  47140,
+                                                                                                   "name":  "main",
+                                                                                                   "start":  "ghoztty.exe+0x10eefc0",
+                                                                                                   "group":  "ghoztty.exe [main]",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  168.9,
+                                                                                                   "mcycles_per_s":  19.76
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  3684,
+                                                                                                   "name":  "",
+                                                                                                   "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                   "group":  "nvwgf2umx.dll",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  67.04,
+                                                                                                   "mcycles_per_s":  0.98
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  28612,
+                                                                                                   "name":  "",
+                                                                                                   "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                   "group":  "nvoglv64.dll",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  41.39,
+                                                                                                   "mcycles_per_s":  5.631
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  78896,
+                                                                                                   "name":  "renderer",
+                                                                                                   "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                   "group":  "ghoztty.exe [renderer]",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  31.63,
+                                                                                                   "mcycles_per_s":  8.879
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  96920,
+                                                                                                   "name":  "",
+                                                                                                   "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                   "group":  "nvoglv64.dll",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  16.73,
+                                                                                                   "mcycles_per_s":  1.129
+                                                                                               },
+                                                                                               {
+                                                                                                   "tid":  16148,
+                                                                                                   "name":  "",
+                                                                                                   "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                   "group":  "nvwgf2umx.dll",
+                                                                                                   "new":  false,
+                                                                                                   "wakeups_per_s":  2.9,
+                                                                                                   "mcycles_per_s":  0.232
+                                                                                               }
+                                                                                           ],
+                                                                           "by_group":  [
+                                                                                            {
+                                                                                                "group":  "nvoglv64.dll",
+                                                                                                "threads":  4,
+                                                                                                "wakeups_per_s":  1760.9,
+                                                                                                "mcycles_per_s":  388.522
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ghoztty.exe [renderer]",
+                                                                                                "threads":  2,
+                                                                                                "wakeups_per_s":  1573.55,
+                                                                                                "mcycles_per_s":  509.903
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ghoztty.exe [io-reader]",
+                                                                                                "threads":  2,
+                                                                                                "wakeups_per_s":  1316.66,
+                                                                                                "mcycles_per_s":  277.852
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "nvwgf2umx.dll",
+                                                                                                "threads":  3,
+                                                                                                "wakeups_per_s":  605.76,
+                                                                                                "mcycles_per_s":  132.587
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ghoztty.exe [main]",
+                                                                                                "threads":  1,
+                                                                                                "wakeups_per_s":  168.9,
+                                                                                                "mcycles_per_s":  19.76
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ghoztty.exe [hang-watchdog]",
+                                                                                                "threads":  1,
+                                                                                                "wakeups_per_s":  2.44,
+                                                                                                "mcycles_per_s":  0.053
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ghoztty.exe",
+                                                                                                "threads":  6,
+                                                                                                "wakeups_per_s":  2.22,
+                                                                                                "mcycles_per_s":  0.372
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ghoztty.exe [io]",
+                                                                                                "threads":  2,
+                                                                                                "wakeups_per_s":  0.96,
+                                                                                                "mcycles_per_s":  0.544
+                                                                                            },
+                                                                                            {
+                                                                                                "group":  "ntdll.dll",
+                                                                                                "threads":  1,
+                                                                                                "wakeups_per_s":  0.04,
+                                                                                                "mcycles_per_s":  0.004
+                                                                                            }
+                                                                                        ],
+                                                                           "attributed_mcycles_per_s":  1329.6,
+                                                                           "top_threads_by_cycles":  [
+                                                                                                         {
+                                                                                                             "tid":  94256,
+                                                                                                             "name":  "renderer",
+                                                                                                             "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                             "group":  "ghoztty.exe [renderer]",
+                                                                                                             "new":  true,
+                                                                                                             "wakeups_per_s":  1541.92,
+                                                                                                             "mcycles_per_s":  501.024
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  54700,
+                                                                                                             "name":  "",
+                                                                                                             "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                             "group":  "nvoglv64.dll",
+                                                                                                             "new":  true,
+                                                                                                             "wakeups_per_s":  1702.74,
+                                                                                                             "mcycles_per_s":  381.761
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  57196,
+                                                                                                             "name":  "io-reader",
+                                                                                                             "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                             "group":  "ghoztty.exe [io-reader]",
+                                                                                                             "new":  true,
+                                                                                                             "wakeups_per_s":  1316.62,
+                                                                                                             "mcycles_per_s":  277.735
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  81276,
+                                                                                                             "name":  "",
+                                                                                                             "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                             "group":  "nvwgf2umx.dll",
+                                                                                                             "new":  false,
+                                                                                                             "wakeups_per_s":  535.82,
+                                                                                                             "mcycles_per_s":  131.375
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  47140,
+                                                                                                             "name":  "main",
+                                                                                                             "start":  "ghoztty.exe+0x10eefc0",
+                                                                                                             "group":  "ghoztty.exe [main]",
+                                                                                                             "new":  false,
+                                                                                                             "wakeups_per_s":  168.9,
+                                                                                                             "mcycles_per_s":  19.76
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  78896,
+                                                                                                             "name":  "renderer",
+                                                                                                             "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                             "group":  "ghoztty.exe [renderer]",
+                                                                                                             "new":  false,
+                                                                                                             "wakeups_per_s":  31.63,
+                                                                                                             "mcycles_per_s":  8.879
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  28612,
+                                                                                                             "name":  "",
+                                                                                                             "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                             "group":  "nvoglv64.dll",
+                                                                                                             "new":  false,
+                                                                                                             "wakeups_per_s":  41.39,
+                                                                                                             "mcycles_per_s":  5.631
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  96920,
+                                                                                                             "name":  "",
+                                                                                                             "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                             "group":  "nvoglv64.dll",
+                                                                                                             "new":  false,
+                                                                                                             "wakeups_per_s":  16.73,
+                                                                                                             "mcycles_per_s":  1.129
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  3684,
+                                                                                                             "name":  "",
+                                                                                                             "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                             "group":  "nvwgf2umx.dll",
+                                                                                                             "new":  false,
+                                                                                                             "wakeups_per_s":  67.04,
+                                                                                                             "mcycles_per_s":  0.98
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "tid":  91448,
+                                                                                                             "name":  "io",
+                                                                                                             "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                             "group":  "ghoztty.exe [io]",
+                                                                                                             "new":  true,
+                                                                                                             "wakeups_per_s":  0.88,
+                                                                                                             "mcycles_per_s":  0.525
+                                                                                                         }
+                                                                                                     ],
+                                                                           "by_group_cycles":  [
+                                                                                                   {
+                                                                                                       "group":  "ghoztty.exe [renderer]",
+                                                                                                       "threads":  2,
+                                                                                                       "wakeups_per_s":  1573.55,
+                                                                                                       "mcycles_per_s":  509.903
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "nvoglv64.dll",
+                                                                                                       "threads":  4,
+                                                                                                       "wakeups_per_s":  1760.9,
+                                                                                                       "mcycles_per_s":  388.522
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "ghoztty.exe [io-reader]",
+                                                                                                       "threads":  2,
+                                                                                                       "wakeups_per_s":  1316.66,
+                                                                                                       "mcycles_per_s":  277.852
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "nvwgf2umx.dll",
+                                                                                                       "threads":  3,
+                                                                                                       "wakeups_per_s":  605.76,
+                                                                                                       "mcycles_per_s":  132.587
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "ghoztty.exe [main]",
+                                                                                                       "threads":  1,
+                                                                                                       "wakeups_per_s":  168.9,
+                                                                                                       "mcycles_per_s":  19.76
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "ghoztty.exe [io]",
+                                                                                                       "threads":  2,
+                                                                                                       "wakeups_per_s":  0.96,
+                                                                                                       "mcycles_per_s":  0.544
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "ghoztty.exe",
+                                                                                                       "threads":  6,
+                                                                                                       "wakeups_per_s":  2.22,
+                                                                                                       "mcycles_per_s":  0.372
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "ghoztty.exe [hang-watchdog]",
+                                                                                                       "threads":  1,
+                                                                                                       "wakeups_per_s":  2.44,
+                                                                                                       "mcycles_per_s":  0.053
+                                                                                                   },
+                                                                                                   {
+                                                                                                       "group":  "ntdll.dll",
+                                                                                                       "threads":  1,
+                                                                                                       "wakeups_per_s":  0.04,
+                                                                                                       "mcycles_per_s":  0.004
+                                                                                                   }
+                                                                                               ]
+                                                                       },
+                                                "spread":  {
+                                                               "runs":  3,
+                                                               "wall_s_min":  26.07,
+                                                               "wall_s_max":  26.59,
+                                                               "wall_s_spread_pct":  2,
+                                                               "cpu_s_min":  10.297,
+                                                               "cpu_s_max":  13.156,
+                                                               "cpu_s_spread_pct":  24.1,
+                                                               "cpu_pct_min":  38.73,
+                                                               "cpu_pct_max":  50.46,
+                                                               "cpu_pct_spread_pct":  26,
+                                                               "cpu_cycle_s_min":  11.616,
+                                                               "cpu_cycle_s_max":  11.757,
+                                                               "cpu_cycle_s_spread_pct":  1.2,
+                                                               "wakeups_per_s_min":  5430.6,
+                                                               "wakeups_per_s_max":  5553.9,
+                                                               "wakeups_per_s_spread_pct":  2.2,
+                                                               "gpu_engine_pct_min":  1.16,
+                                                               "gpu_engine_pct_max":  1.17,
+                                                               "gpu_engine_pct_spread_pct":  0.9,
+                                                               "gpu_engine_peak_pct_min":  2.86,
+                                                               "gpu_engine_peak_pct_max":  3.47,
+                                                               "gpu_engine_peak_pct_spread_pct":  20.4,
+                                                               "box_other_cpu_pct_max":  19.2,
+                                                               "median_run":  3,
+                                                               "note":  "cpu_s_spread_pct is (max - min) / median over this build\u0027s own runs: a change in median busy CPU smaller than it cannot be told from run-to-run noise on this box. box_other_cpu_pct is what other processes burned over each span, percent of all cores"
+                                                           },
+                                                "runs":  [
+                                                             {
+                                                                 "run":  1,
+                                                                 "wall_s":  26.59,
+                                                                 "cpu_s":  10.297,
+                                                                 "cpu_pct":  38.73,
+                                                                 "cpu_cycle_s":  11.757,
+                                                                 "wakeups_per_s":  5547.8,
+                                                                 "box_other_cpu_pct":  16.8
+                                                             },
+                                                             {
+                                                                 "run":  2,
+                                                                 "wall_s":  26.07,
+                                                                 "cpu_s":  13.156,
+                                                                 "cpu_pct":  50.46,
+                                                                 "cpu_cycle_s":  11.616,
+                                                                 "wakeups_per_s":  5553.9,
+                                                                 "box_other_cpu_pct":  19.2
+                                                             },
+                                                             {
+                                                                 "run":  3,
+                                                                 "wall_s":  26.24,
+                                                                 "cpu_s":  11.859,
+                                                                 "cpu_pct":  45.19,
+                                                                 "cpu_cycle_s":  11.631,
+                                                                 "wakeups_per_s":  5430.6,
+                                                                 "box_other_cpu_pct":  17.3
+                                                             }
+                                                         ]
+                                            },
+                                   "resize":  {
+                                                  "method":  "SetWindowPos to a new size every 50 ms for 8 s (2 panes open, one holding the busy output); app CPU and GPU Engine over the span. After each busy run (T3080): every scalar is the MEDIAN over the runs",
+                                                  "repeats":  3,
+                                                  "resizes":  107,
+                                                  "cpu_pct":  34.67,
+                                                  "wakeups_per_s":  4953.6,
+                                                  "gpu_engine_pct":  2.58,
+                                                  "gpu_engine_peak_pct":  4.29,
+                                                  "spread":  {
+                                                                 "runs":  3,
+                                                                 "resizes_min":  107,
+                                                                 "resizes_max":  110,
+                                                                 "resizes_spread_pct":  2.8,
+                                                                 "cpu_pct_min":  10.54,
+                                                                 "cpu_pct_max":  47.67,
+                                                                 "cpu_pct_spread_pct":  107.1,
+                                                                 "wakeups_per_s_min":  4574.8,
+                                                                 "wakeups_per_s_max":  5434.6,
+                                                                 "wakeups_per_s_spread_pct":  17.4,
+                                                                 "gpu_engine_pct_min":  1.96,
+                                                                 "gpu_engine_pct_max":  4.94,
+                                                                 "gpu_engine_pct_spread_pct":  115.5,
+                                                                 "gpu_engine_peak_pct_min":  4.12,
+                                                                 "gpu_engine_peak_pct_max":  8.52,
+                                                                 "gpu_engine_peak_pct_spread_pct":  102.6
+                                                             }
+                                              },
+                                   "busy_agent":  {
+                                                      "method":  "+split a cmd pane running `type` of a 64 MB file (108-char ASCII lines) then writing a marker; wall time from the split to the marker, app CPU over the same span; GPU Engine(pid_*) summed, 1 s samples. Run 3 time(s), each in a fresh app (T3080): every scalar is the MEDIAN over the runs; agent, perf and wakeup_attribution are the median-cpu_s run\u0027s; spread is the run-to-run range",
+                                                      "output_mb":  64,
+                                                      "persistence":  true,
+                                                      "repeats":  3,
+                                                      "wall_s":  27.27,
+                                                      "cpu_s":  12.219,
+                                                      "cpu_pct":  44.8,
+                                                      "cpu_cycle_s":  11.854,
+                                                      "wakeups_per_s":  6310,
+                                                      "gpu_engine_pct":  1.26,
+                                                      "gpu_engine_peak_pct":  4.22,
+                                                      "agent":  {
+                                                                    "method":  "every ghoztty-agent.exe of this build (daemon + per-session holders): CPU delta over the busy span for a process alive at both ends, whole-lifetime CPU for one born inside it (the busy pane\u0027s holder)",
+                                                                    "processes":  3,
+                                                                    "agent_cpu_s":  3.906,
+                                                                    "existing_cpu_s":  2.984,
+                                                                    "new_holder_cpu_s":  0.922
+                                                                },
+                                                      "perf":  {
+                                                                   "method":  "GHOZTTY_PERF=1 in the app\u0027s environment; the app\u0027s own 1 s counter lines written over the busy span (Debug: stderr; release: the sandbox ghoztty.log) - pty reader (termio/Exec.zig), agent_feed (termio/Remote.zig, persistence on), queue_render (termio/stream_handler.zig), renderer wakeups (renderer/Thread.zig), fps (renderer/OpenGL.zig). Rates are the mean over the windows the busy pane produced; wakeups is the median over all renderer threads\u0027 windows; bytes_per_batch is total bytes / total batches",
+                                                                   "windows":  {
+                                                                                   "pty":  0,
+                                                                                   "agent_feed":  28,
+                                                                                   "queue_render":  28,
+                                                                                   "fps":  51,
+                                                                                   "wakeups":  51
+                                                                               },
+                                                                   "reads_per_s":  0,
+                                                                   "batches_per_s":  0,
+                                                                   "pty_kb_per_s":  0,
+                                                                   "coalesce_waits_per_s":  null,
+                                                                   "bytes_per_batch":  null,
+                                                                   "queue_render_per_s":  2071.4,
+                                                                   "render_notifies_per_s":  119.1,
+                                                                   "renderer_wakeups_per_s":  119,
+                                                                   "fps":  119.3,
+                                                                   "fps_max_gap_ms":  23,
+                                                                   "agent_feed":  {
+                                                                                      "kb_per_s":  2798.2,
+                                                                                      "slices_per_s":  1997.4,
+                                                                                      "feeds_per_s":  1997.4,
+                                                                                      "parse_ms_per_s":  71.3,
+                                                                                      "lock_ms_per_s":  0,
+                                                                                      "work_ms_per_s":  70.7,
+                                                                                      "yield_ms_per_s":  0
+                                                                                  }
+                                                               },
+                                                      "wakeup_attribution":  {
+                                                                                 "method":  "per-thread ContextSwitches (SystemProcessInformation) at both ends of the span; a thread\u0027s group is its start module (NtQueryInformationThread Win32StartAddress against the process\u0027s module list) plus its SetThreadDescription name; threads that exited inside the span are not counted; mcycles_per_s is QueryThreadCycleTime at both ends (exact, not tick-sampled; T3111)",
+                                                                                 "threads_seen":  85,
+                                                                                 "threads_exited":  1,
+                                                                                 "attributed_wakeups_per_s":  6373.6,
+                                                                                 "top_threads":  [
+                                                                                                     {
+                                                                                                         "tid":  64116,
+                                                                                                         "name":  "renderer",
+                                                                                                         "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                         "group":  "ghoztty.exe [renderer]",
+                                                                                                         "new":  true,
+                                                                                                         "wakeups_per_s":  2056.07,
+                                                                                                         "mcycles_per_s":  497.646
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  45352,
+                                                                                                         "name":  "",
+                                                                                                         "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                         "group":  "nvoglv64.dll",
+                                                                                                         "new":  true,
+                                                                                                         "wakeups_per_s":  1904.51,
+                                                                                                         "mcycles_per_s":  382.852
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  76852,
+                                                                                                         "name":  "io",
+                                                                                                         "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                         "group":  "ghoztty.exe [io]",
+                                                                                                         "new":  true,
+                                                                                                         "wakeups_per_s":  795.16,
+                                                                                                         "mcycles_per_s":  230.762
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  96516,
+                                                                                                         "name":  "",
+                                                                                                         "start":  "ghoztty.exe+0x359b00",
+                                                                                                         "group":  "ghoztty.exe",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  732.89,
+                                                                                                         "mcycles_per_s":  23.224
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  8032,
+                                                                                                         "name":  "",
+                                                                                                         "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                         "group":  "nvwgf2umx.dll",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  534.51,
+                                                                                                         "mcycles_per_s":  131.088
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  62560,
+                                                                                                         "name":  "main",
+                                                                                                         "start":  "ghoztty.exe+0x10eefc0",
+                                                                                                         "group":  "ghoztty.exe [main]",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  172.64,
+                                                                                                         "mcycles_per_s":  19.288
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  73144,
+                                                                                                         "name":  "",
+                                                                                                         "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                         "group":  "nvwgf2umx.dll",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  69.53,
+                                                                                                         "mcycles_per_s":  0.931
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  96060,
+                                                                                                         "name":  "",
+                                                                                                         "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                         "group":  "nvoglv64.dll",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  43.6,
+                                                                                                         "mcycles_per_s":  6.529
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  26424,
+                                                                                                         "name":  "renderer",
+                                                                                                         "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                         "group":  "ghoztty.exe [renderer]",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  35.97,
+                                                                                                         "mcycles_per_s":  9.157
+                                                                                                     },
+                                                                                                     {
+                                                                                                         "tid":  93032,
+                                                                                                         "name":  "",
+                                                                                                         "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                         "group":  "nvoglv64.dll",
+                                                                                                         "new":  false,
+                                                                                                         "wakeups_per_s":  15.77,
+                                                                                                         "mcycles_per_s":  1.196
+                                                                                                     }
+                                                                                                 ],
+                                                                                 "by_group":  [
+                                                                                                  {
+                                                                                                      "group":  "ghoztty.exe [renderer]",
+                                                                                                      "threads":  2,
+                                                                                                      "wakeups_per_s":  2092.04,
+                                                                                                      "mcycles_per_s":  506.803
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "nvoglv64.dll",
+                                                                                                      "threads":  4,
+                                                                                                      "wakeups_per_s":  1963.92,
+                                                                                                      "mcycles_per_s":  390.578
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "ghoztty.exe [io]",
+                                                                                                      "threads":  2,
+                                                                                                      "wakeups_per_s":  795.49,
+                                                                                                      "mcycles_per_s":  230.891
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "ghoztty.exe",
+                                                                                                      "threads":  11,
+                                                                                                      "wakeups_per_s":  736.83,
+                                                                                                      "mcycles_per_s":  23.762
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "nvwgf2umx.dll",
+                                                                                                      "threads":  3,
+                                                                                                      "wakeups_per_s":  609.61,
+                                                                                                      "mcycles_per_s":  132.492
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "ghoztty.exe [main]",
+                                                                                                      "threads":  1,
+                                                                                                      "wakeups_per_s":  172.64,
+                                                                                                      "mcycles_per_s":  19.288
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "ghoztty.exe [hang-watchdog]",
+                                                                                                      "threads":  1,
+                                                                                                      "wakeups_per_s":  2.93,
+                                                                                                      "mcycles_per_s":  0.087
+                                                                                                  },
+                                                                                                  {
+                                                                                                      "group":  "ntdll.dll",
+                                                                                                      "threads":  1,
+                                                                                                      "wakeups_per_s":  0.11,
+                                                                                                      "mcycles_per_s":  0.009
+                                                                                                  }
+                                                                                              ],
+                                                                                 "attributed_mcycles_per_s":  1303.91,
+                                                                                 "top_threads_by_cycles":  [
+                                                                                                               {
+                                                                                                                   "tid":  64116,
+                                                                                                                   "name":  "renderer",
+                                                                                                                   "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                                   "group":  "ghoztty.exe [renderer]",
+                                                                                                                   "new":  true,
+                                                                                                                   "wakeups_per_s":  2056.07,
+                                                                                                                   "mcycles_per_s":  497.646
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  45352,
+                                                                                                                   "name":  "",
+                                                                                                                   "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                                   "group":  "nvoglv64.dll",
+                                                                                                                   "new":  true,
+                                                                                                                   "wakeups_per_s":  1904.51,
+                                                                                                                   "mcycles_per_s":  382.852
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  76852,
+                                                                                                                   "name":  "io",
+                                                                                                                   "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                                   "group":  "ghoztty.exe [io]",
+                                                                                                                   "new":  true,
+                                                                                                                   "wakeups_per_s":  795.16,
+                                                                                                                   "mcycles_per_s":  230.762
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  8032,
+                                                                                                                   "name":  "",
+                                                                                                                   "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                                   "group":  "nvwgf2umx.dll",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  534.51,
+                                                                                                                   "mcycles_per_s":  131.088
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  96516,
+                                                                                                                   "name":  "",
+                                                                                                                   "start":  "ghoztty.exe+0x359b00",
+                                                                                                                   "group":  "ghoztty.exe",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  732.89,
+                                                                                                                   "mcycles_per_s":  23.224
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  62560,
+                                                                                                                   "name":  "main",
+                                                                                                                   "start":  "ghoztty.exe+0x10eefc0",
+                                                                                                                   "group":  "ghoztty.exe [main]",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  172.64,
+                                                                                                                   "mcycles_per_s":  19.288
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  26424,
+                                                                                                                   "name":  "renderer",
+                                                                                                                   "start":  "ghoztty.exe+0x8b8d50",
+                                                                                                                   "group":  "ghoztty.exe [renderer]",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  35.97,
+                                                                                                                   "mcycles_per_s":  9.157
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  96060,
+                                                                                                                   "name":  "",
+                                                                                                                   "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                                   "group":  "nvoglv64.dll",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  43.6,
+                                                                                                                   "mcycles_per_s":  6.529
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  93032,
+                                                                                                                   "name":  "",
+                                                                                                                   "start":  "nvoglv64.dll+0xa3b690",
+                                                                                                                   "group":  "nvoglv64.dll",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  15.77,
+                                                                                                                   "mcycles_per_s":  1.196
+                                                                                                               },
+                                                                                                               {
+                                                                                                                   "tid":  73144,
+                                                                                                                   "name":  "",
+                                                                                                                   "start":  "nvwgf2umx.dll+0xfd367c",
+                                                                                                                   "group":  "nvwgf2umx.dll",
+                                                                                                                   "new":  false,
+                                                                                                                   "wakeups_per_s":  69.53,
+                                                                                                                   "mcycles_per_s":  0.931
+                                                                                                               }
+                                                                                                           ],
+                                                                                 "by_group_cycles":  [
+                                                                                                         {
+                                                                                                             "group":  "ghoztty.exe [renderer]",
+                                                                                                             "threads":  2,
+                                                                                                             "wakeups_per_s":  2092.04,
+                                                                                                             "mcycles_per_s":  506.803
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "nvoglv64.dll",
+                                                                                                             "threads":  4,
+                                                                                                             "wakeups_per_s":  1963.92,
+                                                                                                             "mcycles_per_s":  390.578
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "ghoztty.exe [io]",
+                                                                                                             "threads":  2,
+                                                                                                             "wakeups_per_s":  795.49,
+                                                                                                             "mcycles_per_s":  230.891
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "nvwgf2umx.dll",
+                                                                                                             "threads":  3,
+                                                                                                             "wakeups_per_s":  609.61,
+                                                                                                             "mcycles_per_s":  132.492
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "ghoztty.exe",
+                                                                                                             "threads":  11,
+                                                                                                             "wakeups_per_s":  736.83,
+                                                                                                             "mcycles_per_s":  23.762
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "ghoztty.exe [main]",
+                                                                                                             "threads":  1,
+                                                                                                             "wakeups_per_s":  172.64,
+                                                                                                             "mcycles_per_s":  19.288
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "ghoztty.exe [hang-watchdog]",
+                                                                                                             "threads":  1,
+                                                                                                             "wakeups_per_s":  2.93,
+                                                                                                             "mcycles_per_s":  0.087
+                                                                                                         },
+                                                                                                         {
+                                                                                                             "group":  "ntdll.dll",
+                                                                                                             "threads":  1,
+                                                                                                             "wakeups_per_s":  0.11,
+                                                                                                             "mcycles_per_s":  0.009
+                                                                                                         }
+                                                                                                     ]
+                                                                             },
+                                                      "spread":  {
+                                                                     "runs":  3,
+                                                                     "wall_s_min":  27.13,
+                                                                     "wall_s_max":  27.5,
+                                                                     "wall_s_spread_pct":  1.4,
+                                                                     "cpu_s_min":  10.75,
+                                                                     "cpu_s_max":  13.609,
+                                                                     "cpu_s_spread_pct":  23.4,
+                                                                     "cpu_pct_min":  39.63,
+                                                                     "cpu_pct_max":  49.48,
+                                                                     "cpu_pct_spread_pct":  22,
+                                                                     "cpu_cycle_s_min":  11.618,
+                                                                     "cpu_cycle_s_max":  12.165,
+                                                                     "cpu_cycle_s_spread_pct":  4.6,
+                                                                     "wakeups_per_s_min":  6309.6,
+                                                                     "wakeups_per_s_max":  6372.9,
+                                                                     "wakeups_per_s_spread_pct":  1,
+                                                                     "gpu_engine_pct_min":  1.04,
+                                                                     "gpu_engine_pct_max":  1.3,
+                                                                     "gpu_engine_pct_spread_pct":  20.6,
+                                                                     "gpu_engine_peak_pct_min":  4.1,
+                                                                     "gpu_engine_peak_pct_max":  4.37,
+                                                                     "gpu_engine_peak_pct_spread_pct":  6.4,
+                                                                     "box_other_cpu_pct_max":  18.7,
+                                                                     "median_run":  3,
+                                                                     "note":  "cpu_s_spread_pct is (max - min) / median over this build\u0027s own runs: a change in median busy CPU smaller than it cannot be told from run-to-run noise on this box. box_other_cpu_pct is what other processes burned over each span, percent of all cores"
+                                                                 },
+                                                      "runs":  [
+                                                                   {
+                                                                       "run":  1,
+                                                                       "wall_s":  27.13,
+                                                                       "cpu_s":  10.75,
+                                                                       "cpu_pct":  39.63,
+                                                                       "cpu_cycle_s":  11.618,
+                                                                       "wakeups_per_s":  6309.6,
+                                                                       "box_other_cpu_pct":  17.5
+                                                                   },
+                                                                   {
+                                                                       "run":  2,
+                                                                       "wall_s":  27.5,
+                                                                       "cpu_s":  13.609,
+                                                                       "cpu_pct":  49.48,
+                                                                       "cpu_cycle_s":  12.165,
+                                                                       "wakeups_per_s":  6310,
+                                                                       "box_other_cpu_pct":  18.2
+                                                                   },
+                                                                   {
+                                                                       "run":  3,
+                                                                       "wall_s":  27.27,
+                                                                       "cpu_s":  12.219,
+                                                                       "cpu_pct":  44.8,
+                                                                       "cpu_cycle_s":  11.854,
+                                                                       "wakeups_per_s":  6372.9,
+                                                                       "box_other_cpu_pct":  18.7
+                                                                   }
+                                                               ]
+                                                  },
+                                   "resize_agent":  {
+                                                        "method":  "SetWindowPos to a new size every 50 ms for 8 s (2 panes open, one holding the busy output); app CPU and GPU Engine over the span. After each busy run (T3080): every scalar is the MEDIAN over the runs",
+                                                        "repeats":  3,
+                                                        "resizes":  114,
+                                                        "cpu_pct":  35.67,
+                                                        "wakeups_per_s":  5037.6,
+                                                        "gpu_engine_pct":  3.53,
+                                                        "gpu_engine_peak_pct":  8.68,
+                                                        "spread":  {
+                                                                       "runs":  3,
+                                                                       "resizes_min":  108,
+                                                                       "resizes_max":  116,
+                                                                       "resizes_spread_pct":  7,
+                                                                       "cpu_pct_min":  32.35,
+                                                                       "cpu_pct_max":  68.84,
+                                                                       "cpu_pct_spread_pct":  102.3,
+                                                                       "wakeups_per_s_min":  4833.6,
+                                                                       "wakeups_per_s_max":  5044.8,
+                                                                       "wakeups_per_s_spread_pct":  4.2,
+                                                                       "gpu_engine_pct_min":  2.2,
+                                                                       "gpu_engine_pct_max":  4.85,
+                                                                       "gpu_engine_pct_spread_pct":  75.1,
+                                                                       "gpu_engine_peak_pct_min":  4.13,
+                                                                       "gpu_engine_peak_pct_max":  9.05,
+                                                                       "gpu_engine_peak_pct_spread_pct":  56.7
+                                                                   }
+                                                    },
+                                   "display":  {
+                                                   "start":  "on",
+                                                   "end":  "on",
+                                                   "allowed_dark":  false
+                                               }
+                               }
+               }
+}
