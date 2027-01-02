@@ -8,9 +8,12 @@
 #   powershell -NoProfile -File test/win32/switch-exposure.ps1 -Live -CutControl
 # T4691: fast A/B/A clicks in one unbroken film (either mode):
 #   -Burst               ten clicks at each pace of -BurstGaps, in ms. Default
-#                        40,120 restored (40 cuts into the 50 ms fade) and 70,120
-#                        maximized, where a Debug switch takes 55 ms at 4K and
-#                        faster clicks are merged by the app, not answered.
+#                        60,120 restored and 100,120 maximized. Each fast pace
+#                        sits just above what a Debug switch takes on the real
+#                        screen (42 ms restored, 60 to 80 at 4K) and still cuts
+#                        into the 50 ms fade that follows it. Faster than that
+#                        a click is replaced before it shows, so no film can
+#                        say it was answered.
 # T4675 controls, each removing one suspect (either mode):
 #   -Variant noshrink    hidden panes keep their swap chain buffers
 #   -Variant redirected  the window keeps its redirection surface
@@ -362,7 +365,7 @@ if (($Live -or $Preflight) -and $script:failures -eq 0) {
     try {
         . (Join-Path $PSScriptRoot 'lib\SwitchFilmLive.ps1')
         $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        if (-not $BurstGaps) { $BurstGaps = if ($Placement -eq 'maximized') { '70,120' } else { '40,120' } }
+        if (-not $BurstGaps) { $BurstGaps = if ($Placement -eq 'maximized') { '100,120' } else { '60,120' } }
         $gaps = [int[]]@($BurstGaps -split ',')
         if ($Burst -and $Preflight) {
             $bursts = @(Invoke-SwitchFilmLive -Repo $repo -Placement $Placement -WarmClicks $WarmClicks -Variant $Variant -Preflight -BurstGapMs $gaps)

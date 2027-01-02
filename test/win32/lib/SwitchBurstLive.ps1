@@ -1,6 +1,6 @@
 # T4691: the live half of SwitchBurst.ps1 - runs inside Invoke-SwitchFilmLive's
 # fixture, which owns the D104 gate, the app, the backdrop and the teardown.
-# input-desktop-helper: on the live path the poster moves the real pointer onto the sidebar row it clicks; preflight posts to the background test desktop only.
+# input-desktop-helper: on the live path the poster sends real mouse input to the sidebar row it clicks; preflight posts to the background test desktop only.
 # input-desktop-entry: Invoke-SwitchBurst unless -Preflight -- one continuous WGC film of fast sidebar clicks, only after D104.
 . (Join-Path $PSScriptRoot 'SwitchBurst.ps1')
 
@@ -8,6 +8,10 @@
 # 50 ms fade a burst has to interrupt. This posts the same move/press/release to
 # the same sidebar on a clock: release k is due at start + k * gap, and the
 # stamp is taken as the release goes out, because the release is what switches.
+# On the input desktop it is real input, not posted messages: the pointer has to
+# travel, and Windows keeps no order between a posted press and the real move
+# that follows it. The first night film had the app see a press on A and then
+# the pointer over B - a drag of the row, which ate the next six clicks.
 if (-not ('SwitchBurstPoster' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -24,9 +28,21 @@ public static class SwitchBurstPoster {
     [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public MOUSEINPUT mi; }
+    [DllImport("user32.dll", SetLastError=true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
-    const int PressMs = 8; // press to release; the row arms on the press
+    const int PressMs = 20; // press to release; the row arms on the press. Real input can take 16 ms to send (a mouse hook), which must not delay the release.
+
+    static bool Button(uint flags) {
+        INPUT[] one = new INPUT[1]; // type 0 = mouse
+        one[0].mi.flags = flags;
+        return SendInput(1, one, Marshal.SizeOf(typeof(INPUT))) == 1;
+    }
+    static uint Owner(IntPtr h) { uint pid = 0; if (h != IntPtr.Zero) GetWindowThreadProcessId(h, out pid); return pid; }
 
     static void Until(long due) {
         for (;;) {
@@ -37,13 +53,15 @@ public static class SwitchBurstPoster {
     }
     // desktop: the test desktop's name, or empty for the input desktop, where
     // the real pointer goes along - and a pointer found anywhere else means a
-    // person has the mouse, so the burst stops there.
+    // person has the mouse, so the burst stops there. So does a click that
+    // would land in another program's window.
     public static long[] Run(string desktop, IntPtr target, int[] xs, int[] ys, int gapMs) {
         bool input = string.IsNullOrEmpty(desktop); // PowerShell passes $null as ""
         long[] stamps = new long[xs.Length];
         Exception error = null;
         Thread t = new Thread(delegate() {
             IntPtr desk = IntPtr.Zero;
+            bool held = false; // never leave the real button down
             timeBeginPeriod(1);
             try {
                 if (!input) {
@@ -64,13 +82,20 @@ public static class SwitchBurstPoster {
                     POINT p; p.x = xs[i]; p.y = ys[i];
                     ScreenToClient(target, ref p);
                     IntPtr lp = (IntPtr)((p.y << 16) | (p.x & 0xFFFF));
-                    bool ok = PostMessageW(target, 0x0200, IntPtr.Zero, lp) && PostMessageW(target, 0x0201, (IntPtr)1, lp);
+                    bool ok;
+                    if (input) {
+                        POINT s; s.x = xs[i]; s.y = ys[i];
+                        if (Owner(WindowFromPoint(s)) != Owner(target)) throw new InvalidOperationException("another program covers the sidebar at burst click " + i);
+                        ok = held = Button(0x0002);
+                    } else ok = PostMessageW(target, 0x0200, IntPtr.Zero, lp) && PostMessageW(target, 0x0201, (IntPtr)1, lp);
                     Until(due);
                     stamps[i] = Stopwatch.GetTimestamp();
-                    if (!PostMessageW(target, 0x0202, IntPtr.Zero, lp) || !ok) throw new InvalidOperationException("burst click " + i + " not delivered: " + Marshal.GetLastWin32Error());
+                    bool up = input ? Button(0x0004) : PostMessageW(target, 0x0202, IntPtr.Zero, lp);
+                    if (up) held = false;
+                    if (!up || !ok) throw new InvalidOperationException("burst click " + i + " not delivered: " + Marshal.GetLastWin32Error());
                 }
             } catch (Exception e) { error = e; }
-            finally { timeEndPeriod(1); }
+            finally { if (held) Button(0x0004); timeEndPeriod(1); }
             // The desktop handle can only go once its thread has: see below.
             deskToClose = desk;
         });
@@ -112,16 +137,20 @@ function Get-SwitchBurstPoints($Ctx) {
 }
 
 # Until the app has made -Switches switches and no fade is up, or it will not.
-function Wait-SwitchBurstRest($Ctx, [int]$Switches, [string]$Want) {
-    $deadline = (Get-Date).AddSeconds(4)
+# Log only: a film may still be running, and it has room for just so many frames.
+function Wait-SwitchBurstLog($Ctx, [int]$Switches, [double]$Seconds = 4) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
     do {
         Assert-SwitchFilmApp $Ctx.App
         $seen = Get-SwitchBurstLog $Ctx.Log
         if ($seen.Switches.Count -ge $Switches -and $seen.Ended -ge $seen.Started) { break }
         Start-Sleep -Milliseconds 30
     } while ((Get-Date) -lt $deadline)
+    return $seen
+}
+function Get-SwitchBurstLanding($Seen, [string]$Want) {
     $state = Invoke-SwitchFilmIpc 'workspaces' @('--op=state')
-    return [pscustomobject]@{ Log=$seen; OnTarget=([string]$state.data.active -eq $Want -and $state.data.windows_with_hwnd -eq 1); Active=[string]$state.data.active }
+    return [pscustomobject]@{ Log=$Seen; OnTarget=([string]$state.data.active -eq $Want -and $state.data.windows_with_hwnd -eq 1); Active=[string]$state.data.active }
 }
 
 # One click at an ordinary pace, then the picture it comes to rest on. The
@@ -129,8 +158,17 @@ function Wait-SwitchBurstRest($Ctx, [int]$Switches, [string]$Want) {
 function Get-SwitchBurstRest($Ctx, [string]$Target, [switch]$Preflight) {
     $before = Get-SwitchBurstLog $Ctx.Log
     $point = (Get-SwitchBurstPoints $Ctx)[$Target]
-    if (-not (Send-TestMouse -Window $Ctx.Top -Target $Ctx.Sidebar -X $point.X -Y $point.Y)) { throw "rest click on $Target not delivered" }
-    $rest = Wait-SwitchBurstRest $Ctx ($before.Switches.Count + 1) "t4626-$($Target.ToLowerInvariant())"
+    if ($Preflight) {
+        if (-not (Send-TestMouse -Window $Ctx.Top -Target $Ctx.Sidebar -X $point.X -Y $point.Y)) { throw "rest click on $Target not delivered" }
+    } else {
+        # The same real click the burst sends, so both rests are photographed
+        # with the window as active as the burst will find it.
+        $presence = Get-UserPresence -CarryOwnInput
+        if ($presence.Present) { throw "user returned before a rest click ($($presence.Reason))" }
+        [void][SwitchBurstPoster]::Run('', $Ctx.Sidebar, [int[]]@($point.X), [int[]]@($point.Y), 100)
+        Save-OwnInputLedger
+    }
+    $rest = Get-SwitchBurstLanding (Wait-SwitchBurstLog $Ctx ($before.Switches.Count + 1)) "t4626-$($Target.ToLowerInvariant())"
     if (-not $rest.OnTarget) { throw "no rest on ${Target}: $($rest.Active) is on show" }
     if ($Preflight) { return $null }
     # settle: the scrollbar and hover finish their own short fades after the switch.
@@ -168,7 +206,7 @@ function Invoke-SwitchBurst($Ctx, [int[]]$GapMs, [int]$Clicks, [switch]$Prefligh
         $before = Get-SwitchBurstLog $Ctx.Log
         $rows = Get-SwitchBurstPoints $Ctx
         $points = @($targets | ForEach-Object { $rows[$_] })
-        $session = $null
+        $session = $null; $patience = 4.0
         try {
             if (-not $Preflight) {
                 $presence = Get-UserPresence -CarryOwnInput
@@ -178,11 +216,13 @@ function Invoke-SwitchBurst($Ctx, [int[]]$GapMs, [int]$Clicks, [switch]$Prefligh
                 $session = Start-FrameCapture -X $Ctx.X -Y $Ctx.Y -W $Ctx.W -H $Ctx.H -KeepFrames $keep -SampleEvery 0 -QueueBytes 1GB -Buffers 16 -Duplication
                 $need = [int][math]::Ceiling(($Clicks * $gap + 600) * $session.Stats.RefreshHz / 1000.0)
                 if ($session.Stats.RefreshHz -le 0 -or $keep -lt $need) { throw "a $Clicks-click burst needs $need frames, the budget holds $keep" }
+                # Lost clicks are this take's verdict, not a reason to film past the budget.
+                $patience = [math]::Min($patience, $keep / [double]$session.Stats.RefreshHz - $Clicks * $gap / 1000.0 - 0.4)
                 Wait-SwitchBurstFrames $session 4
             }
             $desktop = if ($Preflight) { $Ctx.Desktop.Name } else { '' }
             $stamps = [SwitchBurstPoster]::Run($desktop, $Ctx.Sidebar, [int[]]@($points.X), [int[]]@($points.Y), $gap)
-            $rest = Wait-SwitchBurstRest $Ctx ($before.Switches.Count + $Clicks) $want
+            $seen = Wait-SwitchBurstLog $Ctx ($before.Switches.Count + $Clicks) $patience
             if (-not $Preflight) {
                 # settle: 50 ms of the final rest is what the scorer asks to see.
                 Start-Sleep -Milliseconds 120
@@ -190,6 +230,7 @@ function Invoke-SwitchBurst($Ctx, [int[]]$GapMs, [int]$Clicks, [switch]$Prefligh
                 $session.Dispose(); $session = $null
                 Save-OwnInputLedger
             }
+            $rest = Get-SwitchBurstLanding $seen $want
         } finally { if ($session) { try { [void](Stop-FrameCapture -Session $session) } catch {}; $session.Dispose() } }
         $mine = @($rest.Log.Switches | Select-Object -Skip $before.Switches.Count)
         $commitMs = @($mine | ForEach-Object { if ($_ -match 'click_to_commit_us=(\d+)') { [math]::Round([int]$Matches[1] / 1000.0, 1) } })

@@ -1,10 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2027-01-01T23:45:05-08:00",
-    "commit":  "d431ff320e",
+    "generated":  "2027-01-02T01:29:05-08:00",
+    "commit":  "b6e6aa1550",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-scroll-cost.ps1"
+                        "test/win32/lib/SwitchBurstLive.ps1",
+                        "test/win32/switch-exposure.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -388,7 +389,7 @@
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/lib/SwitchBurst.ps1":  "30e885d0d32880564e740974553a72a403784dea10a725e75b61e59357a389cc",
-                  "test/win32/lib/SwitchBurstLive.ps1":  "c8e5e31567283dfe024b87af6727f2947b3fa8418fce140f3fc05c91fd069158",
+                  "test/win32/lib/SwitchBurstLive.ps1":  "1f6ba2d95e4658b9148bee26f599a3d6f18fc1ab09458e40df75ef334dc11311",
                   "test/win32/lib/SwitchExposure.ps1":  "f96904f36bcfc1a489fbd8ddc6f6875845bced107dec651187e8cfaa65ba41a5",
                   "test/win32/lib/SwitchFilm.ps1":  "3565d7f8582b00e053d765e7b61a6423953fb63647fe782a6605599de086594a",
                   "test/win32/lib/SwitchFilmLive.ps1":  "b28da0bab5517450465275504992cf452e78adda4a12665b119c01191179ca71",
@@ -665,7 +666,7 @@
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
                   "test/win32/strip-close.ps1":  "f14b3adcff002260ac6fc4c78f2f8a584e8cfe0d42a920c54d3cee1f2125830a",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
-                  "test/win32/switch-exposure.ps1":  "baee1b3171887a0a63a0a04a8059dae8bb7b2582623a2335bef7c584a98593fa",
+                  "test/win32/switch-exposure.ps1":  "25781a2bca110313d3dccb6b6fb2191ebd52af3613a8917eaddfad5186badce9",
                   "test/win32/switch-timing.ps1":  "0eaff0e7cc92d4b200c1fc10fbac6eb5d4e2c6fc3d8bffd76b10742dc61d249e",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",
