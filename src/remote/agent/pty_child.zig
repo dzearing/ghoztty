@@ -399,6 +399,10 @@ pub const PtyChild = struct {
     /// before anybody can take it (the holder sets it from `--replay-bytes`).
     /// Set before `attach`; the reader reads it only after `attached` fires.
     max_batch: usize = read_coalesce.target_bytes,
+    /// Batches that GREW while the flood coalescer held them back. Zero for
+    /// ever if the read loop stops coalescing, however the threads are
+    /// scheduled, which is what makes it testable on a loaded box (T4638).
+    held_batches: std.atomic.Value(usize) = .init(0),
 
     /// The master-fd reader thread.
     reader: ?std.Thread = null,
@@ -544,6 +548,7 @@ pub const PtyChild = struct {
                 // 16 KiB) and send it as one message. A keystroke echo waited for
                 // the user, so it goes out at once.
                 const filled = coalesceWindows(self.pty.out_pipe, buf[0..cap], read, blocked_from, coalesce_timer, &read_meter);
+                if (filled > read) _ = self.held_batches.fetchAdd(1, .monotonic);
                 break :blk filled;
             } else posix.read(self.pty.master, &buf) catch |err| switch (err) {
                 // On Linux a pty master read after the slave hangs up yields EIO;
@@ -1892,7 +1897,6 @@ test "resolveShellPath: POSIX falls back to the login shell before /bin/sh (Bug 
 const CaptureSink = struct {
     mutex: std.Thread.Mutex = .{},
     buf: std.ArrayList(u8) = .empty,
-    deliveries: usize = 0,
     alloc: Allocator,
 
     fn sink(ctx: *anyopaque, channel: u128, bytes: []const u8) void {
@@ -1901,14 +1905,6 @@ const CaptureSink = struct {
         self.mutex.lock();
         defer self.mutex.unlock();
         self.buf.appendSlice(self.alloc, bytes) catch {};
-        if (bytes.len > 0) self.deliveries += 1;
-    }
-    /// (bytes captured, sink deliveries) so far - how the output was CHUNKED,
-    /// which is what the coalescing test (T3236) is about.
-    fn tally(self: *CaptureSink) struct { bytes: usize, deliveries: usize } {
-        self.mutex.lock();
-        defer self.mutex.unlock();
-        return .{ .bytes = self.buf.items.len, .deliveries = self.deliveries };
     }
     fn contains(self: *CaptureSink, needle: []const u8) bool {
         self.mutex.lock();
@@ -2170,6 +2166,11 @@ test "PtyChild: a flood leaves the reader in batches, not one message per line (
     // ~100-byte line conhost writes is its own sink delivery (T3159 measured
     // ~113 bytes a message), and each one then crosses the holder, the agent
     // and the app as its own frame.
+    //
+    // This proves the read loop is WIRED to the coalescer. It does not measure
+    // bytes per delivery: on a loaded box conhost really does stall for over
+    // `stream_gap_ns` between lines, and not waiting then is the policy working
+    // (T4638: 223-473 B a delivery). How a batch fills is the next test.
     if (!is_windows) return error.SkipZigTest;
     const alloc = testing.allocator;
 
@@ -2182,25 +2183,69 @@ test "PtyChild: a flood leaves the reader in batches, not one message per line (
     defer pc.child().terminate();
     pc.child().attach(&capture, CaptureSink.sink, 0x3236);
 
-    // Let the prompt settle so the flood window holds only the flood.
+    // Let the prompt settle so the count below holds only the flood.
     // `set /a` prints 6472, which the typed command line does not contain.
     try pc.child().writeAll("set /a 3236*2\r");
     try waitContains(&capture, "6472");
-    const before = capture.tally();
+    const before = pc.held_batches.load(.monotonic);
 
     try pc.child().writeAll("for /L %i in (1,1,4000) do @echo flood-line-%i-padding-padding-padding-padding-padding-padding\r");
-    try waitContains(&capture, "flood-line-4000-");
-    const after = capture.tally();
+    // Stop at the first one: a starved box needs over a minute for all 4,000.
+    try testing.expect(test_util.waitUntil("the flood's reader to grow a batch it held back", struct {
+        fn grew(c: *PtyChild, from: usize) bool {
+            return c.held_batches.load(.monotonic) > from;
+        }
+    }.grew, .{ pc, before }));
+}
 
-    const bytes = after.bytes - before.bytes;
-    const deliveries = after.deliveries - before.deliveries;
-    try testing.expect(deliveries > 0);
-    // One delivery per line would average ~100 bytes. Coalesced, a delivery
-    // carries a millisecond of conhost output (kilobytes); 512 leaves a wide
-    // margin for a loaded box while still failing the per-line shape.
-    if (bytes / @max(deliveries, 1) < 512) {
-        std.debug.print("flood: {d} bytes in {d} deliveries ({d} bytes each)\n", .{ bytes, deliveries, bytes / @max(deliveries, 1) });
-        return error.FloodNotCoalesced;
+test "PtyChild: a streaming read takes what is pending, an echo is never held (T4638)" {
+    if (!is_windows) return error.SkipZigTest;
+    const exp = internal_os.windows.exp;
+    const line = "x" ** 100;
+    const lines = 32; // under the pipe's 4 KiB quota, so no write here blocks
+
+    var rd: windows.HANDLE = undefined;
+    var wr: windows.HANDLE = undefined;
+    try windows.CreatePipe(&rd, &wr, &.{
+        .nLength = @sizeOf(windows.SECURITY_ATTRIBUTES),
+        .lpSecurityDescriptor = null,
+        .bInheritHandle = windows.FALSE,
+    });
+    defer windows.CloseHandle(rd);
+    defer windows.CloseHandle(wr);
+    const timer = exp.kernel32.CreateWaitableTimerExW(
+        null,
+        null,
+        exp.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+        exp.TIMER_ALL_ACCESS,
+    ) orelse return error.NoTimer;
+    defer windows.CloseHandle(timer);
+    var meter: relay_perf.Meter = .init("child_read");
+    var buf: [line.len * lines]u8 = undefined;
+
+    for (0..lines) |_| try testing.expectEqual(line.len, try windows.WriteFile(wr, line, null));
+    try testing.expectEqual(line.len, try windows.ReadFile(rd, buf[0..line.len], null));
+
+    // An echo: the read blocked past the stream gap, so it goes out alone. A
+    // busy box can only make the gap longer.
+    const quiet_from = try std.time.Instant.now();
+    std.Thread.sleep(2 * read_coalesce.stream_gap_ns);
+    try testing.expectEqual(line.len, PtyChild.coalesceWindows(rd, &buf, line.len, quiet_from, timer, &meter));
+
+    // A stream: the read barely blocked, so the batch grows - first to a cap
+    // smaller than what is pending, then to all that is left, short of its cap.
+    // Being descheduled for over a millisecond inside the call legitimately
+    // skips the wait and consumes nothing, so ask again; a reader that never
+    // batches fails every attempt.
+    const half = line.len * (lines / 2);
+    const left = line.len + buf.len - half; // the first byte run is the caller's
+    for ([_]usize{ half, buf.len }, [_]usize{ half, left }) |cap, want| {
+        var got: usize = line.len;
+        for (0..200) |_| {
+            got = PtyChild.coalesceWindows(rd, buf[0..cap], line.len, try std.time.Instant.now(), timer, &meter);
+            if (got != line.len) break;
+        }
+        try testing.expectEqual(want, got);
     }
 }
 

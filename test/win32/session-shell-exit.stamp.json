@@ -1,13 +1,13 @@
 {
     "guard":  "session-shell-exit",
     "script":  "test/win32/session-shell-exit.ps1",
-    "generated":  "2026-12-29T20:36:31-08:00",
-    "commit":  "03c2d6ae34",
+    "generated":  "2027-01-01T21:36:56-08:00",
+    "commit":  "39a1dd7c3f",
     "uncommitted":  [
-                        "src/remote/agent/session.zig"
+                        "src/remote/agent/pty_child.zig"
                     ],
     "files":  {
-                  "src/remote/agent/pty_child.zig":  "43a36ef027caeb148857e655227ca754ca040aef4430dae90db7b61949bbf4cd",
+                  "src/remote/agent/pty_child.zig":  "05ea43c1f5b99793b46fde819e2e2ee124f199b310666f48f6dd7951be8eeba5",
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "src/remote/agent/pty_host.zig":  "a708411b0dd0418d63ab15707e798e673cbcdae3d58e7bd79ed35570685a06f6",
                   "src/remote/agent/session.zig":  "f6e176df1d214eb105e42bf2ce38d121693467d1efcceff380775af0103f4770",

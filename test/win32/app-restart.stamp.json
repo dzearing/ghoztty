@@ -1,10 +1,10 @@
 {
     "guard":  "app-restart",
     "script":  "test/win32/app-restart.ps1",
-    "generated":  "2026-12-31T18:58:30-08:00",
-    "commit":  "56f8f7fd46",
+    "generated":  "2027-01-01T21:33:24-08:00",
+    "commit":  "39a1dd7c3f",
     "uncommitted":  [
-                        "src/apprt/win32/LocalAgent.zig"
+                        "src/remote/agent/pty_child.zig"
                     ],
     "files":  {
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
@@ -12,7 +12,7 @@
                   "src/apprt/win32/job_spawn.zig":  "fc29b31b0b0c07379fdfec6a60851d74c0aca08d4faf4d3459ad45421486649a",
                   "src/apprt/win32/LocalAgent.zig":  "484a81286b42306284341f1f670e0000b5998bdb82a85c313b4412a7498d3d63",
                   "src/apprt/win32/relaunch_guard.zig":  "6b7b649ef29903cee2ab6945c4dabc01b102339bfca80134f586bf43b2fe3eca",
-                  "src/remote/agent/pty_child.zig":  "43a36ef027caeb148857e655227ca754ca040aef4430dae90db7b61949bbf4cd",
+                  "src/remote/agent/pty_child.zig":  "05ea43c1f5b99793b46fde819e2e2ee124f199b310666f48f6dd7951be8eeba5",
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "test/win32/app-restart.ps1":  "220c45d3793ad8ef5cbe62ede8d8fd207722e9d09656907f84bab3b7edac8723"
               },
