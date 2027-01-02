@@ -1,22 +1,25 @@
 {
     "guard":  "agent-upgrade",
     "script":  "test/win32/agent-upgrade.ps1",
-    "generated":  "2026-12-31T18:50:25-08:00",
-    "commit":  "56f8f7fd46",
+    "generated":  "2027-01-01T22:44:54-08:00",
+    "commit":  "5f9b63e9e1",
     "uncommitted":  [
-                        "src/apprt/win32/LocalAgent.zig"
+                        "test/win32/agent-upgrade.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
+                  "src/apprt/win32/app_agent_recovery.zig":  "057277090d8e7f2a8dca7f96a38a34e84e9ea0358b5e7a79be69fc8561bb9f03",
+                  "src/apprt/win32/app_restore_build.zig":  "7ea804f8700478684a345803a40786f13b7e3f8a0047823cf142e1852b717e46",
+                  "src/apprt/win32/app_workspace.zig":  "a68de1e32712c1d3c0331925abd6d7484f1ae94677a26b2fa3bd7a4eb0ec696a",
                   "src/apprt/win32/confirm_dialog_layout.zig":  "17e33492e711719692c1628bb6a72d8934eebc8e666b40fdb517e65469874708",
                   "src/apprt/win32/confirm_dialog_window.zig":  "b261eb7ec595cb1fd75e2335d61cdc2f9841e92e8b67b306085fc1793b383eb6",
                   "src/apprt/win32/ConfirmDialog.zig":  "bd822502fde52659e6ec0df7eaa20825e5c460280819e56d59e5b56f4bc668de",
                   "src/apprt/win32/LocalAgent.zig":  "484a81286b42306284341f1f670e0000b5998bdb82a85c313b4412a7498d3d63",
                   "src/apprt/win32/tray_notify.zig":  "438ad677381ef9f53b06473e00de87530b524a401fc78cad5414a5e26cc4480f",
                   "src/apprt/win32/WhatsNewNotesView.zig":  "99362cb87a42faf9328a2e737227a04a41a00060897804264d803c2cfc92a1da",
-                  "test/win32/agent-upgrade.ps1":  "cbf2138d3332a4507733efc0ef7b880c9bbf579af4756618231ba87ba89514c9"
+                  "test/win32/agent-upgrade.ps1":  "c57dc3ededcda71f8d2f90ec454a0dc08b6f52702399f858d095f7bcdeb1bdc4"
               },
     "code":  {
-                 "test/win32/agent-upgrade.ps1":  "code1:d2a806f6e54992cbd3c8e3113dc1a6dcbdf8a93f379691cf07f95e724dcd1ccd"
+                 "test/win32/agent-upgrade.ps1":  "code1:122f0fe140530b195fa14528c18d815e2c1e0676f512b248c1270095e3d92704"
              }
 }

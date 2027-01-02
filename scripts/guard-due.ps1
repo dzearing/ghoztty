@@ -4696,6 +4696,12 @@ $GuardTable = @(
             'test\win32\agent-upgrade.ps1',
             'src\apprt\win32\agent_upgrade.zig',
             'src\apprt\win32\LocalAgent.zig',
+            # T4669: arm M restores three windows while the agent is being
+            # replaced. These build the windows, hold the link each one is put
+            # on, and rebuild them when it changes - where T4667 crashed.
+            'src\apprt\win32\app_restore_build.zig',
+            'src\apprt\win32\app_workspace.zig',
+            'src\apprt\win32\app_agent_recovery.zig',
             # T625: the What's New accessory hangs off this harness's skew
             # dialog (arm J), and its absence is arm N - so an edit to the
             # accessory, or to the dialog band it sits in, is due here.

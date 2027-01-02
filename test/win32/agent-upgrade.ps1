@@ -163,6 +163,7 @@
 #
 #   powershell -NoProfile -File test\win32\agent-upgrade.ps1
 #   powershell -NoProfile -File test\win32\agent-upgrade.ps1 -Release
+#   powershell -NoProfile -File test\win32\agent-upgrade.ps1 -PacedOnly   # arms A and M
 param(
     [string]$Exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe',
     [string]$AgentExe = 'D:\git\ghoztty\zig-out\bin\ghoztty-agent.exe',
@@ -173,7 +174,10 @@ param(
     # zig-out-release-stale\bin\ghoztty-agent.exe, built on demand when absent.
     [string]$StaleAgentExe = '',
     [switch]$NegativeControl,
-    [switch]$Interactive
+    [switch]$Interactive,
+    # Arm M alone (T4669), from an empty root: the launch that brings several
+    # windows back while the agent is being replaced. Never writes the stamp.
+    [switch]$PacedOnly
 )
 
 $ErrorActionPreference = 'Continue'
@@ -637,6 +641,7 @@ $savedInstance = $env:GHOZTTY_AGENT_INSTANCE
 $savedScheme = $env:GHOZTTY_URL_SCHEME
 $savedSelfheal = $env:GHOZTTY_PATH_SELFHEAL
 $savedOverdue = $env:GHOZTTY_AGENT_HANDOFF_OVERDUE_MS
+$savedPace = $env:GHOZTTY_RESTORE_PACE_MS
 
 # BYSTANDERS (T269/T772). What a -Release run must leave exactly as it found it:
 # the agents it did not start - in the release lineage that is the USER'S own,
@@ -928,6 +933,7 @@ if ($Release) {
     }
 }
 
+if (-not $PacedOnly) {  # ================= arms B-L, skipped by -PacedOnly ===
 # ============================================================================
 Say "== B: negative control - a CURRENT agent is never touched"
 # ============================================================================
@@ -1681,6 +1687,100 @@ Assert "L9 the draining update is surfaced as a menu row (draining)" `
     (Wait-LogMatch $logL 'agent update affordance: shown \(draining\)' 10)
 Stop-TestProcs
 
+}  # ====================================== end of arms B-L ================
+
+# --- arm M's saved windows (T4669) -------------------------------------------
+# What arm M is about is a launch that is still bringing windows back when the
+# agent replaces itself: that overlap is where T4667 crashed. The arm used to
+# get its windows from whatever the earlier arms left on file, so run alone it
+# restored one window and never entered the paced restore. It now has a root of
+# its own and saves what it needs: three windows, four terminals (one window
+# split), every shell live and every screen on file.
+#
+# The handoff is made to land inside the restore rather than near it. The
+# agent's own poll is set to ten minutes, so the only thing that can start the
+# replacement is the restoring app's request (T4646), and the debug seam
+# GHOZTTY_RESTORE_PACE_MS holds the later windows back until well after it.
+# The overlap is then read from the app's log, in order; nothing is timed.
+function Get-SavedPanes($tree) {
+    $rows = @()
+    # ASSIGN first: looping over the call itself gets the whole list as ONE item.
+    $wins = Windows-Of $tree
+    foreach ($w in $wins) {
+        foreach ($t in @($w.tabs)) {
+            foreach ($lf in @(Leaves-Of $t.splits)) {
+                if ($lf.session_id) {
+                    $rows += [pscustomobject]@{ window = [string]$w.target; id = [string]$lf.id
+                        sid = [string]$lf.session_id; pid = [int]$lf.pid }
+                }
+            }
+        }
+    }
+    return , $rows
+}
+function Show-SavedPanes($panes) {
+    return (@($panes | ForEach-Object { "$($_.window)/$($_.pid)/$($_.sid)" }) -join ' ')
+}
+# The panes of $want on screen in the same window with the same session AND shell.
+function Get-KeptPanes($want, $have) {
+    return , @($want | Where-Object {
+            $p = $_
+            @($have | Where-Object { $_.window -eq $p.window -and $_.sid -eq $p.sid -and $_.pid -eq $p.pid }).Count -eq 1
+        })
+}
+# "The agent was replaced while windows were still waiting to be restored", as
+# the app logs it: windows were queued, the restore picked up a new link with
+# some of them left, and built one after that.
+function Test-PacedOverlap([string]$text) {
+    return $text -match ('(?s)restored the last-focused window [^\r\n]*; [1-9]\d* more follow one every' +
+        '.*the local agent link is back after \d+ms; resuming with [1-9]\d* window\(s\) on a fresh probe' +
+        '.*session-restore: paced window ')
+}
+# Save the layout on an agent whose own poll never comes due, then close the app
+# and leave the agent and its shells running. Returns the panes and the agent.
+function New-PacedFixture($dir, $tag, [switch]$OneWindow) {
+    New-Item -ItemType Directory -Force (Join-Path $dir "ghoztty\$stateDirName") | Out-Null
+    $env:LOCALAPPDATA = $dir
+    $env:GHOZTTY_AGENT_BUNDLED_VERSION = $null
+    $env:GHOZTTY_AGENT_HANDOFF_INTERVAL_MS = '600000'
+    $want = if ($OneWindow) { 1 } else { 4 }
+    $app = Start-App $dir "$tag-save"
+    Wait-Panes $dir "$tag-s0" 1 | Out-Null
+    if (-not $OneWindow) {
+        Run-CliArgs @('+new-window', '--target=t4669w2') "$dir\nw2.txt" 20 | Out-Null
+        Run-CliArgs @('+new-window', '--target=t4669w3') "$dir\nw3.txt" 20 | Out-Null
+        Run-CliArgs @('+split', '--target=t4669w3', '--name=t4669p4', '--direction=down') "$dir\sp4.txt" 20 | Out-Null
+    }
+    $tree = Wait-Panes $dir "$tag-s1" $want
+    foreach ($lf in (All-Leaves $tree)) { [void](Test-PaneResponsive $dir $lf.id "$tag-seed-$($lf.id)" 20) }
+    # Every session AND every screen has to be on file before the app goes.
+    $file = Get-GhozttySessionLayoutPath -Root $dir
+    $ready = $false
+    $panes = @()
+    $deadline = (Get-Date).AddSeconds(40)
+    while (-not $ready -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $panes = Get-SavedPanes (Get-List $dir "$tag-s2" 10)
+        $text = "$(Out-Text $file)"
+        $ready = $panes.Count -eq $want -and @($panes | Where-Object { $_.pid -le 0 -or -not $text.Contains($_.sid) }).Count -eq 0 -and
+            [regex]::Matches($text, '"screen_snapshot"\s*:\s*"[^"]').Count -ge $want
+    }
+    $agent = Agent-Pid $dir
+    Stop-Process -Id $app -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $app -Timeout 10 -ErrorAction SilentlyContinue
+    return [pscustomobject]@{ App = $app; Panes = $panes; Agent = $agent; Ready = $ready
+        Windows = @($panes | ForEach-Object { $_.window } | Sort-Object -Unique).Count; Log = $script:AppLog }
+}
+function Wait-KeptPanes($dir, $tag, $want, $timeoutSec = 40) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    do {
+        $have = Get-SavedPanes (Get-List $dir $tag 10)
+        if ((Get-KeptPanes $want $have).Count -eq $want.Count) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    return , $have
+}
+
 # ============================================================================
 Say "== M: T907 - handoff-capable + every session holder-backed => the app stands down"
 # ============================================================================
@@ -1730,14 +1830,29 @@ if ($Release) {
 } else {
     $env:GHOSTTY_LOCAL_AGENT_BIN = $runningAgentM
     $env:GHOZTTY_AGENT_HANDOFF_FORCE = '1'
-    $env:GHOZTTY_AGENT_BUNDLED_VERSION = $FAKE_NEW
 }
-$appPidM = Start-App $tmp 't907-standdown'
+# The saved windows need the debug seams, so a release run keeps the shape it
+# always had: whatever is on file in the shared root, and no claim of overlap.
+$rootM = $tmp
+$savedM = $null
+if ($Release) {
+    Skip 'M0a, M12-M16 (several windows coming back across the replacement)' 'GHOZTTY_AGENT_BUNDLED_VERSION and GHOZTTY_RESTORE_PACE_MS are debug-only'
+} else {
+    $rootM = Join-Path $root 'paced'
+    if ($NegativeControl) { Say 'NEGATIVE CONTROL: saving ONE window instead of three - the overlap asserts MUST fail' }
+    $savedM = New-PacedFixture $rootM 'm' -OneWindow:$NegativeControl
+    Assert "M0a three windows with four live shells and their screens are on file ($(Show-SavedPanes $savedM.Panes))" `
+        ($savedM.Ready -and $savedM.Windows -eq 3 -and $savedM.Panes.Count -eq 4 -and $savedM.Agent -ne 0)
+    $env:GHOZTTY_AGENT_BUNDLED_VERSION = $FAKE_NEW
+    $env:GHOZTTY_RESTORE_PACE_MS = '2500'
+}
+$appPidM = Start-App $rootM 't907-standdown'
 $logM = $script:AppLog
 Assert "M1 the GUI came up$(Launch-Miss $appPidM)" ($appPidM -ne 0)
-$agentM = Wait-AgentPid $tmp
+# The agent that was already serving the saved windows; by now it may be gone.
+$agentM = if ($savedM) { $savedM.Agent } else { Wait-AgentPid $rootM }
 Assert "M2 an agent is running for this run$(Agent-Miss $appPidM $agentM)" ($agentM -ne 0)
-$treeM = Wait-Panes $tmp 'm0' 1
+$treeM = Wait-Panes $rootM 'm0' 1
 Assert "M3 it has a live session to lose" ((Leaf-Count $treeM) -ge 1)
 $leafM = (All-Leaves $treeM)[0]
 Assert "M4 the app STOOD DOWN and said so" `
@@ -1765,7 +1880,7 @@ Assert "M7 the app attempted no destructive restart of its own" `
 # ... and the stand-down was a stand-down from something REAL: the agent did
 # replace itself. Without this, an agent whose supervisor never ran would pass
 # every assert above.
-$agentM2 = Wait-AgentPid $tmp ([Math]::Max(60, $AgentSpawnBudgetSec)) $agentM
+$agentM2 = Wait-AgentPid $rootM ([Math]::Max(60, $AgentSpawnBudgetSec)) $agentM
 Assert "M8 the agent replaced ITSELF (new pid, nobody asked)" `
     ($agentM2 -ne 0 -and $agentM2 -ne $agentM)
 Assert "M9 the old agent is gone" `
@@ -1776,16 +1891,62 @@ Assert "M9 the old agent is gone" `
 # particular write to it.
 $liveM = $false
 for ($i = 1; $i -le 4; $i++) {
-    if (Test-PaneResponsive $tmp $leafM.id "m$i" 20) { $liveM = $true; break }
+    if (Test-PaneResponsive $rootM $leafM.id "m$i" 20) { $liveM = $true; break }
 }
 Assert "M10 the live session came across to the successor" $liveM
 Assert "M11 the app survived the replacement it stood down for" `
     (@(Get-Process -Id $appPidM -ErrorAction SilentlyContinue).Count -eq 1)
+if ($savedM) {
+    $haveM = Wait-KeptPanes $rootM 'm-kept' $savedM.Panes
+    $keptM = Get-KeptPanes $savedM.Panes $haveM
+    $textM = Read-AppLog $logM
+    Assert "M12 the agent was replaced while windows were still coming back" (Test-PacedOverlap $textM)
+    Assert "M13 every saved shell is back in its window with its id and pid ($($keptM.Count) of 4; on screen: $(Show-SavedPanes $haveM))" `
+        ($keptM.Count -eq 4)
+    Assert "M14 ... and nothing came back twice" `
+        ($haveM.Count -eq 4 -and @($haveM | ForEach-Object { $_.sid } | Sort-Object -Unique).Count -eq 4)
+    $muteM = @($haveM | Where-Object {
+            $p = $_
+            -not (@(1, 2, 3) | Where-Object { Test-PaneResponsive $rootM $p.id "mk$($p.id)-$_" 15 } | Select-Object -First 1)
+        })
+    Assert "M15 every one of them accepts input after the replacement (silent: $(Show-SavedPanes $muteM))" `
+        ($haveM.Count -eq 4 -and $muteM.Count -eq 0)
+    # The reading can say no: the same build's launch that had nothing to restore.
+    Assert "M16 control: a launch with no saved windows does not read as an overlap" `
+        (-not (Test-PacedOverlap (Read-AppLog $savedM.Log)))
+    Stop-TestProcs
+
+    # The same saved windows, the same stale agent, and ONE difference: the agent
+    # does not offer the request that wakes it. If the overlap above came from
+    # anything else (the poll, the link, the fixture), it shows up here too.
+    Say '== MC: control - the same restore with only the wake request withheld'
+    $rootMC = Join-Path $root 'paced-nowake'
+    $env:GHOSTTY_AGENT_SUPPRESS_CAPS = 'agent_handoff_request'
+    $env:GHOZTTY_RESTORE_PACE_MS = $null
+    $savedMC = New-PacedFixture $rootMC 'mc'
+    Assert "MC1 the same four shells in three windows are on file ($(Show-SavedPanes $savedMC.Panes))" `
+        ($savedMC.Ready -and $savedMC.Windows -eq 3 -and $savedMC.Panes.Count -eq 4)
+    $env:GHOZTTY_AGENT_BUNDLED_VERSION = $FAKE_NEW
+    $env:GHOZTTY_RESTORE_PACE_MS = '2500'
+    $appPidMC = Start-App $rootMC 't4669-nowake'
+    $logMC = $script:AppLog
+    Assert "MC2 the app stood down for an agent that can replace itself$(Launch-Miss $appPidMC)" `
+        (Wait-LogMatch $logMC 'agent upgrade check: stale, but the agent is replacing itself without losing any session' 30)
+    Assert "MC3 the paced restore finished on its own" (Wait-LogMatch $logMC 'session-restore: restored 3 window\(s\)' 40)
+    Assert "MC4 nobody replaced the agent, and no overlap is read" `
+        ((Agent-Pid $rootMC) -eq $savedMC.Agent -and -not (Test-PacedOverlap (Read-AppLog $logMC)))
+    $keptMC = Get-KeptPanes $savedMC.Panes (Wait-KeptPanes $rootMC 'mc-kept' $savedMC.Panes)
+    Assert "MC5 every saved shell is back with its id and pid ($($keptMC.Count) of 4)" ($keptMC.Count -eq 4)
+    $env:GHOSTTY_AGENT_SUPPRESS_CAPS = $null
+    $env:GHOZTTY_RESTORE_PACE_MS = $null
+    $env:LOCALAPPDATA = $tmp
+}
 $env:GHOZTTY_AGENT_HANDOFF_FORCE = $null
 $env:GHOZTTY_AGENT_HANDOFF_INTERVAL_MS = $null
 $env:GHOSTTY_LOCAL_AGENT_BIN = $AgentExe
 Stop-TestProcs
 
+if (-not $PacedOnly) {  # ================= arms O-R, skipped by -PacedOnly ===
 # ============================================================================
 Say "== O: T1038 - the handoff kill switch withdraws the promise, not just the supervisor"
 # ============================================================================
@@ -1963,6 +2124,7 @@ if ($Release) {
     $env:GHOZTTY_AGENT_BUNDLED_VERSION = $null
     Stop-TestProcs
 }
+}  # ====================================== end of arms O-R ================
 
 } catch {
     # T1511: the foreground-leak checks below are part of this run too, so this
@@ -1990,6 +2152,7 @@ if ($Release) {
     $env:GHOZTTY_URL_SCHEME = $savedScheme
     $env:GHOZTTY_PATH_SELFHEAL = $savedSelfheal
     $env:GHOZTTY_AGENT_HANDOFF_OVERDUE_MS = $savedOverdue
+    $env:GHOZTTY_RESTORE_PACE_MS = $savedPace
     # The per-run root holds every arm's APP LOG, and a failing Wait-LogMatch
     # assert is answerable only from it - so a failure that needs the log costs a
     # whole second run today, with the evidence deleted again at the end of it.
@@ -2065,7 +2228,7 @@ foreach ($name in @($runValuesAfter.Keys | Where-Object { -not $runValuesBefore.
 # is not the evidence a stamp stands for - it is additional evidence, in a
 # lineage the debug run cannot reach.
 Complete-TestBody
-if ($script:failures -eq 0 -and -not $NegativeControl -and -not $Release) {
+if ($script:failures -eq 0 -and -not $NegativeControl -and -not $Release -and -not $PacedOnly) {
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard agent-upgrade -Repo $repo 2>&1 | ForEach-Object { "  $_" }
