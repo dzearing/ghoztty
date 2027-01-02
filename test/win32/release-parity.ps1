@@ -14,6 +14,9 @@
 #      pre-T577 state (newest v1.31.0 vs newest win-v1.4.1), which is the
 #      failure this whole family exists for. Drafts, prereleases and
 #      non-semver tags (tip, rc) must never count as either half.
+#   D  a GitHub rate limit (T3406), against a fake gh on PATH: waited out when
+#      it can be, a neutral "could not check" when it cannot, and never a cover
+#      for a real gap or for any other gh failure.
 #   B  the wiring: fork-ci.yml really runs the checker on push, the checker
 #      parses under PS 5.1, and release.yml is untouched -- a Windows gap must
 #      be structurally unable to fail the macOS release.
@@ -141,6 +144,100 @@ $r = Invoke-Checker (Join-Path $tmp 'does-not-exist.json')
 AssertEq 'A8 unreadable input exits 2' 2 $r.Exit
 
 # ============================================================================
+"== D: GitHub rate limit (T3406)"
+# ============================================================================
+
+# The fake gh. It fails once per `fail-<n>` file (or always, with
+# `fail-always`), printing error.txt to stderr the way gh does, and then
+# answers with releases.ndjson. `rate_limit` prints limit.txt, which is
+# remaining then reset. Every call is logged, so a test can count them.
+$fakeBin = Join-Path $tmp 'bin'
+New-Item -ItemType Directory -Path $fakeBin -Force | Out-Null
+@'
+@echo off
+echo %~2>>"%FAKE_GH_DIR%\calls.log"
+if "%~2"=="rate_limit" goto limit
+if exist "%FAKE_GH_DIR%\fail-always" goto fail
+if exist "%FAKE_GH_DIR%\fail-1" (del "%FAKE_GH_DIR%\fail-1" & goto fail)
+if exist "%FAKE_GH_DIR%\fail-2" (del "%FAKE_GH_DIR%\fail-2" & goto fail)
+type "%FAKE_GH_DIR%\releases.ndjson"
+exit /b 0
+:limit
+type "%FAKE_GH_DIR%\limit.txt"
+exit /b 0
+:fail
+type "%FAKE_GH_DIR%\error.txt" 1>&2
+exit /b 1
+'@ | Set-Content -LiteralPath (Join-Path $fakeBin 'gh.cmd') -Encoding ASCII
+
+$primaryLimit = 'gh: API rate limit exceeded for installation. (HTTP 403)'
+$inStep = '{"tag_name":"v1.31.0","draft":false,"prerelease":false}', '{"tag_name":"win-v1.31.0","draft":false,"prerelease":false}'
+$gap = '{"tag_name":"v1.32.0","draft":false,"prerelease":false}', '{"tag_name":"win-v1.31.0","draft":false,"prerelease":false}'
+
+function Invoke-LiveChecker($name, $failFiles, $errorText, $releases, $remaining, $resetIn, [string[]]$extra) {
+    $dir = Join-Path $tmp $name
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    foreach ($ff in $failFiles) { Set-Content -LiteralPath (Join-Path $dir $ff) -Value 'x' -Encoding ASCII }
+    Set-Content -LiteralPath (Join-Path $dir 'error.txt') -Value $errorText -Encoding ASCII
+    Set-Content -LiteralPath (Join-Path $dir 'releases.ndjson') -Value $releases -Encoding ASCII
+    $reset = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $resetIn
+    Set-Content -LiteralPath (Join-Path $dir 'limit.txt') -Value "$remaining", "$reset" -Encoding ASCII
+    $oldPath = $env:PATH
+    $env:PATH = "$fakeBin;$oldPath"
+    $env:FAKE_GH_DIR = $dir
+    try {
+        $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $checker @extra 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $env:PATH = $oldPath
+        Remove-Item Env:\FAKE_GH_DIR -ErrorAction SilentlyContinue
+    }
+    $calls = @(Get-Content -LiteralPath (Join-Path $dir 'calls.log') | Where-Object { $_ -like 'repos/*' }).Count
+    return @{ Exit = $code; Text = ($out | Out-String); Calls = $calls }
+}
+$ci = @('-NeutralOnRateLimit', '-RetryBaseSeconds', '0')
+
+# D1: the limit lifts on the retry, and the real answer comes through.
+$r = Invoke-LiveChecker 'd1' @('fail-1') $primaryLimit $inStep 0 1 $ci
+AssertEq 'D1 a limit that lifts exits 0' 0 $r.Exit
+Assert 'D1 the real verdict is reported' ($r.Text -match '(?m)^IN STEP:')
+AssertEq 'D1 asked twice' 2 $r.Calls
+
+# D2: a limit must not hide a real gap once the answer arrives.
+$r = Invoke-LiveChecker 'd2' @('fail-1') $primaryLimit $gap 0 1 $ci
+AssertEq 'D2 a real gap after a limit still exits 1' 1 $r.Exit
+Assert 'D2 says GAP' ($r.Text -match '(?m)^GAP:')
+
+# D3: still limited after every retry. Neutral in CI, and loud about not
+# having looked.
+$r = Invoke-LiveChecker 'd3' @('fail-always') 'gh: You have exceeded a secondary rate limit. (HTTP 403)' $gap 4000 1800 $ci
+AssertEq 'D3 still limited is neutral in CI (exit 0)' 0 $r.Exit
+Assert 'D3 annotates the run' ($r.Text -match '(?m)^::warning')
+Assert 'D3 says COULD NOT CHECK' ($r.Text -match 'COULD NOT CHECK')
+Assert 'D3 never claims a verdict' ($r.Text -notmatch '(?m)^(IN STEP|GAP|NOTHING)')
+AssertEq 'D3 asked three times' 3 $r.Calls
+
+# D4: a reset further off than the job can wait gives up at once.
+$r = Invoke-LiveChecker 'd4' @('fail-always') $primaryLimit $gap 0 3000 $ci
+AssertEq 'D4 a distant reset is neutral (exit 0)' 0 $r.Exit
+AssertEq 'D4 does not keep asking' 1 $r.Calls
+
+# D5: 429 is a rate limit too.
+$r = Invoke-LiveChecker 'd5' @('fail-1') 'gh: Too Many Requests (HTTP 429)' $inStep 4000 1800 $ci
+AssertEq 'D5 HTTP 429 is retried (exit 0)' 0 $r.Exit
+AssertEq 'D5 asked twice' 2 $r.Calls
+
+# D6: without the CI switch, "could not look" keeps its own exit code.
+$r = Invoke-LiveChecker 'd6' @('fail-always') $primaryLimit $gap 0 3000 @('-RetryBaseSeconds', '0')
+AssertEq 'D6 rate limited without the switch exits 3' 3 $r.Exit
+
+# D7: every other failure stays red, and is not retried. The CI switch must
+# not turn a bad token into a green.
+$r = Invoke-LiveChecker 'd7' @('fail-always') 'gh: Resource not accessible by integration (HTTP 403)' $inStep 4000 1800 $ci
+AssertEq 'D7 a permission 403 still exits 2' 2 $r.Exit
+AssertEq 'D7 is not retried' 1 $r.Calls
+
+# ============================================================================
 "== B: wiring"
 # ============================================================================
 
@@ -150,6 +247,7 @@ $macWf = Get-Content -LiteralPath (Join-Path $Repo '.github\workflows\release.ym
 Assert 'B1 fork-ci has a release-parity job' ($forkCi -match '(?m)^  release-parity:')
 Assert 'B2 the job runs the checker' ($forkCi -match 'check-release-parity\.ps1')
 Assert 'B3 the job runs on push' ($forkCi -match "release-parity:[\s\S]*?github\.event_name == 'push'")
+Assert 'B2b the job treats a rate limit as neutral (T3406)' ($forkCi -match 'check-release-parity\.ps1 [^\r\n]*-NeutralOnRateLimit')
 # A Windows gap must be structurally unable to fail the macOS release: the
 # checker must not appear anywhere in release.yml's pipeline.
 Assert 'B4 release.yml never runs the checker' ($macWf -notmatch 'check-release-parity')
@@ -167,7 +265,8 @@ AssertEq 'B5 checker parses cleanly' 0 (@($parseErrors).Count)
 
 # IN STEP and GAP are both passes: this section proves the question gets
 # ANSWERED against the real API; fork-ci's red/green is what acts on the
-# answer. Only exit 2 (could not answer) or garbled output fails it.
+# answer. Exit 2 (could not answer) or garbled output fails it; exit 3 (rate
+# limited) is a skip, which also leaves the stamp alone.
 $ghOk = $false
 try { & gh auth status 2>&1 | Out-Null; $ghOk = ($LASTEXITCODE -eq 0) } catch {}
 if (-not $ghOk) {
@@ -176,8 +275,12 @@ if (-not $ghOk) {
     $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $checker 2>&1
     $code = $LASTEXITCODE
     $text = $out | Out-String
-    Assert 'C1 live check answers (exit 0 or 1)' ($code -eq 0 -or $code -eq 1)
-    Assert 'C2 live verdict is IN STEP or GAP' ($text -match '^(IN STEP:|GAP:|NOTHING TO COMPARE)')
+    if ($code -eq 3) {
+        Skip 'C1 live check answers' 'GitHub API rate limit'
+    } else {
+        Assert 'C1 live check answers (exit 0 or 1)' ($code -eq 0 -or $code -eq 1)
+        Assert 'C2 live verdict is IN STEP or GAP' ($text -match '(?m)^(IN STEP:|GAP:|NOTHING TO COMPARE)')
+    }
 }
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

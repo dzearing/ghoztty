@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2027-01-01T13:10:58-08:00",
-    "commit":  "c45d8912d7",
+    "generated":  "2027-01-01T15:47:08-08:00",
+    "commit":  "b36c65b493",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/check-release-parity.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "886a6c7e5fa479d0fc1c39b93bafc513b3a0c673270ef23929e90bc2c0193a65",
@@ -14,7 +14,7 @@
                   "scripts/blur-backdrop-probe.ps1":  "161435ffccf4a2e759d1f24887ced73c4c7c44da9d473a24eccbd977dc4cc38f",
                   "scripts/build-cache.ps1":  "093de6d9a43f9fcee7a4e747f394272cd1994d1f02068eb98d60344a9b6ea045",
                   "scripts/button-paint-check.ps1":  "d9af922381c1fa3aec03c53d796cb4ed1dc9dcfaedaab17f009cdfdec0d414b8",
-                  "scripts/check-release-parity.ps1":  "716c462a0a4d5059fe2b6d922001fa3374d78346ebb3c0b857634503f35b9abb",
+                  "scripts/check-release-parity.ps1":  "1663fd2e019c21fd455707961a160a7dac802b1b7185cd600ff5afe518e71f28",
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
                   "scripts/clipboard-wedge-capture.ps1":  "89ae3c2fd3f69e10fe7c7d03edfdbac34e8a49bc2ba1cf4da3e83305a06872e0",
                   "scripts/commit-pressure-probe.ps1":  "06ffbbf0dec3a89096ccd6820eb2503a4a0a1842c88e7cd82378a5a3a4e8a657",

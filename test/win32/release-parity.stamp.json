@@ -1,18 +1,20 @@
 {
     "guard":  "release-parity",
     "script":  "test/win32/release-parity.ps1",
-    "generated":  "2026-11-24T04:26:32-08:00",
-    "commit":  "432c1fb7a",
+    "generated":  "2027-01-01T15:38:16-08:00",
+    "commit":  "b36c65b493",
     "uncommitted":  [
-                        ".github/workflows/fork-ci.yml"
+                        ".github/workflows/fork-ci.yml",
+                        "scripts/check-release-parity.ps1",
+                        "test/win32/release-parity.ps1"
                     ],
     "files":  {
-                  ".github/workflows/fork-ci.yml":  "9b05043cfab7688d8a095ff1e138fd2f2da5024deee1f6d9838ac2a89a34bac8",
-                  "scripts/check-release-parity.ps1":  "716c462a0a4d5059fe2b6d922001fa3374d78346ebb3c0b857634503f35b9abb",
-                  "test/win32/release-parity.ps1":  "92babe2c0e154c766dd02f9578073f6a04ec281ee706aa8a8dc83c505d579f9f"
+                  ".github/workflows/fork-ci.yml":  "987b5d9d1ab20516fb5f574c3738ce2f8e616b5083b16accb82bb3bc7a87beb8",
+                  "scripts/check-release-parity.ps1":  "1663fd2e019c21fd455707961a160a7dac802b1b7185cd600ff5afe518e71f28",
+                  "test/win32/release-parity.ps1":  "8c3abc171400dd5e30103944ef53bce7c134e7b911b295dc9c9b0ddb516cdb8e"
               },
     "code":  {
-                 "scripts/check-release-parity.ps1":  "code1:27d33e2a938f958d0dec38ea8206c90c2d3499eb2188cea6706852b6686ae69d",
-                 "test/win32/release-parity.ps1":  "code1:d5e07563cfa39c4ae1dc206fa2a24531e34ea24c2f891e14c6236dfe0f29ee3f"
+                 "scripts/check-release-parity.ps1":  "code1:a58f78069fbe0ff113e27cb50b3aecbafc750a0c4a6988208c13af21d00d130c",
+                 "test/win32/release-parity.ps1":  "code1:5e46b90bbb908fd23a124bac9ea9849743527cdb9d20cd029b24d7ff076d0173"
              }
 }

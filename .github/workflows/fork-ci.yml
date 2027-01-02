@@ -333,6 +333,9 @@ jobs:
       # Gate on the tree, matching windows-cross: the checker ships on the
       # Windows branch, so a main push (whose tree has no scripts/
       # check-release-parity.ps1) no-ops green here.
+      #
+      # A GitHub rate limit is a warning, not a red (T3406): it is about the
+      # repo's shared API bucket, not this commit. A real gap still fails.
       - name: Check v / win-v release parity
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -341,4 +344,4 @@ jobs:
             echo "no parity checker in this tree -- nothing to check"
             exit 0
           fi
-          pwsh -NoProfile -File scripts/check-release-parity.ps1 -Repo "$GITHUB_REPOSITORY"
+          pwsh -NoProfile -File scripts/check-release-parity.ps1 -Repo "$GITHUB_REPOSITORY" -NeutralOnRateLimit
